@@ -85,6 +85,7 @@ For example, in Santander Drive 2019-1 at month 24, loans 61+ days late were 2.9
 - Loan files are large XML, and every lender formats its report differently.
 - Filing dates, reporting periods and amendments are easy to confuse.
 - Similar labels can mean different things across lenders.
+- Missing values that silently become zero, and amounts printed as dashes or in parentheses, can make a wrong total look right.
 - Explanations without source evidence cannot be audited.
 
 **Opportunity:** publish only figures that reconcile, keep the source of every number, and make mismatches easy to investigate.
@@ -192,11 +193,20 @@ flowchart TD
 3. Convert each loan file into one typed Parquet table per trust per month.
 4. Confirm the loan file covers the same month as the report.
 
-**Reconciliation:**
-- From the loan file we compute the pool balance at the start and end of the month, the balance 31–60, 61–90 and 91–120 days late, and the amount charged off.
+**Reconciliation** (full rules and expected results in [docs/validation_spec.md](docs/validation_spec.md)):
+
+| Metric | Calculated from the loan file (decimals, to the cent) |
+| --- | --- |
+| Beginning / ending pool balance | Sum of every loan's beginning / ending balance |
+| 31–60, 61–90, 91–120 days late | Ending balance of loans still owing whose days past due fall in the bucket (inclusive) |
+| Charged off | Sum of charged-off principal this month, compared with the lender's Defaulted Receivables line |
+
+- **Month gate first.** If the loan file is empty, has duplicate loan IDs, or covers a different month from the report, all six metrics are **held** and nothing is calculated.
 - Each total is compared only with its named line in that lender's report.
-- A total **reconciles** if it matches to the cent, or within $2 where the lender prints whole dollars. Otherwise it is **held**.
-- A metric derived from other totals, such as the delinquency rate, is published only if all of its inputs reconcile.
+- A total **reconciles** if it equals the line to the cent, or, where the report prints whole dollars, the amount is at least $1,000 and within $2. Otherwise it is **held**: value mismatch, line not found, or missing loan values.
+- A metric is **unavailable**, never zero, when the lender or metric is not supported, the field is absent from the loan file, or the month was not filed.
+- Each metric stands on its own: a charge-off mismatch does not hold a matching balance.
+- A derived metric, such as the 61–120 day delinquency rate, is published only if all of its inputs reconcile. Group results always show their denominator, including a "no score" group.
 - A review never changes a result. Only a corrected input or a new rule version, followed by a rerun, can.
 
 ### 5.5 LLM integration and retrieval
@@ -288,7 +298,7 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 | Area | Tests |
 | --- | --- |
 | Ingestion | Row counts, missing values, duplicates, reporting periods, reruns |
-| Reconciliation | Independent test cases for each rule: pass, mismatch, wrong month, missing data |
+| Reconciliation | The three real cases with exact expected statuses, plus 18 synthetic cases, one per rule: missing value, duplicate loan ID, line not found, days-late missing, bucket edges, rounding limits, dashes and negatives, unsupported lender. Checks are SQL that runs unchanged in DuckDB, so tests run locally without AWS |
 | Application | API inputs, held metrics never shown as valid, reviews persist |
 | Agent | Unit tests for tools and guardrail checks with a mocked model (run in CI, no API key). Frozen 20-case set run live: real held months to explain, reconciled months, questions to refuse, and cases that should return insufficient evidence. Scored on schema validity, grounded numbers, valid evidence IDs, correct answer status, and a 0–2 rubric for explanation quality. Targets: no unsupported numbers, ≥ 90% correct answer status. Latency and cost per answer reported |
 
@@ -328,18 +338,28 @@ Details are in [workplan.md](workplan.md).
 | --- | --- |
 | Lender report formats differ | Support a fixed, tested set of lenders; mark others unavailable |
 | Wrong month or definition | Period check, named-line matching, documented definitions |
-| Missing data | Show it as unavailable; never fill with zero |
+| Missing data | Show it as unavailable or held with a reason; never fill with zero |
+| Printed amounts misread (dashes, parentheses, whole dollars) | Explicit reading rules and a test case for each |
+| Rounding errors in sums | Decimal arithmetic to the cent, never floating point |
+| Same label, different meaning (e.g. charged off vs. defaulted) | Lender-specific definitions are versioned and tested against every held month before they are adopted |
 | LLM gives wrong answers | Typed tools, cited evidence, number checks, abstention |
 | Cloud or model access fails | Early smoke test; dashboard works without the LLM |
 | Costs | Limit model calls, cache results, monitor spend |
 
 ## 9. Expected outcomes and metrics
 
-A deployed application where every published number traces back to its SEC filing. We will report:
-- the share of metrics reconciled and held;
-- test-case correctness;
-- agent accuracy (target ≥ 90% on the fixed question set, with no unsupported numbers);
-- latency and cost.
+A deployed application where every published number traces back to its SEC filing. Every KPI is reported overall and per lender, with its denominator:
+
+| KPI | Measured as | Target |
+| --- | --- | --- |
+| Month reconciliation rate | Trust-months with all six metrics reconciled ÷ trust-months checked | Prototype 497 of 599; re-measured under the final rules |
+| Metric pass rate and hold reasons | Reconciled (or held by reason) ÷ checks run, per metric | Reported |
+| Coverage | Trust-months with a check record ÷ trust-months in the support matrix | 100% |
+| Rule test pass rate | Synthetic and real test cases with the expected status ÷ all test cases | 100% |
+| Leak rate | Held or unavailable values shown as valid ÷ values shown | 0 |
+| Agent answer status | Answers with the correct status ÷ frozen 20-case set | ≥ 90% |
+| Agent grounding | Answers with a number or evidence ID not in tool results ÷ frozen 20-case set | 0 |
+| Cost and latency | Model cost per answer; p50 / p95 seconds per answer | Reported |
 
 ## 10. Token and cost report
 
