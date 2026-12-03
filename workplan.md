@@ -5,6 +5,60 @@ Proposal: December 4, 4:00 p.m. ET · Code freeze: December 15 · Final delivery
 
 This plan separates proposal work, final implementation, and optional stretch. Task statuses below are planned assignments, not verified completion claims. Update status and evidence links as work is completed.
 
+## 0. Next steps by person (updated December 3, morning)
+
+**Where we are:** the README is complete. The proof-of-concept notebook (`notebooks/proof_of_concept.ipynb`) is on `main` with real outputs: three real cases (Santander match, CarMax mismatch, Ally wrong month) through find, parse, audit, calculate, compare, infer and export. The agent section works with a live model but is held back for one fix (below) and will be added after review.
+
+### Dhruvi: P6 validation spec, P7 evaluation and KPIs (due Dec 3)
+
+**To do**
+1. Write the validation spec as a separate document (`docs/validation_spec.md`). For each of the six metrics in notebook section 4 (beginning and ending pool balance; 31–60, 61–90, 91–120 days late; charged off) give: definition, unit, which loans count, the named report line per lender, tolerance, and status rule.
+2. Confirm or change the per-metric rule in README §5.4: a wrong month holds everything; a charge-off mismatch does not hold a matching balance; a derived metric (late %) needs all of its inputs reconciled.
+3. Expected-outcome table for tests:
+   - the three real cases, with the exact statuses the notebook produces (Santander: 6 reconciled; CarMax: 3 delinquency reconciled, both balances and charge-offs held; Ally: held for wrong month);
+   - synthetic cases: missing value, duplicate loan ID, report line not found, owing loan with days-late missing.
+4. P7: KPIs with denominators, e.g. months reconciled per lender (prototype: 497 of 599), pass rate per metric, agent grounding pass rate on a frozen question set, cost per answer.
+
+**Better approaches to consider**
+- Write the checks as SQL that runs unchanged in DuckDB (laptop and tests) and in the cloud query engine. Tests then run locally in seconds without AWS.
+- Open question for CarMax (82 of its 147 months held on ending balance): CarMax's Exhibit 103, Item 3(f)(15) "Other Principal Adjustment", ties balances to charged-off principal. Test whether the monthly gap equals the balance of loans charged off that month. If it does, the rule becomes a documented lender-specific definition instead of an unexplained mismatch.
+
+### Shravya: P8 agent design and response fixture (Dec 3), P9 Codelab (Dec 4 midday)
+
+**To do**
+1. P8 agent design. A working prototype exists (Guna's local notebook section, not yet on `main`):
+   - three read-only tools: `get_trust_metrics`, `get_check_evidence`, `get_field_definition` (search over the lender's Exhibit 103);
+   - at most 6 tool calls; model called through LiteLLM, so the user chooses Claude, OpenAI or Gemini and enters their own key;
+   - fixed answer fields: observation, evidence IDs, possible explanation, missing information, next step, answer status;
+   - code-side checks: evidence must be gathered, every number must appear in tool results, every evidence ID must be real.
+   - A live run on Claude Haiku 5.5 cost about $0.003 and cited CarMax Exhibit 103 Item 3(f)(15). Use real outputs from it as the response fixture, labeled as live.
+2. Design for the known issue: the model computed a difference itself (781,036.60 − 579,276.90), and the number check correctly rejected it. Fix: tools return differences, so the model copies instead of computing.
+3. Confirm whether the brief requires embeddings or vector search, and record the answer in the change log (§7).
+4. P9 Codelab: outline now; each person sends their own part. Guna's part (data and proof of concept) is drafted.
+
+**Better approaches to consider**
+- Exhibit 103 is small (about 40 definitions per trust). Keyword search works; if embeddings are required, embed only these passages and keep them in memory. No vector database is needed.
+- Build the 20-case evaluation set from real held months plus questions the agent should refuse or answer "insufficient evidence".
+
+### Sai Lokesh: P1–P3 README, UI and architecture; P11 submission (Dec 4)
+
+**To do**
+1. Review the README; add the Codelab and video links when ready.
+2. UI/mockup: use the notebook's exported records (13 real check records in the §2 contract format) next to the synthetic ones. Running the notebook writes them to `notebooks/poc_data/check_records.json`.
+3. Coordinate the submission audit by Dec 4, 3:00 p.m.
+
+**Better approaches to consider**
+- Athena + Glue Data Catalog versus DuckDB reading Parquet straight from S3: for about 2.2 GB of Parquet, DuckDB on the EC2 host can query S3 with no catalog to maintain, while Athena adds catalog, IAM and per-query setup. Decide at the first cloud smoke test.
+- Keep DVC optional; the SHA-256 download manifest already gives file-level lineage.
+- The notebook asks each user for their own email for SEC; the cloud pipeline still needs one team contact address.
+
+### Guna: P4 notebook, P5 support matrix
+
+1. P4: notebook on `main` (sections 1–7, real outputs).
+2. After review: fix the agent section (tools return differences), rerun with a live model, and add it back to the notebook.
+3. P5: freeze the support matrix (trusts, months, metrics) with exact counts.
+4. Send the Codelab data part to Shravya; record the video segment.
+
 ## 1. Ownership and working rules
 
 | Member | Overall planned contribution | Final workstream |
@@ -62,7 +116,7 @@ The example is a schema fixture, not a production metric or tolerance policy. Us
 | P1 | Sai Lokesh | Repository and README assembly | Required sections present; four 25% planned shares; links and evidence labels correct | All | Dec 4 | Draft files prepared; team review pending |
 | P2 | Sai Lokesh | Static UI and workflow | Trust overview, metric check, evidence, assistant example, and review flow; all cooked values labeled synthetic | Shravya | Dec 3 | Existing mockup available; align scope/fixtures |
 | P3 | Sai Lokesh | Architecture, DFD, timeline and work allocation | Consistent with committed features; no unapproved tool proliferation | Guna | Dec 3 | Draft in README; review pending |
-| P4 | Guna | Complete proposal notebook | Real source sample, parsing, audits, calculations, labeled pass/hold fixtures, export; runs top-to-bottom from documented setup | Dhruvi | Dec 3 evening | Pending |
+| P4 | Guna | Complete proposal notebook | Real source sample, parsing, audits, calculations, labeled pass/hold fixtures, export; runs top-to-bottom from documented setup | Dhruvi | Dec 3 evening | Sections 1–7 on `main` with real outputs; agent section pending fix |
 | P5 | Guna | Sources and measured prototype evidence | Source manifest; exact volumes/coverage; existing claims reproduced or qualified; support matrix frozen | Dhruvi | Dec 4 morning | Pending |
 | P6 | Dhruvi | Independent validation specification | Metric definitions, units, denominators, eligibility rules; expected outcomes for mismatch/missing/duplicate cases | Guna | Dec 3 | Pending; separate document, no notebook editing |
 | P7 | Dhruvi | Evaluation, risks and KPIs | Deterministic and LLM test plans, measurable denominators, no unmeasured benefit claims | Shravya | Dec 3 | Pending |
