@@ -1,0 +1,275 @@
+[
+ {
+  "trust_id": "1765910",
+  "trust_name": "Santander Drive Auto Receivables Trust 2019-1",
+  "reporting_period": "2019-11",
+  "metric_name": "end_balance",
+  "computed_value": "798830555.43",
+  "reported_value": "798830555.43",
+  "unit": "USD",
+  "difference": "0.00",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "reconciled",
+  "reason_code": "EXACT",
+  "reason": "Equals the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/d822227dex991.htm",
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/sdart191ex102.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1765910",
+  "trust_name": "Santander Drive Auto Receivables Trust 2019-1",
+  "reporting_period": "2019-11",
+  "metric_name": "begin_balance",
+  "computed_value": "831288970.85",
+  "reported_value": "831288970.85",
+  "unit": "USD",
+  "difference": "0.00",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "reconciled",
+  "reason_code": "EXACT",
+  "reason": "Equals the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/d822227dex991.htm",
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/sdart191ex102.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1765910",
+  "trust_name": "Santander Drive Auto Receivables Trust 2019-1",
+  "reporting_period": "2019-11",
+  "metric_name": "dq31_60",
+  "computed_value": "52834509.16",
+  "reported_value": "52834509.16",
+  "unit": "USD",
+  "difference": "0.00",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "reconciled",
+  "reason_code": "EXACT",
+  "reason": "Equals the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/d822227dex991.htm",
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/sdart191ex102.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1765910",
+  "trust_name": "Santander Drive Auto Receivables Trust 2019-1",
+  "reporting_period": "2019-11",
+  "metric_name": "dq61_90",
+  "computed_value": "19073476.17",
+  "reported_value": "19073476.17",
+  "unit": "USD",
+  "difference": "0.00",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "reconciled",
+  "reason_code": "EXACT",
+  "reason": "Equals the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/d822227dex991.htm",
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/sdart191ex102.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1765910",
+  "trust_name": "Santander Drive Auto Receivables Trust 2019-1",
+  "reporting_period": "2019-11",
+  "metric_name": "dq91_120",
+  "computed_value": "8574092.65",
+  "reported_value": "8574092.65",
+  "unit": "USD",
+  "difference": "0.00",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "reconciled",
+  "reason_code": "EXACT",
+  "reason": "Equals the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/d822227dex991.htm",
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/sdart191ex102.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1765910",
+  "trust_name": "Santander Drive Auto Receivables Trust 2019-1",
+  "reporting_period": "2019-11",
+  "metric_name": "charged_off",
+  "computed_value": "8696234.92",
+  "reported_value": "8696234.92",
+  "unit": "USD",
+  "difference": "0.00",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "reconciled",
+  "reason_code": "EXACT",
+  "reason": "Equals the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/d822227dex991.htm",
+   "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/sdart191ex102.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1762278",
+  "trust_name": "CarMax Auto Owner Trust 2019-1",
+  "reporting_period": "2022-07",
+  "metric_name": "end_balance",
+  "computed_value": "234466608.75",
+  "reported_value": "234449903.54",
+  "unit": "USD",
+  "difference": "16705.21",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "held",
+  "reason_code": "VALUE_MISMATCH",
+  "reason": "Differs from the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm",
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000041/cart20191.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1762278",
+  "trust_name": "CarMax Auto Owner Trust 2019-1",
+  "reporting_period": "2022-07",
+  "metric_name": "begin_balance",
+  "computed_value": "250598893.93",
+  "reported_value": "250598410.03",
+  "unit": "USD",
+  "difference": "483.90",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "held",
+  "reason_code": "VALUE_MISMATCH",
+  "reason": "Differs from the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm",
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000041/cart20191.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1762278",
+  "trust_name": "CarMax Auto Owner Trust 2019-1",
+  "reporting_period": "2022-07",
+  "metric_name": "dq31_60",
+  "computed_value": "8500588.72",
+  "reported_value": "8500588.72",
+  "unit": "USD",
+  "difference": "0.00",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "reconciled",
+  "reason_code": "EXACT",
+  "reason": "Equals the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm",
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000041/cart20191.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1762278",
+  "trust_name": "CarMax Auto Owner Trust 2019-1",
+  "reporting_period": "2022-07",
+  "metric_name": "dq61_90",
+  "computed_value": "4497311.55",
+  "reported_value": "4497311.55",
+  "unit": "USD",
+  "difference": "0.00",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "reconciled",
+  "reason_code": "EXACT",
+  "reason": "Equals the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm",
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000041/cart20191.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1762278",
+  "trust_name": "CarMax Auto Owner Trust 2019-1",
+  "reporting_period": "2022-07",
+  "metric_name": "dq91_120",
+  "computed_value": "1020870.61",
+  "reported_value": "1020870.61",
+  "unit": "USD",
+  "difference": "0.00",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "reconciled",
+  "reason_code": "EXACT",
+  "reason": "Equals the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm",
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000041/cart20191.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1762278",
+  "trust_name": "CarMax Auto Owner Trust 2019-1",
+  "reporting_period": "2022-07",
+  "metric_name": "charged_off",
+  "computed_value": "781036.60",
+  "reported_value": "579276.90",
+  "unit": "USD",
+  "difference": "201759.70",
+  "tolerance": "0.00 (2.00 when the report prints whole dollars)",
+  "validation_status": "held",
+  "reason_code": "VALUE_MISMATCH",
+  "reason": "Differs from the named report line.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm",
+   "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000041/cart20191.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ },
+ {
+  "trust_id": "1763799",
+  "trust_name": "Ally Auto Receivables Trust 2019-1",
+  "reporting_period": "2019-02",
+  "metric_name": "all",
+  "computed_value": null,
+  "reported_value": null,
+  "unit": null,
+  "difference": null,
+  "tolerance": null,
+  "validation_status": "held",
+  "reason_code": "PERIOD_MISMATCH",
+  "reason": "Loan file reports period 12-31-2018, not the 10-D month 2019-02.",
+  "evidence_references": [
+   "https://www.sec.gov/Archives/edgar/data/1763799/000176379919000019/aart2019-1_exx99xfebruaryx.htm",
+   "https://www.sec.gov/Archives/edgar/data/1763799/000176379919000016/ex102jan2019aart20191_1.xml"
+  ],
+  "metric_definition_version": "poc-v1",
+  "run_id": "20261203T210217Z",
+  "is_synthetic": false
+ }
+]

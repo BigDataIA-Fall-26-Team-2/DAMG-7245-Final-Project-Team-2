@@ -28,7 +28,7 @@ Lenders bundle tens of thousands of car loans into a **trust** and sell bonds ba
 - a **servicer report**: the lender's own totals for the pool, such as balance owed, late payments and losses;
 - a **loan file** listing every loan.
 
-Investors mostly rely on the report, because the loan files are large XML that few people process. Nobody routinely checks that the two agree.
+Investors mostly rely on the report, because the loan files are large XML that few people process. The filings themselves do not show whether the two agree.
 
 ### 2.2 Objective
 

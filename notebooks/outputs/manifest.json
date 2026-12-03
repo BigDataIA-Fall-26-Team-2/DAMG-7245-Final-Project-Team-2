@@ -1,0 +1,26 @@
+[
+ {
+  "url": "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/sdart191ex102.xml",
+  "file": "1765910_2019-11_ex102.xml",
+  "bytes": 163509212,
+  "sha256": "7f68758542f95b9bb80ba0e67d4c6c19ea96a8277c12b702dff44816d48f9a0f"
+ },
+ {
+  "url": "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000041/cart20191.xml",
+  "file": "1762278_2022-07_ex102.xml",
+  "bytes": 159269096,
+  "sha256": "d61c5e2e8ca4bd491c7f25959fe6e1652605832ccd021aaf355dc4fec65cf5d4"
+ },
+ {
+  "url": "https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/d822227dex991.htm",
+  "file": "1765910_2019-11_ex991.htm",
+  "bytes": 326972,
+  "sha256": "756ad1df0d32962da859b4dae4ffb2935363d116e7e65ffd3aa38b25fb368f11"
+ },
+ {
+  "url": "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm",
+  "file": "1762278_2022-07_ex991.htm",
+  "bytes": 258647,
+  "sha256": "b63b54f23ed5748ee61af16978627133663d323e5fccc5874da69bf04a79809d"
+ }
+]
