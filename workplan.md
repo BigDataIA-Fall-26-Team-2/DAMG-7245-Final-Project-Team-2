@@ -9,7 +9,7 @@ This plan separates proposal work, final implementation, and optional stretch. T
 
 | Member | Overall planned contribution | Final workstream |
 | --- | --- | --- |
-| Sailokesh | 25% | Application integration, AWS infrastructure, Docker and CI/CD |
+| Sai Lokesh | 25% | Application integration, AWS infrastructure, Docker and CI/CD |
 | Guna | 25% | Sources, ingestion, transformation, provenance |
 | Dhruvi | 25% | Reconciliation, metrics, independent numerical validation |
 | Shravya | 25% | Agent, retrieval, guardrails, LLM evaluation |
@@ -17,13 +17,13 @@ This plan separates proposal work, final implementation, and optional stretch. T
 - **Guna is the sole author/editor of the complete proposal notebook.** Others submit requirements, fixtures, or review feedback separately. They do not split or concurrently edit notebook cells.
 - Each owner works independently against agreed output contracts and synthetic fixtures. Final integration has dependencies; early development should not require waiting for live data.
 - Everyone owns their code tests, README section, references, and video segment. Shravya assembles the Codelab/video; she does not write everyone else's technical content.
-- Guna checks source and data claims, not the entire team's prose. Sailokesh coordinates the assembled submission.
-- Cross-review: Guna ↔ Dhruvi for numerical/data work; Sailokesh ↔ Shravya for application/agent integration.
+- Guna checks source and data claims, not the entire team's prose. Sai Lokesh coordinates the assembled submission.
+- Cross-review: Guna ↔ Dhruvi for numerical/data work; Sai Lokesh ↔ Shravya for application/agent integration.
 - Record actual work and review contributions; 25% is a plan, not a reason to misstate completed effort. Rebalance work if estimates diverge.
 
 ## 2. Shared contracts — agree before parallel development
 
-Sailokesh coordinates a short interface agreement on December 2. Guna confirms data fields; Dhruvi confirms units and eligibility; Shravya confirms evidence requirements. These contracts remain stable even if libraries change.
+Sai Lokesh coordinates a short interface agreement on December 2. Guna confirms data fields; Dhruvi confirms units and eligibility; Shravya confirms evidence requirements. These contracts remain stable even if libraries change.
 
 ### Metric/check record
 
@@ -53,35 +53,35 @@ The example is a schema fixture, not a production metric or tolerance policy. Us
 
 - Review: event ID, case ID, reviewer ID, timestamp, decision, note, source/run version. Append-only; never overwrite validation status.
 - Agent: observation, evidence IDs, possible explanation, missing information, next step, answer status, model/usage metadata. Explicitly distinguish mocked responses from live model results.
-- UI and notebook use the same field names. Guna exports a fixture when ready; Sailokesh can develop against synthetic records beforehand.
+- UI and notebook use the same field names. Guna exports a fixture when ready; Sai Lokesh can develop against synthetic records beforehand.
 
 ## 3. Proposal work — due December 4
 
 | ID | Owner | Task / deliverable | Acceptance criteria | Reviewer | Due | Status / evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| P1 | Sailokesh | Repository and README assembly | Required sections present; four 25% planned shares; links and evidence labels correct | All | Dec 4 | Draft files prepared; team review pending |
-| P2 | Sailokesh | Static UI and workflow | Trust overview, metric check, evidence, assistant example, and review flow; all cooked values labeled synthetic | Shravya | Dec 3 | Existing mockup available; align scope/fixtures |
-| P3 | Sailokesh | Architecture, DFD, timeline and work allocation | Consistent with committed features; no unapproved tool proliferation | Guna | Dec 3 | Draft in README; review pending |
+| P1 | Sai Lokesh | Repository and README assembly | Required sections present; four 25% planned shares; links and evidence labels correct | All | Dec 4 | Draft files prepared; team review pending |
+| P2 | Sai Lokesh | Static UI and workflow | Trust overview, metric check, evidence, assistant example, and review flow; all cooked values labeled synthetic | Shravya | Dec 3 | Existing mockup available; align scope/fixtures |
+| P3 | Sai Lokesh | Architecture, DFD, timeline and work allocation | Consistent with committed features; no unapproved tool proliferation | Guna | Dec 3 | Draft in README; review pending |
 | P4 | Guna | Complete proposal notebook | Real source sample, parsing, audits, calculations, labeled pass/hold fixtures, export; runs top-to-bottom from documented setup | Dhruvi | Dec 3 evening | Pending |
 | P5 | Guna | Sources and measured prototype evidence | Source manifest; exact volumes/coverage; existing claims reproduced or qualified; support matrix frozen | Dhruvi | Dec 4 morning | Pending |
 | P6 | Dhruvi | Independent validation specification | Metric definitions, units, denominators, eligibility rules; expected outcomes for mismatch/missing/duplicate cases | Guna | Dec 3 | Pending; separate document, no notebook editing |
 | P7 | Dhruvi | Evaluation, risks and KPIs | Deterministic and LLM test plans, measurable denominators, no unmeasured benefit claims | Shravya | Dec 3 | Pending |
-| P8 | Shravya | Agent design and mocked response fixture | Tool schemas, bounded flow, citations, fallbacks; synthetic response clearly labeled | Sailokesh | Dec 3 | Pending; independent of notebook |
+| P8 | Shravya | Agent design and mocked response fixture | Tool schemas, bounded flow, citations, fallbacks; synthetic response clearly labeled | Sai Lokesh | Dec 3 | Pending; independent of notebook |
 | P9 | Shravya | Codelab | Start outline immediately; integrate final notebook commands/results later; links and reproduction steps work | Guna | Dec 4 midday | Pending |
-| P10 | All; Shravya assembles | Video, maximum 10 minutes | Each member presents own contribution; all required sections covered; final link accessible | Sailokesh | Dec 4 midday | Pending |
-| P11 | Sailokesh coordinates | Submission audit and repository URL | Checklist below complete; submit before 4:00 p.m. ET | All | Dec 4, target 3:00 p.m. | Pending |
+| P10 | All; Shravya assembles | Video, maximum 10 minutes | Each member presents own contribution; all required sections covered; final link accessible | Sai Lokesh | Dec 4 midday | Pending |
+| P11 | Sai Lokesh coordinates | Submission audit and repository URL | Checklist below complete; submit before 4:00 p.m. ET | All | Dec 4, target 3:00 p.m. | Pending |
 
 ### Guna's notebook boundary
 
 Guna owns all cells, sequencing, setup, explanations and exported results. It should include one real-data ingestion/cleaning example and synthetic reconciliation edge cases as needed. A partial real sample cannot be reconciled to a full-pool reported total. Do not make model credentials or the final cloud deployment a dependency of the proposal notebook; mocked agent output is acceptable when labeled.
 
-Dhruvi designs checks independently and reviews completed outputs. Shravya supplies the proposed response schema/example as a separate artifact. Sailokesh consumes the exported records for the UI. Guna need not wait for those artifacts to demonstrate ingestion and deterministic checks.
+Dhruvi designs checks independently and reviews completed outputs. Shravya supplies the proposed response schema/example as a separate artifact. Sai Lokesh consumes the exported records for the UI. Guna need not wait for those artifacts to demonstrate ingestion and deterministic checks.
 
 ### README section owners
 
 | Owner | Sections |
 | --- | --- |
-| Sailokesh | Submission links, team table, title/objectives/scope/stakeholders, diagrams, timeline, responsibilities, conclusion |
+| Sai Lokesh | Submission links, team table, title/objectives/scope/stakeholders, diagrams, timeline, responsibilities, conclusion |
 | Guna | Data sources, measured volume, ingestion/transformation, proof of concept, source references |
 | Dhruvi | Problem details, metric/reconciliation definitions, tests, KPIs, numerical risks |
 | Shravya | Agent/retrieval, guardrails, model evaluation, token/cost plan, Codelab/video links |
@@ -110,20 +110,20 @@ Tool-stack changes are jointly checked for consistency. Coordinate section edits
 | F2 | Guna | Streaming transformation and cloud batch | Explicit schema, missing-value handling, audited counts, Parquet in Amazon S3; reproducible command | F1 | Dec 8 | Planned |
 | F3 | Dhruvi | Metric definitions and reconciliation engine | Independently calculated fixtures pass; wrong-period sources held; per-metric eligibility retained | Contract; fixtures first, then F2 | Dec 8 | Planned |
 | F4 | Dhruvi | Athena analytical views | Parallel transformations; supported balance/delinquency trends and group rates; denominators and coverage visible | F2, F3 | Dec 10 | Planned |
-| F5 | Sailokesh | API and application | Filters, evidence, eligible metrics, review forms, exports; loading/unavailable/error states; no unsupported figures | Contract; fixtures first, then F4 | Dec 10 | Planned |
-| F6 | Sailokesh | AWS infrastructure, Docker, GitHub Actions and deployment | EC2/S3/ECR/IAM setup; Dockerfiles/Compose; OIDC CI builds/tests/deploys; CloudWatch logs, rollback and teardown; reviews survive restart | Container scaffolds; F5 | Dec 11 | Planned |
+| F5 | Sai Lokesh | API and application | Filters, evidence, eligible metrics, review forms, exports; loading/unavailable/error states; no unsupported figures | Contract; fixtures first, then F4 | Dec 10 | Planned |
+| F6 | Sai Lokesh | AWS infrastructure, Docker, GitHub Actions and deployment | EC2/S3/ECR/IAM setup; Dockerfiles/Compose; OIDC CI builds/tests/deploys; CloudWatch logs, rollback and teardown; reviews survive restart | Container scaffolds; F5 | Dec 11 | Planned |
 | F7 | Shravya | Typed agent tools and retrieval | Version-filtered evidence; approved parameterized tools only; small supported question set | Contract; fixtures first, then F3/F4 | Dec 9 | Planned |
 | F8 | Shravya | Agent, guardrails and usage log | Bounded calls, valid citations/numbers, abstention, timeout fallback; usage and cost tracked | F7; working provider access | Dec 11 | Planned |
 | F9 | Dhruvi + Guna | Data and numerical evaluation | Independent tests and sampled source inspection; exclusions/coverage explained; run evidence retained | F2–F4 | Dec 13 | Planned |
-| F10 | Shravya + Sailokesh | Agent/application evaluation | Frozen minimum 20-case set; numerical grounding and abstention scored; API failures exercised | F5–F8 | Dec 13 | Planned |
-| F11 | All; Sailokesh coordinates | End-to-end acceptance | Real supported case plus held case; source → checks → UI → agent → persistent review; review cannot release held metric | F9, F10 | Dec 14 | Planned |
+| F10 | Shravya + Sai Lokesh | Agent/application evaluation | Frozen minimum 20-case set; numerical grounding and abstention scored; API failures exercised | F5–F8 | Dec 13 | Planned |
+| F11 | All; Sai Lokesh coordinates | End-to-end acceptance | Real supported case plus held case; source → checks → UI → agent → persistent review; review cannot release held metric | F9, F10 | Dec 14 | Planned |
 | F12 | All | Freeze and final delivery | Dec 15 feature freeze; fix confirmed defects; complete Codelab, video, metrics, references and costs | F11 | Dec 18 | Planned |
 
-Sailokesh owns AWS infrastructure and access configuration (EC2, S3, ECR, IAM), Docker/Compose packaging, GitHub Actions with OIDC, deployment/rollback, CloudWatch, and cost/teardown documentation. Guna owns data-processing code, stage commands and resource requirements; he does not own the AWS infrastructure. Dhruvi owns Athena SQL and Glue catalog schema definitions; Sailokesh provisions access. Shravya owns model integration and application-level failure handling; Sailokesh configures deployment secrets.
+Sai Lokesh owns AWS infrastructure and access configuration (EC2, S3, ECR, IAM), Docker/Compose packaging, GitHub Actions with OIDC, deployment/rollback, CloudWatch, and cost/teardown documentation. Guna owns data-processing code, stage commands and resource requirements; he does not own the AWS infrastructure. Dhruvi owns Athena SQL and Glue catalog schema definitions; Sai Lokesh provisions access. Shravya owns model integration and application-level failure handling; Sai Lokesh configures deployment secrets.
 
-**Optional DVC ownership:** Sailokesh configures the S3 remote, stage wiring and CI integration if the team adopts DVC. Guna supplies ingestion/transformation commands and dependencies; Dhruvi supplies analytical dependencies. Require one reproducible tracked run before calling DVC implemented. Do not put the 97 GB source corpus in Git or duplicate storage without a reason. Existing manifests and stage commands remain the baseline.
+**Optional DVC ownership:** Sai Lokesh configures the S3 remote, stage wiring and CI integration if the team adopts DVC. Guna supplies ingestion/transformation commands and dependencies; Dhruvi supplies analytical dependencies. Require one reproducible tracked run before calling DVC implemented. Do not put the 97 GB source corpus in Git or duplicate storage without a reason. Existing manifests and stage commands remain the baseline.
 
-**Workload balance:** infrastructure replaces the earlier generic deployment assignment; it is not an unlimited extra workstream. Dhruvi supplies ready-to-use analytical outputs and Shravya supplies the assistant/API handler to reduce Sailokesh’s integration burden. Re-estimate F5/F6 at the first cloud smoke test; defer DVC and feature stretch if the cloud workload exceeds capacity.
+**Workload balance:** infrastructure replaces the earlier generic deployment assignment; it is not an unlimited extra workstream. Dhruvi supplies ready-to-use analytical outputs and Shravya supplies the assistant/API handler to reduce Sai Lokesh’s integration burden. Re-estimate F5/F6 at the first cloud smoke test; defer DVC and feature stretch if the cloud workload exceeds capacity.
 
 ## 5. Effort estimates and balancing
 
@@ -131,7 +131,7 @@ These are planning estimates, not recorded hours or an interpretation of the ins
 
 | Member | Proposal work estimate | Final core implementation | Final tests/integration | Final documentation/demo | Optional stretch reserve |
 | --- | --- | --- | --- | --- | --- |
-| Sailokesh | 10–14 h | 16 h | 8 h | 4 h | Up to 4 h |
+| Sai Lokesh | 10–14 h | 16 h | 8 h | 4 h | Up to 4 h |
 | Guna | 10–14 h | 16 h | 8 h | 4 h | Up to 4 h |
 | Dhruvi | 10–14 h | 16 h | 8 h | 4 h | Up to 4 h |
 | Shravya | 10–14 h | 16 h | 8 h | 4 h | Up to 4 h |
@@ -146,7 +146,7 @@ Totals: proposal 40–56 team-hours; final core 112 team-hours; optional stretch
 | --- | --- |
 | Guna | Preserve and identify one suitable original/revised source pair |
 | Dhruvi | Compare supported metrics and recompute affected eligibility |
-| Sailokesh | Add a before/after evidence view |
+| Sai Lokesh | Add a before/after evidence view |
 | Shravya | Produce a grounded change explanation from the comparison |
 
 Start only after F11 passes, no critical defects remain, and effort fits before the December 15 freeze. Stop at the freeze even if incomplete; document it as deferred. If a suitable real pair is unavailable, use a labeled synthetic revision test, not a claimed real amendment result. This stretch is optional, not part of core acceptance or a presumed requirement for a four-person team.
@@ -171,8 +171,8 @@ Forecasting, broad benchmark ranks, automatic cause learning, and extra infrastr
 
 | Date | Proposed change | Reason | Affected owner / contract | Effort and scope impact | Team decision |
 | --- | --- | --- | --- | --- | --- |
-| December 2 | Replace GCP baseline with AWS; assign infrastructure, Docker and CI/CD to Sailokesh | User preference and existing cloud experience | All diagrams, storage/query/deployment interfaces | EC2 + S3 + Athena baseline; DVC optional; re-estimate integration effort | AWS preference confirmed; implementation planned |
-| Pending | Freeze model/provider and exact parsing libraries | Verify existing code and cloud access | Guna / Shravya / Sailokesh | No core-feature change intended | Pending smoke tests |
+| December 2 | Replace GCP baseline with AWS; assign infrastructure, Docker and CI/CD to Sai Lokesh | User preference and existing cloud experience | All diagrams, storage/query/deployment interfaces | EC2 + S3 + Athena baseline; DVC optional; re-estimate integration effort | AWS preference confirmed; implementation planned |
+| Pending | Freeze model/provider and exact parsing libraries | Verify existing code and cloud access | Guna / Shravya / Sai Lokesh | No core-feature change intended | Pending smoke tests |
 | Pending | Confirm retrieval alternative against rubric | Embedding/vector section explicitly appears in brief | Shravya | Add bounded embedding step only if required | Pending clarification |
 
 Routine library substitutions can proceed within the agreed contract and be recorded. Changes to committed features, supported data, validation rules or delivery dates need an explicit team decision and, where they change the submitted commitment, instructor/TA renegotiation. Keep the current proposal and workplan aligned.
