@@ -1,0 +1,173 @@
+# Read the Loans — Workplan
+
+**Planning draft · December 2, 2026**
+Proposal: December 4, 4:00 p.m. ET · Code freeze: December 15 · Final delivery: December 18.
+
+This plan separates proposal work, final implementation, and optional stretch. Task statuses below are planned assignments, not verified completion claims. Update status and evidence links as work is completed.
+
+## 1. Ownership and working rules
+
+| Member | Overall planned contribution | Final workstream |
+| --- | --- | --- |
+| Sailokesh | 25% | Application, API integration, deployment |
+| Guna | 25% | Sources, ingestion, transformation, provenance |
+| Dhruvi | 25% | Reconciliation, metrics, independent numerical validation |
+| Shravya | 25% | Agent, retrieval, guardrails, LLM evaluation |
+
+- **Guna is the sole author/editor of the complete proposal notebook.** Others submit requirements, fixtures, or review feedback separately. They do not split or concurrently edit notebook cells.
+- Each owner works independently against agreed output contracts and synthetic fixtures. Final integration has dependencies; early development should not require waiting for live data.
+- Everyone owns their code tests, README section, references, and video segment. Shravya assembles the Codelab/video; she does not write everyone else's technical content.
+- Guna checks source and data claims, not the entire team's prose. Sailokesh coordinates the assembled submission.
+- Cross-review: Guna ↔ Dhruvi for numerical/data work; Sailokesh ↔ Shravya for application/agent integration.
+- Record actual work and review contributions; 25% is a plan, not a reason to misstate completed effort. Rebalance work if estimates diverge.
+
+## 2. Shared contracts — agree before parallel development
+
+Sailokesh coordinates a short interface agreement on December 2. Guna confirms data fields; Dhruvi confirms units and eligibility; Shravya confirms evidence requirements. These contracts remain stable even if libraries change.
+
+### Metric/check record
+
+```json
+{
+  "trust_id": "DEMO_TRUST",
+  "reporting_period": "2021-06",
+  "metric_name": "ending_pool_balance",
+  "computed_value": "1000.00",
+  "reported_value": "1001.00",
+  "unit": "USD",
+  "difference": "-1.00",
+  "tolerance": "0.00",
+  "validation_status": "held",
+  "reason_code": "VALUE_MISMATCH",
+  "reason": "Synthetic values differ outside the example tolerance.",
+  "evidence_references": ["DEMO_EVIDENCE_01"],
+  "metric_definition_version": "demo-v1",
+  "run_id": "synthetic-demo",
+  "is_synthetic": true
+}
+```
+
+The example is a schema fixture, not a production metric or tolerance policy. Use decimal-safe money handling. Define statuses consistently: `reconciled`, `held`, `unavailable`. Missing values are null with a reason, not zero. Evidence records identify source URL/accession, document hash, reporting period, source location and rule version. Group metrics also carry population/denominator and coverage.
+
+### Review and agent records
+
+- Review: event ID, case ID, reviewer ID, timestamp, decision, note, source/run version. Append-only; never overwrite validation status.
+- Agent: observation, evidence IDs, possible explanation, missing information, next step, answer status, model/usage metadata. Explicitly distinguish mocked responses from live model results.
+- UI and notebook use the same field names. Guna exports a fixture when ready; Sailokesh can develop against synthetic records beforehand.
+
+## 3. Proposal work — due December 4
+
+| ID | Owner | Task / deliverable | Acceptance criteria | Reviewer | Due | Status / evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| P1 | Sailokesh | Repository and README assembly | Required sections present; four 25% planned shares; links and evidence labels correct | All | Dec 4 | Draft files prepared; team review pending |
+| P2 | Sailokesh | Static UI and workflow | Trust overview, metric check, evidence, assistant example, and review flow; all cooked values labeled synthetic | Shravya | Dec 3 | Existing mockup available; align scope/fixtures |
+| P3 | Sailokesh | Architecture, DFD, timeline and work allocation | Consistent with committed features; no unapproved tool proliferation | Guna | Dec 3 | Draft in README; review pending |
+| P4 | Guna | Complete proposal notebook | Real source sample, parsing, audits, calculations, labeled pass/hold fixtures, export; runs top-to-bottom from documented setup | Dhruvi | Dec 3 evening | Pending |
+| P5 | Guna | Sources and measured prototype evidence | Source manifest; exact volumes/coverage; existing claims reproduced or qualified; support matrix frozen | Dhruvi | Dec 4 morning | Pending |
+| P6 | Dhruvi | Independent validation specification | Metric definitions, units, denominators, eligibility rules; expected outcomes for mismatch/missing/duplicate cases | Guna | Dec 3 | Pending; separate document, no notebook editing |
+| P7 | Dhruvi | Evaluation, risks and KPIs | Deterministic and LLM test plans, measurable denominators, no unmeasured benefit claims | Shravya | Dec 3 | Pending |
+| P8 | Shravya | Agent design and mocked response fixture | Tool schemas, bounded flow, citations, fallbacks; synthetic response clearly labeled | Sailokesh | Dec 3 | Pending; independent of notebook |
+| P9 | Shravya | Codelab | Start outline immediately; integrate final notebook commands/results later; links and reproduction steps work | Guna | Dec 4 midday | Pending |
+| P10 | All; Shravya assembles | Video, maximum 10 minutes | Each member presents own contribution; all required sections covered; final link accessible | Sailokesh | Dec 4 midday | Pending |
+| P11 | Sailokesh coordinates | Submission audit and repository URL | Checklist below complete; submit before 4:00 p.m. ET | All | Dec 4, target 3:00 p.m. | Pending |
+
+### Guna's notebook boundary
+
+Guna owns all cells, sequencing, setup, explanations and exported results. It should include one real-data ingestion/cleaning example and synthetic reconciliation edge cases as needed. A partial real sample cannot be reconciled to a full-pool reported total. Do not make model credentials or the final cloud deployment a dependency of the proposal notebook; mocked agent output is acceptable when labeled.
+
+Dhruvi designs checks independently and reviews completed outputs. Shravya supplies the proposed response schema/example as a separate artifact. Sailokesh consumes the exported records for the UI. Guna need not wait for those artifacts to demonstrate ingestion and deterministic checks.
+
+### README section owners
+
+| Owner | Sections |
+| --- | --- |
+| Sailokesh | Submission links, team table, title/objectives/scope/stakeholders, diagrams, timeline, responsibilities, conclusion |
+| Guna | Data sources, measured volume, ingestion/transformation, proof of concept, source references |
+| Dhruvi | Problem details, metric/reconciliation definitions, tests, KPIs, numerical risks |
+| Shravya | Agent/retrieval, guardrails, model evaluation, token/cost plan, Codelab/video links |
+
+Tool-stack changes are jointly checked for consistency. Coordinate section edits or use small branches/PRs; do not let documentation conflicts block independent implementation.
+
+### Proposal submission checklist
+
+- [ ] Four-member team arrangement accepted if not already confirmed; template alone is not evidence of a restriction.
+- [ ] Every member confirms the required attestation; planned shares sum to 100%.
+- [ ] Trust/period/metric support matrix and source-volume claims verified or explicitly qualified.
+- [ ] Real-data notebook example and clearly labeled synthetic cases are distinguishable.
+- [ ] Notebook reruns from documented setup; no private paths or embedded secrets.
+- [ ] Both diagrams, baseline stack and independent work ownership are consistent.
+- [ ] Confirm whether metadata/text retrieval satisfies the embedding/vector subsection; record the answer and update scope if needed.
+- [ ] Codelab and video linked; video no more than 10 minutes; links accessible to the grader.
+- [ ] Everyone's technical sections and references complete; no misleading completed-work claims.
+- [ ] Final UI demo uses compatible fields; unsupported historical mockup screens do not imply committed features.
+- [ ] All README pending submission links resolved; repository URL submitted before deadline.
+
+## 4. Final project work — core commitment
+
+| ID | Owner | Deliverable | Acceptance criteria | Dependency | Due | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| F1 | Guna | Versioned source manifest and downloader | Accessions, periods, amendments, URLs, hashes; shared rate limit, retry/backoff; reruns do not duplicate files | Frozen support matrix | Dec 6 | Planned |
+| F2 | Guna | Streaming transformation and cloud batch | Explicit schema, missing-value handling, audited counts, Parquet in Cloud Storage; reproducible command | F1 | Dec 8 | Planned |
+| F3 | Dhruvi | Metric definitions and reconciliation engine | Independently calculated fixtures pass; wrong-period sources held; per-metric eligibility retained | Contract; fixtures first, then F2 | Dec 8 | Planned |
+| F4 | Dhruvi | BigQuery analytical views | Parallel transformations; supported balance/delinquency trends and group rates; denominators and coverage visible | F2, F3 | Dec 10 | Planned |
+| F5 | Sailokesh | API and application | Filters, evidence, eligible metrics, review forms, exports; loading/unavailable/error states; no unsupported figures | Contract; fixtures first, then F4 | Dec 10 | Planned |
+| F6 | Sailokesh | Deployment, CI and review persistence | Cloud smoke test early; private credentials server-side; tests gate deployment; reviews survive restart | Container scaffolds; F5 | Dec 11 | Planned |
+| F7 | Shravya | Typed agent tools and retrieval | Version-filtered evidence; approved parameterized tools only; small supported question set | Contract; fixtures first, then F3/F4 | Dec 9 | Planned |
+| F8 | Shravya | Agent, guardrails and usage log | Bounded calls, valid citations/numbers, abstention, timeout fallback; usage and cost tracked | F7; working provider access | Dec 11 | Planned |
+| F9 | Dhruvi + Guna | Data and numerical evaluation | Independent tests and sampled source inspection; exclusions/coverage explained; run evidence retained | F2–F4 | Dec 13 | Planned |
+| F10 | Shravya + Sailokesh | Agent/application evaluation | Frozen minimum 20-case set; numerical grounding and abstention scored; API failures exercised | F5–F8 | Dec 13 | Planned |
+| F11 | All; Sailokesh coordinates | End-to-end acceptance | Real supported case plus held case; source → checks → UI → agent → persistent review; review cannot release held metric | F9, F10 | Dec 14 | Planned |
+| F12 | All | Freeze and final delivery | Dec 15 feature freeze; fix confirmed defects; complete Codelab, video, metrics, references and costs | F11 | Dec 18 | Planned |
+
+Sailokesh owns application hosting and CI. Guna owns the data job configuration and storage access it needs. Dhruvi owns warehouse schema/views. Shravya owns model-access smoke testing and model secrets configuration with Sailokesh. This avoids leaving all cloud work to one person at the end.
+
+## 5. Effort estimates and balancing
+
+These are planning estimates, not recorded hours or an interpretation of the instructor's time guidance. Confirm whether the course's approximate-hour expectation is per team or per student. Record earlier completed work separately; do not count it twice.
+
+| Member | Proposal work estimate | Final core implementation | Final tests/integration | Final documentation/demo | Optional stretch reserve |
+| --- | --- | --- | --- | --- | --- |
+| Sailokesh | 10–14 h | 16 h | 8 h | 4 h | Up to 4 h |
+| Guna | 10–14 h | 16 h | 8 h | 4 h | Up to 4 h |
+| Dhruvi | 10–14 h | 16 h | 8 h | 4 h | Up to 4 h |
+| Shravya | 10–14 h | 16 h | 8 h | 4 h | Up to 4 h |
+
+Totals: proposal 40–56 team-hours; final core 112 team-hours; optional stretch up to 16 additional team-hours. These estimates depend on how much reported existing code is reusable. They are not proof of equal effort. At the December 4 and December 8 checkpoints, compare actual remaining work and rebalance tasks. Protect the complete notebook owner from unrelated proposal assembly work. Cut stretch before tests when capacity is tight.
+
+## 6. Optional stretch — one filing revision impact case
+
+**Goal:** show how an original and revised filing change selected metrics and invalidate dependent outputs. This extends the same core workflow instead of creating a second product.
+
+| Member | Bounded contribution |
+| --- | --- |
+| Guna | Preserve and identify one suitable original/revised source pair |
+| Dhruvi | Compare supported metrics and recompute affected eligibility |
+| Sailokesh | Add a before/after evidence view |
+| Shravya | Produce a grounded change explanation from the comparison |
+
+Start only after F11 passes, no critical defects remain, and effort fits before the December 15 freeze. Stop at the freeze even if incomplete; document it as deferred. If a suitable real pair is unavailable, use a labeled synthetic revision test, not a claimed real amendment result. This stretch is optional, not part of core acceptance or a presumed requirement for a four-person team.
+
+Forecasting, broad benchmark ranks, automatic cause learning, and extra infrastructure are not additional stretch commitments.
+
+## 7. Completion gates
+
+### Core application acceptance
+
+- [ ] A fresh documented run produces auditable supported data and source lineage.
+- [ ] BigQuery transformations and published metric eligibility are reproducible.
+- [ ] Missing/wrong-period/unresolved values cannot leak into the UI or assistant as valid metrics.
+- [ ] Dashboard and evidence screens work for at least one real supported case and one held case.
+- [ ] Agent executes live bounded tools/model calls in final delivery; mocked cases remain labeled.
+- [ ] Review decisions persist and do not directly change validation results.
+- [ ] REST endpoints, user-facing app and cloud deployment are demonstrated.
+- [ ] Deterministic tests pass; frozen agent evaluation and performance/cost results are reported honestly.
+- [ ] Codelab, setup, diagrams, references and final video reflect the delivered system.
+
+### Scope and tool change log
+
+| Date | Proposed change | Reason | Affected owner / contract | Effort and scope impact | Team decision |
+| --- | --- | --- | --- | --- | --- |
+| Pending | Freeze model/provider and exact parsing libraries | Verify existing code and cloud access | Guna / Shravya / Sailokesh | No core-feature change intended | Pending smoke tests |
+| Pending | Confirm retrieval alternative against rubric | Embedding/vector section explicitly appears in brief | Shravya | Add bounded embedding step only if required | Pending clarification |
+
+Routine library substitutions can proceed within the agreed contract and be recorded. Changes to committed features, supported data, validation rules or delivery dates need an explicit team decision and, where they change the submitted commitment, instructor/TA renegotiation. Keep the current proposal and workplan aligned.
