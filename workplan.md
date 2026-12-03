@@ -227,6 +227,6 @@ Forecasting, broad benchmark ranks, automatic cause learning, and extra infrastr
 | --- | --- | --- | --- | --- | --- |
 | December 2 | Replace GCP baseline with AWS; assign infrastructure, Docker and CI/CD to Sai Lokesh | User preference and existing cloud experience | All diagrams, storage/query/deployment interfaces | EC2 + S3 + Athena baseline; DVC optional; re-estimate integration effort | AWS preference confirmed; implementation planned |
 | Pending | Freeze model/provider and exact parsing libraries | Verify existing code and cloud access | Guna / Shravya / Sai Lokesh | No core-feature change intended | Pending smoke tests |
-| Pending | Confirm retrieval alternative against rubric | Embedding/vector section explicitly appears in brief | Shravya | Add bounded embedding step only if required | Pending clarification |
+| December 3 | Retrieval: small embedding step over Exhibit 103 passages, combined with keyword search; no vector database | Brief asks for embedding and vector pipelines; corpus is about 40 definitions per trust | Shravya; Guna (passages in batch job); Sai Lokesh (stack table) | Small: one embedding model, vectors stored in Parquet | Proposed by Shravya; team to confirm |
 
 Routine library substitutions can proceed within the agreed contract and be recorded. Changes to committed features, supported data, validation rules or delivery dates need an explicit team decision and, where they change the submitted commitment, instructor/TA renegotiation. Keep the current proposal and workplan aligned.
