@@ -5,9 +5,9 @@ Proposal: December 4, 4:00 p.m. ET · Code freeze: December 15 · Final delivery
 
 This plan separates proposal work, final implementation, and optional stretch. Task statuses below are planned assignments, not verified completion claims. Update status and evidence links as work is completed.
 
-## 0. Next steps by person (updated December 3, morning)
+## 0. Next steps by person (updated December 3, evening)
 
-**Where we are:** the README is complete. The proof-of-concept notebook (`notebooks/proof_of_concept.ipynb`) is on `main` with real outputs: three real cases (Santander match, CarMax mismatch, Ally wrong month) through find, parse, audit, calculate, compare, infer and export. The agent section works with a live model but is held back for one fix (below) and will be added after review.
+**Where we are:** the README is complete. The proof-of-concept notebook (`notebooks/proof_of_concept.ipynb`) is on `main` with real outputs: three real cases (Santander match, CarMax mismatch, Ally wrong month) through find, parse, audit, calculate, compare, infer, export and explain. Section 8, the LiteLLM agent, is on `main` with a live Claude Haiku 5.5 run that passed the grounding check. Lokesh's six review comments are addressed (audits now block, stricter rounding rule, 61–120 label, tracked check records).
 
 ### Dhruvi: P6 validation spec, P7 evaluation and KPIs (due Dec 3)
 
@@ -26,13 +26,13 @@ This plan separates proposal work, final implementation, and optional stretch. T
 ### Shravya: P8 agent design and response fixture (Dec 3), P9 Codelab (Dec 4 midday)
 
 **To do**
-1. P8 agent design. A working prototype exists (Guna's local notebook section, not yet on `main`):
+1. P8 agent design. A working prototype is in notebook section 8 on `main`:
    - three read-only tools: `get_trust_metrics`, `get_check_evidence`, `get_field_definition` (search over the lender's Exhibit 103);
    - at most 6 tool calls; model called through LiteLLM, so the user chooses Claude, OpenAI or Gemini and enters their own key;
    - fixed answer fields: observation, evidence IDs, possible explanation, missing information, next step, answer status;
    - code-side checks: evidence must be gathered, every number must appear in tool results, every evidence ID must be real.
-   - A live run on Claude Haiku 5.5 cost about $0.003 and cited CarMax Exhibit 103 Item 3(f)(15). Use real outputs from it as the response fixture, labeled as live.
-2. Design for the known issue: the model computed a difference itself (781,036.60 − 579,276.90), and the number check correctly rejected it. Fix: tools return differences, so the model copies instead of computing.
+   - Live run on Claude Haiku 5.5 (4 tool calls, about $0.003): grounding check passed; it cited CarMax Exhibit 103 Item 3(f)(15) and linked the three held numbers. Use this output as the response fixture, labeled as live.
+2. Lessons for the design, from three earlier live runs: (a) the model answered without calling tools, so it is now nudged once and an answer with no evidence is rejected; (b) it spent its tool budget on metrics, so the budget is 6 calls and the prompt saves calls for field definitions; (c) it computed a difference itself (781,036.60 − 579,276.90) and the number check rejected it, so the tools now return every difference and the model only copies numbers.
 3. Confirm whether the brief requires embeddings or vector search, and record the answer in the change log (§7).
 4. P9 Codelab: outline now; each person sends their own part. Guna's part (data and proof of concept) is drafted.
 
@@ -44,7 +44,7 @@ This plan separates proposal work, final implementation, and optional stretch. T
 
 **To do**
 1. Review the README; add the Codelab and video links when ready.
-2. UI/mockup: use the notebook's exported records (13 real check records in the §2 contract format) next to the synthetic ones. Running the notebook writes them to `notebooks/poc_data/check_records.json`.
+2. UI/mockup: use the notebook's exported records (13 real check records in the §2 contract format) next to the synthetic ones. They are committed at `notebooks/outputs/check_records.json`.
 3. Coordinate the submission audit by Dec 4, 3:00 p.m.
 
 **Better approaches to consider**
@@ -54,8 +54,8 @@ This plan separates proposal work, final implementation, and optional stretch. T
 
 ### Guna: P4 notebook, P5 support matrix
 
-1. P4: notebook on `main` (sections 1–7, real outputs).
-2. After review: fix the agent section (tools return differences), rerun with a live model, and add it back to the notebook.
+1. P4: done. Notebook on `main` with sections 1–8 and real outputs, including the live agent run.
+2. Done: Lokesh's review fixes and the agent fix (tools return differences).
 3. P5: freeze the support matrix (trusts, months, metrics) with exact counts.
 4. Send the Codelab data part to Shravya; record the video segment.
 
@@ -116,7 +116,7 @@ The example is a schema fixture, not a production metric or tolerance policy. Us
 | P1 | Sai Lokesh | Repository and README assembly | Required sections present; four 25% planned shares; links and evidence labels correct | All | Dec 4 | Draft files prepared; team review pending |
 | P2 | Sai Lokesh | Static UI and workflow | Trust overview, metric check, evidence, assistant example, and review flow; all cooked values labeled synthetic | Shravya | Dec 3 | Existing mockup available; align scope/fixtures |
 | P3 | Sai Lokesh | Architecture, DFD, timeline and work allocation | Consistent with committed features; no unapproved tool proliferation | Guna | Dec 3 | Draft in README; review pending |
-| P4 | Guna | Complete proposal notebook | Real source sample, parsing, audits, calculations, labeled pass/hold fixtures, export; runs top-to-bottom from documented setup | Dhruvi | Dec 3 evening | Sections 1–7 on `main` with real outputs; agent section pending fix |
+| P4 | Guna | Complete proposal notebook | Real source sample, parsing, audits, calculations, labeled pass/hold fixtures, export; runs top-to-bottom from documented setup | Dhruvi | Dec 3 evening | Done: sections 1–8 on `main` with real outputs and a live agent run |
 | P5 | Guna | Sources and measured prototype evidence | Source manifest; exact volumes/coverage; existing claims reproduced or qualified; support matrix frozen | Dhruvi | Dec 4 morning | Pending |
 | P6 | Dhruvi | Independent validation specification | Metric definitions, units, denominators, eligibility rules; expected outcomes for mismatch/missing/duplicate cases | Guna | Dec 3 | Pending; separate document, no notebook editing |
 | P7 | Dhruvi | Evaluation, risks and KPIs | Deterministic and LLM test plans, measurable denominators, no unmeasured benefit claims | Shravya | Dec 3 | Pending |
