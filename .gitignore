@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# proof-of-concept download cache (large SEC files)
+notebooks/poc_data/

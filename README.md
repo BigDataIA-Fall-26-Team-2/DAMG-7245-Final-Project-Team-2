@@ -3,7 +3,7 @@
 **Checking what auto-loan lenders report against the loans behind it**
 DAMG 7245 · Big Data and Intelligent Analytics · Fall 2026 · Team 2
 
-**Links:** Codelab (link pending) · Proof-of-concept notebook (link pending) · Video (link pending) · [Interface mockup](mockup/read-the-loans.html) · [Workplan](workplan.md)
+**Links:** Codelab (link pending) · [Proof-of-concept notebook](notebooks/proof_of_concept.ipynb) · Video (link pending) · [Interface mockup](mockup/read-the-loans.html) · [Workplan](workplan.md)
 
 ## Team
 
@@ -115,7 +115,7 @@ All data is public, from [SEC EDGAR](https://www.sec.gov/edgar), filed under Reg
 | Storage | Amazon S3, Parquet |
 | Analytics | Amazon Athena with AWS Glue Data Catalog |
 | Application and API | Streamlit, FastAPI |
-| Agent | Python tool-calling loop with one LLM (Claude, subject to access), Pydantic validation |
+| Agent | Python tool-calling loop with one LLM called through LiteLLM (Claude by default; OpenAI, Gemini and others by configuration), Pydantic validation |
 | Deployment | Docker Compose on Amazon EC2, Amazon ECR, IAM |
 | CI/CD and testing | GitHub Actions (OIDC), pytest |
 | Monitoring | Amazon CloudWatch, token and cost log |
@@ -205,6 +205,8 @@ The LLM is used only where code cannot do the job:
 - answering plain-language questions.
 
 The agent calls a few typed tools (trust metrics, check evidence, field definitions, period comparison) and cannot write SQL, change data or approve results. Definitions are retrieved by trust, field and document version, with text search over the small definition corpus. Known causes such as a period mismatch are explained by code, not the LLM.
+
+The model is called through LiteLLM, so the provider is a configuration choice, not code: Claude is the default, and a user can switch to OpenAI, Google Gemini or another provider with their own key. The same guardrails check every model's answer.
 
 ### 5.6 Guardrails
 
