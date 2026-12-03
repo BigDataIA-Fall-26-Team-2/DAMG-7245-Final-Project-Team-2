@@ -9,7 +9,7 @@ This plan separates proposal work, final implementation, and optional stretch. T
 
 | Member | Overall planned contribution | Final workstream |
 | --- | --- | --- |
-| Sailokesh | 25% | Application, API integration, deployment |
+| Sailokesh | 25% | Application integration, AWS infrastructure, Docker and CI/CD |
 | Guna | 25% | Sources, ingestion, transformation, provenance |
 | Dhruvi | 25% | Reconciliation, metrics, independent numerical validation |
 | Shravya | 25% | Agent, retrieval, guardrails, LLM evaluation |
@@ -107,11 +107,11 @@ Tool-stack changes are jointly checked for consistency. Coordinate section edits
 | ID | Owner | Deliverable | Acceptance criteria | Dependency | Due | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | F1 | Guna | Versioned source manifest and downloader | Accessions, periods, amendments, URLs, hashes; shared rate limit, retry/backoff; reruns do not duplicate files | Frozen support matrix | Dec 6 | Planned |
-| F2 | Guna | Streaming transformation and cloud batch | Explicit schema, missing-value handling, audited counts, Parquet in Cloud Storage; reproducible command | F1 | Dec 8 | Planned |
+| F2 | Guna | Streaming transformation and cloud batch | Explicit schema, missing-value handling, audited counts, Parquet in Amazon S3; reproducible command | F1 | Dec 8 | Planned |
 | F3 | Dhruvi | Metric definitions and reconciliation engine | Independently calculated fixtures pass; wrong-period sources held; per-metric eligibility retained | Contract; fixtures first, then F2 | Dec 8 | Planned |
-| F4 | Dhruvi | BigQuery analytical views | Parallel transformations; supported balance/delinquency trends and group rates; denominators and coverage visible | F2, F3 | Dec 10 | Planned |
+| F4 | Dhruvi | Athena analytical views | Parallel transformations; supported balance/delinquency trends and group rates; denominators and coverage visible | F2, F3 | Dec 10 | Planned |
 | F5 | Sailokesh | API and application | Filters, evidence, eligible metrics, review forms, exports; loading/unavailable/error states; no unsupported figures | Contract; fixtures first, then F4 | Dec 10 | Planned |
-| F6 | Sailokesh | Deployment, CI and review persistence | Cloud smoke test early; private credentials server-side; tests gate deployment; reviews survive restart | Container scaffolds; F5 | Dec 11 | Planned |
+| F6 | Sailokesh | AWS infrastructure, Docker, GitHub Actions and deployment | EC2/S3/ECR/IAM setup; Dockerfiles/Compose; OIDC CI builds/tests/deploys; CloudWatch logs, rollback and teardown; reviews survive restart | Container scaffolds; F5 | Dec 11 | Planned |
 | F7 | Shravya | Typed agent tools and retrieval | Version-filtered evidence; approved parameterized tools only; small supported question set | Contract; fixtures first, then F3/F4 | Dec 9 | Planned |
 | F8 | Shravya | Agent, guardrails and usage log | Bounded calls, valid citations/numbers, abstention, timeout fallback; usage and cost tracked | F7; working provider access | Dec 11 | Planned |
 | F9 | Dhruvi + Guna | Data and numerical evaluation | Independent tests and sampled source inspection; exclusions/coverage explained; run evidence retained | F2–F4 | Dec 13 | Planned |
@@ -119,7 +119,11 @@ Tool-stack changes are jointly checked for consistency. Coordinate section edits
 | F11 | All; Sailokesh coordinates | End-to-end acceptance | Real supported case plus held case; source → checks → UI → agent → persistent review; review cannot release held metric | F9, F10 | Dec 14 | Planned |
 | F12 | All | Freeze and final delivery | Dec 15 feature freeze; fix confirmed defects; complete Codelab, video, metrics, references and costs | F11 | Dec 18 | Planned |
 
-Sailokesh owns application hosting and CI. Guna owns the data job configuration and storage access it needs. Dhruvi owns warehouse schema/views. Shravya owns model-access smoke testing and model secrets configuration with Sailokesh. This avoids leaving all cloud work to one person at the end.
+Sailokesh owns AWS infrastructure and access configuration (EC2, S3, ECR, IAM), Docker/Compose packaging, GitHub Actions with OIDC, deployment/rollback, CloudWatch, and cost/teardown documentation. Guna owns data-processing code, stage commands and resource requirements; he does not own the AWS infrastructure. Dhruvi owns Athena SQL and Glue catalog schema definitions; Sailokesh provisions access. Shravya owns model integration and application-level failure handling; Sailokesh configures deployment secrets.
+
+**Optional DVC ownership:** Sailokesh configures the S3 remote, stage wiring and CI integration if the team adopts DVC. Guna supplies ingestion/transformation commands and dependencies; Dhruvi supplies analytical dependencies. Require one reproducible tracked run before calling DVC implemented. Do not put the 97 GB source corpus in Git or duplicate storage without a reason. Existing manifests and stage commands remain the baseline.
+
+**Workload balance:** infrastructure replaces the earlier generic deployment assignment; it is not an unlimited extra workstream. Dhruvi supplies ready-to-use analytical outputs and Shravya supplies the assistant/API handler to reduce Sailokesh’s integration burden. Re-estimate F5/F6 at the first cloud smoke test; defer DVC and feature stretch if the cloud workload exceeds capacity.
 
 ## 5. Effort estimates and balancing
 
@@ -154,7 +158,7 @@ Forecasting, broad benchmark ranks, automatic cause learning, and extra infrastr
 ### Core application acceptance
 
 - [ ] A fresh documented run produces auditable supported data and source lineage.
-- [ ] BigQuery transformations and published metric eligibility are reproducible.
+- [ ] Athena transformations and published metric eligibility are reproducible.
 - [ ] Missing/wrong-period/unresolved values cannot leak into the UI or assistant as valid metrics.
 - [ ] Dashboard and evidence screens work for at least one real supported case and one held case.
 - [ ] Agent executes live bounded tools/model calls in final delivery; mocked cases remain labeled.
@@ -167,6 +171,7 @@ Forecasting, broad benchmark ranks, automatic cause learning, and extra infrastr
 
 | Date | Proposed change | Reason | Affected owner / contract | Effort and scope impact | Team decision |
 | --- | --- | --- | --- | --- | --- |
+| December 2 | Replace GCP baseline with AWS; assign infrastructure, Docker and CI/CD to Sailokesh | User preference and existing cloud experience | All diagrams, storage/query/deployment interfaces | EC2 + S3 + Athena baseline; DVC optional; re-estimate integration effort | AWS preference confirmed; implementation planned |
 | Pending | Freeze model/provider and exact parsing libraries | Verify existing code and cloud access | Guna / Shravya / Sailokesh | No core-feature change intended | Pending smoke tests |
 | Pending | Confirm retrieval alternative against rubric | Embedding/vector section explicitly appears in brief | Shravya | Add bounded embedding step only if required | Pending clarification |
 

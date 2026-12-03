@@ -22,7 +22,7 @@ The brief's timeline subsection mentions December 19, while its final-delivery t
 
 | Member | Primary final-project responsibility | Planned contribution |
 | --- | --- | --- |
-| Sailokesh | Application, integration, and deployment | 25% |
+| Sailokesh | Application integration, AWS infrastructure, Docker and CI/CD | 25% |
 | Guna | Data engineering and source provenance | 25% |
 | Dhruvi | Reconciliation, analytics, and numerical validation | 25% |
 | Shravya | Agent, evidence retrieval, and LLM evaluation | 25% |
@@ -109,16 +109,22 @@ Every measured volume will be linked to a run manifest recording bytes, file cou
 | --- | --- | --- |
 | Parsing | Python, streaming XML parser, HTML parser | Reuse working parsing logic and bound memory use |
 | Files | Parquet and JSON | Typed analytical data and portable evidence/manifests |
-| Storage | Google Cloud Storage | Immutable sources, processed files, definition passages, review events |
-| Analytics | BigQuery SQL | Parallel aggregation, reconciliation tables, eligible metric views |
+| Storage | Amazon S3 | Immutable sources, processed files, definition passages, review events |
+| Analytics | Amazon Athena SQL + AWS Glue Data Catalog | Query partitioned S3 Parquet; parallel aggregation and eligible metric views; no Glue ETL jobs required |
 | Application | Streamlit | Filters, charts, verification, assistant, and reviews with limited frontend complexity |
 | REST API | Small FastAPI service, reusing existing code only after verification | Explicit data/application boundary and rubric coverage |
-| Deployment | Docker and Cloud Run services/jobs | Application hosting and a separately triggered batch job |
+| Deployment | Docker Compose on Amazon EC2 | One small application host; separately invoked batch container with resource limits |
 | Agent | Bounded Python tool-calling loop with one model | Select approved tools and explain evidence |
 | Model | Claude if working project access is confirmed; otherwise one documented substitute | Avoid multiple provider integrations; freeze provider/model after a smoke test |
 | Validation | Pydantic and deterministic checks | Validate tool inputs, outputs, evidence references, units and values |
 | CI and evaluation | pytest and GitHub Actions | Reproducible tests, build checks, controlled deployment |
-| Logging | Structured cloud logs and usage records | Runtime, failures, queries, tokens, and costs |
+| Logging | Amazon CloudWatch and usage records | Runtime, failures, queries, tokens, and costs |
+| Image registry / access | Amazon ECR and IAM roles | Versioned images and scoped AWS permissions; GitHub Actions uses OIDC |
+| Optional data pipeline tracking | DVC with an S3 remote | Only if versioned pipeline dependencies add value beyond the existing manifests |
+
+AWS is the selected cloud. The baseline uses EC2 with Docker Compose for the app/API, S3 for data, and Athena with the Glue Data Catalog for SQL. Batch execution is explicitly triggered and resource-limited; it must not exhaust the application host. Cache or precompute dashboard aggregates so interactive requests do not repeatedly scan loan-level files. EC2 is not scale-to-zero: Sailokesh owns start/stop, logging, recovery and teardown documentation.
+
+Sailokesh configures AWS infrastructure/IAM, ECR, Docker/Compose, GitHub Actions build/test/deploy, rollback and cost controls. Guna owns ingestion/transformation logic and reproducible stage commands. If DVC is adopted, Sailokesh owns its S3 remote and pipeline wiring, with stage dependencies supplied by Guna and Dhruvi. DVC is not required merely because it was used in coursework, and bulk datasets are never committed to Git.
 
 Airflow, a separate MCP server, React, automatic known-cause learning, and Spark are not baseline dependencies. We will not include tools merely because they appeared in coursework. Libraries may change with a recorded reason; changes to core features, supported data, or validation behavior require an explicit scope decision.
 
@@ -126,22 +132,22 @@ Airflow, a separate MCP server, React, automatic known-cause learning, and Spark
 
 ```mermaid
 flowchart TB
-    SEC[SEC EDGAR] --> JOB[Python batch job on Cloud Run]
-    JOB --> RAW[Cloud Storage: sources and manifests]
+    SEC[SEC EDGAR] --> JOB[Python batch container on EC2]
+    JOB --> RAW[Amazon S3: sources and manifests]
     RAW --> PARSE[Streaming parsing and structural audits]
-    PARSE --> PQ[Cloud Storage: Parquet and definition passages]
-    PQ --> BQ[BigQuery: parallel transforms, checks, eligible metrics]
-    USER[Analyst] --> UI[Streamlit on Cloud Run]
-    UI --> API[FastAPI on Cloud Run]
+    PARSE --> PQ[Amazon S3: Parquet and definition passages]
+    PQ --> BQ[Athena: parallel transforms, checks, eligible metrics]
+    USER[Analyst] --> UI[Streamlit container on EC2]
+    UI --> API[FastAPI container on EC2]
     API --> BQ
     API --> AGENT[Bounded investigation agent]
     AGENT <--> LLM[One LLM provider]
     AGENT --> TOOLS[Typed metric and evidence tools]
     TOOLS --> BQ
     TOOLS --> PQ
-    API --> REV[Cloud Storage: append-only review events]
+    API --> REV[Amazon S3: append-only review events]
     REV --> API
-    CI[GitHub Actions: tests, build, deploy] -.-> JOB
+    CI[GitHub Actions via OIDC: tests, ECR build, EC2 deploy] -.-> JOB
     CI -.-> UI
     CI -.-> API
 ```
@@ -173,7 +179,7 @@ Proposed endpoints: `GET /trusts`, `GET /metrics`, `GET /checks/{id}`, `GET /rev
 
 ### 5.4 Processing and transformation
 
-Use batch processing over a fixed supported universe. Preserve original files with hashes and accessions. Parse XML incrementally into Parquet with explicit types; retain missing and unknown values. Match sources by actual reporting period and version, not filing month alone. Use BigQuery's distributed execution for large joins, groupings, and monthly aggregates.
+Use batch processing over a fixed supported universe. Preserve original files with hashes and accessions. Parse XML incrementally into Parquet with explicit types; retain missing and unknown values. Match sources by actual reporting period and version, not filing month alone. Register Parquet schemas/partitions in the Glue Data Catalog and use Athena's distributed execution for large joins, groupings, and monthly aggregates.
 
 Core logical tables are `source_manifest`, `loan_month`, `reported_metric`, `metric_definition`, `check_result`, `eligible_metric`, and `definition_passage`. Review events are append-only JSON objects with unique IDs; this is sufficient for the bounded demo, not a claim of a general transactional workflow system.
 
@@ -242,7 +248,7 @@ Detailed ownership, acceptance criteria, dependencies, and estimates are in [wor
 
 ## 7. Team responsibilities
 
-Guna delivers the complete proposal notebook and final data pipeline. Sailokesh owns the UI, repository integration, and application deployment. Dhruvi independently specifies and tests reconciliation and implements final numerical analytics. Shravya owns agent design/implementation, evaluation, and Codelab assembly. Everyone writes and tests their component and presents their contribution. Notebook ownership does not transfer final production ownership of all components to Guna.
+Guna delivers the complete proposal notebook and final data pipeline. Sailokesh owns the UI integration, AWS infrastructure, Docker packaging, GitHub Actions, deployment, and optional DVC configuration. Dhruvi independently specifies and tests reconciliation and implements final numerical analytics. Shravya owns agent design/implementation, evaluation, and Codelab assembly. Everyone writes and tests their component and presents their contribution. Notebook ownership does not transfer final production ownership of all components to Guna.
 
 ## 8. Risks and mitigation
 
@@ -263,7 +269,7 @@ The expected outcome is a reproducible, deployed demonstration linking supported
 
 ## 10. Token and cost report
 
-For every model call record run/request ID, provider/model version, input/output and available cached tokens, latency, retries, tool calls, and estimated cost using dated pricing. Separate measured provider usage from estimates. Record failed calls where usage is available. Summarize model, BigQuery, storage, and hosting costs separately; cloud credits are not zero underlying cost.
+For every model call record run/request ID, provider/model version, input/output and available cached tokens, latency, retries, tool calls, and estimated cost using dated pricing. Separate measured provider usage from estimates. Record failed calls where usage is available. Summarize model, Athena, storage, and hosting costs separately; cloud credits are not zero underlying cost.
 
 Reduce prompt size with targeted evidence retrieval, concise structured responses, deterministic answers for known cases, and caching keyed by source/rule/model versions. Batch compatible data processing; do not send all loan rows to the model. Synthetic proposal responses have no inference usage and are labeled accordingly.
 
@@ -276,9 +282,9 @@ Read the Loans connects data processing, metric-specific checks, evidence retrie
 - [SEC EDGAR developer resources and fair access](https://www.sec.gov/about/developer-resources)
 - [SEC information for Form ABS-EE filings](https://www.sec.gov/rules-regulations/staff-guidance/corporation-finance-interpretations/information-form-abs-ee-filings)
 - [Form ABS-EE](https://www.sec.gov/files/formabs-ee.pdf)
-- [Load Parquet into BigQuery from Cloud Storage](https://docs.cloud.google.com/bigquery/docs/loading-data-cloud-storage-parquet)
-- [Cloud Run overview](https://docs.cloud.google.com/run/docs/overview/what-is-cloud-run)
-- [Cloud Run pricing](https://cloud.google.com/run/pricing)
+- [Amazon Athena documentation](https://docs.aws.amazon.com/athena/)
+- [Amazon EC2 documentation](https://docs.aws.amazon.com/ec2/)
+- [GitHub Actions OIDC with AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
 - Course proposal brief supplied by the instructor, released November 20, 2026.
 
 Before submission, each owner adds exact filing URLs, library/model documentation, and any external publication actually used. Guna links the source manifests and measured prototype outputs; unsupported numerical claims must be removed or marked pending.
