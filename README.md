@@ -3,7 +3,7 @@
 **Checking what auto-loan lenders report against the loans behind it**
 DAMG 7245 · Big Data and Intelligent Analytics · Fall 2026 · Team 2
 
-**Links:** Codelab (link pending) · [Proof-of-concept notebook](notebooks/proof_of_concept.ipynb) · Video (link pending) · [Interface mockup](mockup/read-the-loans.html) · [Workplan](workplan.md)
+**Links:** Codelab (link pending) · [Proof-of-concept notebook](notebooks/proof_of_concept.ipynb) · Video (link pending) · [Real-output proposal preview](mockup/proposal-demo.html) · [Synthetic design concept](mockup/read-the-loans.html) · [Workplan](workplan.md)
 
 ## Team and attestation
 
@@ -711,3 +711,9 @@ Read the Loans checks lenders' monthly reports against the loans behind them, pu
 - [Sentence Transformers](https://www.sbert.net/) (open-source embedding models)
 - [FastAPI](https://fastapi.tiangolo.com/), [React](https://react.dev/)
 - [Docker](https://docs.docker.com/), [pytest](https://docs.pytest.org/)
+
+### December 4 proposal preview and review
+
+The [offline proposal preview](mockup/proposal-demo.html) embeds the 13 saved notebook records: Santander, CarMax and an Ally whole-month hold. Download and open the HTML locally; GitHub file view does not run it. Rebuild with `python scripts/build_proposal_demo.py`. It is a static proposal artifact, not the final React/API deployment. Held required inputs suppress derived rates; explanations are scripted and review notes are session-only.
+
+The [follow-up notebook review](docs/notebook_review_2026_12_04.md) confirms targeted parsing fixes, but missing-input gates, grounding and execution limits remain unresolved. The saved run predates the fixes; no fresh SEC/model rerun is claimed. See [Sai’s walkthrough](docs/sai_proposal_walkthrough.md) and the [submission checklist](docs/submission_checklist.md). Codelab/video links remain pending.

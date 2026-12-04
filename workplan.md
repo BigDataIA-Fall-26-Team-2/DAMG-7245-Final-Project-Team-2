@@ -44,7 +44,7 @@ This plan separates proposal work, final implementation, and optional stretch. T
 
 **To do**
 1. Review the README; add the Codelab and video links when ready.
-2. UI/mockup: use the notebook's exported records (13 real check records in the §2 contract format) next to the synthetic ones. They are committed at `notebooks/outputs/check_records.json`.
+2. UI/mockup: use the notebook's exported records (13 real check records in the §2 contract format) in a separate, clearly labeled real-output proposal preview. They are committed at `notebooks/outputs/check_records.json`.
 3. Coordinate the submission audit by Dec 4, 3:00 p.m.
 
 **Better approaches to consider**
@@ -114,7 +114,7 @@ The example is a schema fixture, not a production metric or tolerance policy. Us
 | ID | Owner | Task / deliverable | Acceptance criteria | Reviewer | Due | Status / evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | P1 | Sai Lokesh | Repository and README assembly | Required sections present; four 25% planned shares; links and evidence labels correct | All | Dec 4 | Draft files prepared; team review pending |
-| P2 | Sai Lokesh | Static UI and workflow | Trust overview, metric check, evidence, assistant example, and review flow; all cooked values labeled synthetic | Shravya | Dec 3 | Existing mockup available; align scope/fixtures |
+| P2 | Sai Lokesh | Static UI and workflow | Trust overview, metric check, evidence, assistant example, and review flow; real saved cases distinguished from synthetic concept; held states preserved | Shravya | Dec 3 | Offline real-output preview implemented and browser-tested; team review pending |
 | P3 | Sai Lokesh | Architecture, DFD, timeline and work allocation | Consistent with committed features; no unapproved tool proliferation | Guna | Dec 3 | Draft in README; review pending |
 | P4 | Guna | Complete proposal notebook | Real source sample, parsing, audits, calculations, labeled pass/hold fixtures, export; runs top-to-bottom from documented setup | Dhruvi | Dec 3 evening | Done: sections 1–8 on `main` with real outputs and a live agent run |
 | P5 | Guna | Sources and measured prototype evidence | Source manifest; exact volumes/coverage; existing claims reproduced or qualified; support matrix frozen | Dhruvi | Dec 4 morning | Pending |
@@ -294,3 +294,7 @@ The [deployment decision](docs/deployment_decision.md) supersedes the blanket Ai
 If the DAG gate is not met in time, ship option A (CLI + systemd) and describe Airflow as deferred. Do not block the core application or silently add missing DAG behavior to the proposal notebook. All B infrastructure remains planned; no AWS resources are created by this document.
 
 Enterprise growth (shared PostgreSQL, queue/workers, load balancer/replicas, optional distributed cache, managed orchestration/private networking) is a separate design, not additional course work assigned to Sai Lokesh. Tool decisions and triggers, including ECR, DVC, LangGraph, MCP, local models, Spark/EMR, Grafana and infrastructure-as-code, are listed in the linked review. Prior §8 resource costs describe option A only. B adds $31.2692 AWS and uses a $70 contingency reserve; model quotas remain unchanged.
+
+## December 4 integration status
+
+Sai completed the static real-output preview, generator, notebook follow-up review and his proposed walkthrough script. See `docs/sai_proposal_walkthrough.md` for the remaining ordered tasks and `docs/submission_checklist.md` for submission gaps. P2 is ready for team review; P1/P11 remain open for actual Codelab/video links and final access/submission checks. No final React/API/cloud implementation is implied. Guna retains sole notebook ownership. Live agent integration remains blocked by missing-input/grounding/runtime safeguards; the proposal preview uses scripted explanations only.
