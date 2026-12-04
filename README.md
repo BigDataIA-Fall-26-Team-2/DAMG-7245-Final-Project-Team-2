@@ -551,7 +551,32 @@ A deployed application where every published number traces back to its SEC filin
 - **For investigations:** a held figure arrives with its evidence and the lender's own definitions, so the analyst starts from a cited hypothesis instead of a blank page.
 - **Technical:** a reusable, tested pipeline that turns any supported trust's filings into checked, queryable data, and grows to more trusts and lenders without redesign.
 
-## 10. AWS resources, budget and AI usage
+## 10. Token and cost report (AWS resources, budget and AI usage)
+
+This section covers the four items the brief asks for, then the full AWS budget and AI usage limits (10.1–10.5). The limits and caching below are **planned for the final system**; the notebook prototype enforces only the tool-call limit (5.8).
+
+**Total tokens consumed.** Every model call logs request ID, model, input, output and cached tokens, latency, retries and estimated cost (LiteLLM). We report tokens and cost per investigation, for the full 20-case evaluation, and as project totals for the demo period.
+- Prototype: one live run, 6 model calls, **21,591 tokens** (18,423 input + 3,168 output), about **$0.0034**. One recorded run, not an average.
+- Planned budget: at most 30,000 input and 4,000 output tokens per investigation (about $0.005 at the reference rates); at most 1,120 investigations over 14 days, about $5.60 (10.4).
+
+**Cost drivers**
+- Repeated context: each model call resends the conversation so far, so input tokens grow with every turn. In the prototype, input was 85% of all tokens.
+- Tool results and definition passages placed in the prompt.
+- Number of model turns, including the format-repair call and retries.
+- Output length.
+
+**Prompt optimization**
+- Short fixed system prompt; tools return compact records with differences already calculated, never raw loan rows.
+- Only the top 3 definition passages and at most two recent exchanges are sent.
+- Known causes, such as a wrong-month loan file, are answered by code templates with no model call.
+- Obviously unrelated questions are rejected in code before any model call.
+- Each call's maximum output is set from the remaining token budget.
+
+**Caching and batching**
+- Validated answers are cached by case, question, evidence and source version, rule, prompt and model version; a cache hit uses no tokens. Rejected answers are never cached.
+- Definition embeddings are computed once per filing version in the batch job, not at question time.
+- The 20-case evaluation runs as one batch job.
+- Provider prompt-caching or batch discounts are not assumed in the budget; if used, their effect is measured and reported separately.
 
 ### 10.1 Tool necessity review and alternatives
 
