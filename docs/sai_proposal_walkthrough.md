@@ -21,13 +21,13 @@ Sign in with `Analyst` / `analyst`. Use Dashboard → View checks to enter a cas
 3. **CarMax (25 seconds):** Select CarMax. Ending balance, beginning balance and charge-offs are held. Inspect ending balance: the difference is $16,705.21. The rate is withheld because ending balance is required. A mismatch does not establish fraud.
 4. **Ally (15 seconds):** Select Ally. A reporting-period mismatch holds the whole case; six metric checks were not evaluated.
 5. **Assistant/review (20 seconds):** Show the scripted explanation and a session note. Live AI is disabled pending grounding and limit tests. Notes never change validation and need export before reload.
-6. **Architecture and budget (15 seconds):** Point to README §10 and `docs/deployment_decision.md`. The course plan is one shared AWS deployment, Docker Hub, bounded batch work and limited AI usage. The documented 14-day AWS-only estimates are $20.28 for option A and $51.54 for conditional Airflow option B. Confirm the actual AI model/rates before adding its allowance; these are usage assumptions, not per-user subscriptions or guaranteed bills. Airflow selection awaits the DAG review and capacity tests.
+6. **Architecture and budget (15 seconds):** Point to README §10 and `docs/deployment_decision.md`. The course plan is one shared AWS deployment, Docker Hub, bounded batch work and limited AI usage. The documented 14-day AWS-only estimate is $20.28 on one host, with a systemd timer for the monthly batch and no Airflow. Confirm the actual AI model/rates before adding its allowance; these are usage assumptions, not per-user subscriptions or guaranteed bills.
 
 ## Remaining proposal tasks, in order
 
 1. Team reviews the real-output preview and limitations; Guna confirms its saved case interpretations. Review findings are in `docs/notebook_review_2026_12_04.md`.
 2. Send this segment to Shravya for the Codelab and record your segment. Shravya owns assembly; no assembled video is claimed here.
-3. Confirm the architecture choice and cost assumptions with the team. Do not present optional Airflow or enterprise services as deployed.
+3. Confirm the architecture choice and cost assumptions with the team. Do not present enterprise services as deployed.
 4. Add the actual Codelab and video links to README once available. Verify grader access and video duration ≤10 minutes.
 5. Complete the submission audit and submit the repository URL before December 4, 4 p.m. ET (target 3 p.m.).
 

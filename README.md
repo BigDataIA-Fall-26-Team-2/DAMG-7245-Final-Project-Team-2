@@ -3,7 +3,7 @@
 **Checking what auto-loan lenders report against the loans behind it**
 DAMG 7245 · Big Data and Intelligent Analytics · Fall 2026 · Team 2
 
-**Links:** Codelab (link pending) · [Proof-of-concept notebook](notebooks/proof_of_concept.ipynb) · Video (link pending) · [Real-output proposal preview](mockup/proposal-demo.html) · [Synthetic design concept](mockup/read-the-loans.html) · [Workplan](workplan.md)
+**Links:** [Codelab](https://docs.google.com/document/d/1wwOHX4NhT6AOqpop3soNHOW9as_CCxFdgqqNzYNgl_0/edit) · [Proof-of-concept notebook](notebooks/proof_of_concept.ipynb) · [Video](https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQBa0a-t6uAXSqCVM-WhCDCxAVBRQwyuEKZJtMH6wKL0bs8) · [Real-output proposal preview](mockup/proposal-demo.html) · [Synthetic design concept](mockup/read-the-loans.html) · [Workplan](workplan.md)
 
 ## Team and attestation
 
@@ -175,7 +175,7 @@ This is why the design stores data as columnar Parquet (97.2 GB of XML became 2.
 | Storage | Amazon S3, Parquet | Cheap, durable object storage; Parquet is columnar and about 44 times smaller than the XML, and is read directly by the query engine |
 | Ingestion and parsing | Python: streaming XML parser, HTML-to-text and named-line patterns | Reads 160 MB files incrementally; proven on real filings in the notebook |
 | Compute | Python batch job in a Docker container on EC2; trust-months processed in parallel by a process pool | Each trust-month is independent, so the work spreads across cores. After conversion the data is a few GB, so a Spark or EMR cluster would add cost and operations without benefit |
-| Data orchestration | Reusable Python stages; Airflow preferred conditionally for schedule/backfill | DAG source unavailable for review; adopt only after acceptance tests. CLI + systemd remains course fallback; see deployment decision |
+| Data orchestration | Reusable Python stages started by a systemd timer, plus a backfill command | One monthly batch on one host needs a schedule, retries and backfill, which the Python runner and timer provide without a scheduler service, its database or a second host |
 | Analytics | Amazon Athena with AWS Glue Data Catalog | Serverless SQL directly on S3 Parquet, paid per query, no database server to run |
 | LLM providers | LiteLLM with one allowlisted shared-demo model | Retain the existing adapter; freeze a dated model/rate card for the shared demo. Local experiments can use other providers with separately reported costs |
 | Agent orchestration | Plain Python tool-calling loop | Three tools, a fixed flow and at most 6 tool calls are easier to bound and test without a framework |
@@ -183,7 +183,7 @@ This is why the design stores data as columnar Parquet (97.2 GB of XML became 2.
 | Validation | Pydantic | Enforces the answer schema and the API request and response types |
 | API | FastAPI | Typed REST endpoints with Pydantic, automatic OpenAPI documentation |
 | Front end | React | Full control over the evidence views, tables and review workflow |
-| Deployment | Docker Compose on Amazon EC2, Docker Hub, IAM | The same containers run locally and in the cloud; one app host initially; conditional Airflow uses a separate host and a measured capacity gate |
+| Deployment | Docker Compose on Amazon EC2, Docker Hub, IAM | The same containers run locally and in the cloud; one host runs the app and the monthly batch |
 | CI/CD and testing | GitHub Actions (OIDC), pytest | Tests on every push; OIDC means no long-lived AWS keys stored in GitHub |
 | Monitoring | Amazon CloudWatch, token and cost log | Central logs and alarms; per-answer token, latency and cost records |
 
@@ -191,10 +191,14 @@ This is why the design stores data as columnar Parquet (97.2 GB of XML became 2.
 
 **System architecture diagram:**
 
+![System architecture](docs/images/architecture.png)
+
+The same architecture as a text diagram:
+
 ```mermaid
 flowchart TB
     SEC[SEC EDGAR: 10-D and ABS-EE filings]
-    AF[Course A: systemd or manual trigger<br/>Course B: gated Airflow on separate host]
+    AF[systemd timer or manual backfill command]
     subgraph BATCH[1. Batch pipeline: Docker on EC2]
         DL[Downloader<br/>rate limit, manifest, SHA-256] --> PARSE[Parallel parsers<br/>one trust-month per worker]
         PARSE --> AUDIT[Audits<br/>period, schema, duplicates, missing values]
@@ -265,6 +269,10 @@ flowchart TB
 | `GET /health` | Service and data freshness check |
 
 **Data flow diagram (DFD):**
+
+![Data flow](docs/images/data_flow.png)
+
+The same data flow as a text diagram:
 
 ```mermaid
 flowchart TD
@@ -594,12 +602,12 @@ This section covers the four items the brief asks for, then the full AWS budget 
 
 ### 10.1 Tool necessity review and alternatives
 
-This is course option A, the December 4 minimal fallback. [Deployment decision](docs/deployment_decision.md) defines conditional Airflow option B and a separate enterprise expansion; no missing DAG has been approved. Software licenses and hosting costs are different: open-source packages still consume EC2 memory, CPU and disk. No cloud resources or runtime safeguards are deployed by this documentation update.
+This is the course deployment: one EC2 host, a systemd timer for the monthly batch, no Airflow. Software licenses and hosting costs are different: open-source packages still consume EC2 memory, CPU and disk. No cloud resources or runtime safeguards are deployed by this documentation update.
 
 | Tool/resource | Decision | Reliable lower-complexity alternative / tradeoff |
 | --- | --- | --- |
 | Image registry | **Docker Hub; no ECR** | Reuse the team's repository; verify visibility, plan and pull limits. GitHub Actions needs a scoped Docker Hub token; AWS OIDC does not authenticate Docker Hub. Tag images by commit and deploy by digest |
-| Airflow | **Retain as conditional course option B** | Scheduling/backfill needs justify it, but referenced DAG has not been supplied. Dedicated scheduler/batch host after code/resource gate; option A remains CLI + systemd |
+| Scheduler | **systemd timer; no Airflow** | A monthly batch with retries and a backfill command does not need a scheduler service, its metadata database or a second host |
 | Chroma | Keep **embedded**, no hosted database | A versioned NumPy embedding matrix plus exact cosine search is sufficient for a small corpus, but replaces tested metadata/persistence plumbing with team code. Keep current retrieval design to cover the rubric; switch only after equal retrieval tests |
 | Embedding model | Small open-source model, batch generation | Persist model/version and vectors; no hosted embedding API needed; benchmark memory and download size |
 | React / FastAPI | Keep current proposal design | Streamlit is a reliable simpler alternative, but another UI switch adds rework. React is built in CI and served as static files, not a dev server on EC2 |
@@ -677,13 +685,9 @@ The reference token envelope costs `(30,000 × $0.10 + 4,000 × $0.50)/1M = $0.0
 
 **Combined scenario:** $20.2753 AWS + $5.60 reference AI = **$25.88**; larger-host alternative **$39.85**. Round the operational project reserve to **$50**, including contingency, but distinguish reserve from expected consumption. AWS budgets do not see external model charges: the application ledger/provider usage must track them separately.
 
-### 10.5 Conditional Airflow and enterprise deployment
+### 10.5 Enterprise expansion (not part of the course deployment)
 
-[Deployment decision and full tool reassessment](docs/deployment_decision.md) records the source search, DAG acceptance gate, two architecture diagrams, and an enterprise trigger for every omitted tool. Guna's build map references `dags/read_the_loans_dag.py` as written but never run; it is absent from fetched project branches and searched local files. Thus we reviewed the documented workflow, **not the DAG code**.
-
-Keep Airflow as the preferred conditional scheduler for recurring ingestion and explicit backfills; its review must remove old forecasting branches and prove interval selection, safe retries, idempotent publication and shared rate/concurrency limits. No simultaneous systemd and Airflow scheduling of the same work. Airflow does not scale HTTP requests.
-
-**Option B:** retain the application EC2 and add a t3.large scheduler/batch host, 20 GiB EBS, second IPv4, local PostgreSQL Airflow metadata, two additional metrics/alarms and 1 GB extra logs. Increment **$31.2692** over option A; total **$51.54 AWS / $57.14 including reference AI** over the same 14 days. Reserve **$70**, conditional on unchanged workload and exclusions. See the linked itemized calculation. No managed Redis/database or Celery workers are required for this bounded LocalExecutor topology. Memory/CPU capacity remains to be tested.
+[Deployment decision and full tool reassessment](docs/deployment_decision.md) lists the trigger for each omitted tool.
 
 **Enterprise expansion is separate, not deployed or included in that bill:** API replicas/load balancer, durable queued agent jobs, shared transactional database and budgets, independently scalable workers, private networking and managed/HA orchestration as requirements demand. ElastiCache, Kubernetes, Spark and other services are added at measured thresholds, not automatically. Enterprise pricing remains a separate workload-dependent estimate, not the course total.
 

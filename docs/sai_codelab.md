@@ -129,7 +129,7 @@ Assistant responses are scripted from saved records, not model-generated. Notes 
 ```mermaid
 flowchart TB
     SEC["SEC filings"] --> Batch["Bounded Python batch pipeline"]
-    Timer["Option A: systemd timer / explicit backfill command"] --> Batch
+    Timer["systemd timer / explicit backfill command"] --> Batch
     Batch --> S3["Private S3: raw, Parquet, evidence, reviews"]
     S3 --> SQL["Athena + Glue catalog"]
     SQL --> API["FastAPI on EC2"]
@@ -157,7 +157,7 @@ flowchart TB
 
 Guna owns the notebook and data-processing code. Dhruvi owns validation rules and analytical definitions. Shravya owns the agent/retrieval implementation and Codelab assembly. Sai integrates the application and owns infrastructure.
 
-**Airflow is conditional option B:** review the actual DAG and prove interval/backfill selection, retries, idempotency and resource limits before choosing its additional host. Do not run two schedulers for the same work. See [deployment decision](deployment_decision.md). Enterprise replicas, managed databases, distributed queues and HA orchestration are separate expansion work. ECR, ElastiCache, Kubernetes and DVC are not prerequisites for this course demo.
+**No Airflow:** a systemd timer and an explicit backfill command run the monthly batch on the same host. See [deployment decision](deployment_decision.md). Enterprise replicas, managed databases, distributed queues and HA orchestration are separate expansion work. ECR, ElastiCache, Kubernetes and DVC are not prerequisites for this course demo.
 
 ## 8. Explain the cost model accurately
 
@@ -167,8 +167,7 @@ The planned AWS budget is for **one shared deployment over 14 days / 336 hours**
 
 | Documented scenario | AWS subtotal | Status |
 | --- | ---: | --- |
-| Option A: one t3.medium application/batch host | $20.28 | Planning estimate; capacity/usage not measured |
-| Option B: application host plus dedicated Airflow/batch host | $51.54 | Conditional estimate; DAG/resource acceptance required |
+| One t3.medium application/batch host | $20.28 | Planning estimate; capacity/usage not measured |
 
 These figures reproduce the repository's existing cost model; this Codelab does not independently refresh list prices. Important assumptions include 105 billable GB of S3 storage, 0.25 billed TB of Athena scans, bounded logs/requests, and removal of retained resources at the end. Extra scans, runtime, retained storage and uncovered external-service charges change the total. Budget alerts do not stop spending.
 

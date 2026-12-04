@@ -61,19 +61,19 @@ This plan separates proposal work, final implementation, and optional stretch. T
 
 ## 1. Ownership and working rules
 
-| Member | Overall planned contribution | Final workstream |
-| --- | --- | --- |
-| Sai Lokesh | 25% | Application integration, AWS infrastructure, Docker and CI/CD |
-| Guna | 25% | Sources, ingestion, transformation, provenance |
-| Dhruvi | 25% | Reconciliation, metrics, independent numerical validation |
-| Shravya | 25% | Agent, retrieval, guardrails, LLM evaluation |
+| Member | Final workstream |
+| --- | --- |
+| Sai Lokesh | Application integration, AWS infrastructure, Docker and CI/CD |
+| Guna | Sources, ingestion, transformation, provenance |
+| Dhruvi | Reconciliation, metrics, independent numerical validation |
+| Shravya | Agent, retrieval, guardrails, LLM evaluation |
 
 - **Guna is the sole author/editor of the complete proposal notebook.** Others submit requirements, fixtures, or review feedback separately. They do not split or concurrently edit notebook cells.
 - Each owner works independently against agreed output contracts and synthetic fixtures. Final integration has dependencies; early development should not require waiting for live data.
 - Everyone owns their code tests, README section, references, and video segment. Shravya assembles the Codelab/video; she does not write everyone else's technical content.
 - Guna checks source and data claims, not the entire team's prose. Sai Lokesh coordinates the assembled submission.
 - Cross-review: Guna ↔ Dhruvi for numerical/data work; Sai Lokesh ↔ Shravya for application/agent integration.
-- Record actual work and review contributions; 25% is a plan, not a reason to misstate completed effort. Rebalance work if estimates diverge.
+- Record actual work and review contributions. Rebalance work if estimates diverge.
 
 ## 2. Shared contracts — agree before parallel development
 
@@ -113,7 +113,7 @@ The example is a schema fixture, not a production metric or tolerance policy. Us
 
 | ID | Owner | Task / deliverable | Acceptance criteria | Reviewer | Due | Status / evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| P1 | Sai Lokesh | Repository and README assembly | Required sections present; four 25% planned shares; links and evidence labels correct | All | Dec 4 | Draft files prepared; team review pending |
+| P1 | Sai Lokesh | Repository and README assembly | Required sections present; links and evidence labels correct | All | Dec 4 | Draft files prepared; team review pending |
 | P2 | Sai Lokesh | Static UI and workflow | Trust overview, metric check, evidence, assistant example, and review flow; real saved cases distinguished from synthetic concept; held states preserved | Shravya | Dec 3 | Offline real-output preview implemented and browser-tested; team review pending |
 | P3 | Sai Lokesh | Architecture, DFD, timeline and work allocation | Consistent with committed features; no unapproved tool proliferation | Guna | Dec 3 | Draft in README; review pending |
 | P4 | Guna | Complete proposal notebook | Real source sample, parsing, audits, calculations, labeled pass/hold fixtures, export; runs top-to-bottom from documented setup | Dhruvi | Dec 3 evening | Done: sections 1–8 on `main` with real outputs and a live agent run |
@@ -278,22 +278,18 @@ The README §10 is the authoritative cost model. **Docker Hub replaces ECR.** AW
 | Dec 4 | Add explicit quantity-based budget and enforceable AI quotas | All; README §10; measurement before final cost claims | Documented; controls not yet implemented |
 
 
-## 9. Orchestration reassessment and course/enterprise boundary
+## 9. Scheduling and course/enterprise boundary
 
-The [deployment decision](docs/deployment_decision.md) supersedes the blanket Airflow omission in §8. **Keep Airflow as preferred conditional orchestration for scheduled ingestion and backfills, not an approved existing implementation.** Main, remote branches/history and searched project files do not contain the referenced DAG. Guna must supply it; only its older build-map description was reviewed. Do not claim a code review or working backfill until the source and invoked stages are available.
+The [deployment decision](docs/deployment_decision.md) confirms **no Airflow**. The monthly batch runs as reusable Python stages started by a systemd timer on the application host, plus an explicit backfill command.
 
 | Task | Owner / reviewer | Done when |
 | --- | --- | --- |
-| Supply `dags/read_the_loans_dag.py` and invoked modules | Guna / Sai Lokesh | Source committed, pinned environment, no forecast branches outside agreed scope |
-| DAG import, interval and backfill review | Guna + Sai Lokesh / Dhruvi | Explicit timezone/catchup, bounded trust/period params, two-period backfill selects correct source versions |
-| Retry/idempotency/concurrency gate | Guna / Dhruvi + Sai Lokesh | Failed-stage rerun produces no duplicates/partial publication; shared SEC limiter and scheduled/backfill task pool tested |
-| Airflow hosting option B | Sai Lokesh / Guna | Separate scheduler/batch t3.large, 20 GiB EBS, LocalExecutor + local PostgreSQL metadata, private admin access, restart/backup and memory tests |
+| Restartable stage commands and backfill arguments | Guna / Sai Lokesh | Bounded trust/period parameters; dry run lists the selected work |
+| Retry/idempotency gate | Guna / Dhruvi + Sai Lokesh | Failed-stage rerun produces no duplicates or partial publication; shared SEC limiter tested |
+| Timer, lock and container execution | Sai Lokesh / Guna | One run at a time; restart and memory tests recorded |
 | Cache/evidence freshness | Shravya / Dhruvi | Corrected/backfilled runs invalidate affected answers and maintain provenance |
-| Select A or B before deployment | Team; Sai Lokesh records | A: $25.88 combined; B: $57.14 combined reference 14-day scenario; exact resource measurements recorded; one scheduler active |
 
-If the DAG gate is not met in time, ship option A (CLI + systemd) and describe Airflow as deferred. Do not block the core application or silently add missing DAG behavior to the proposal notebook. All B infrastructure remains planned; no AWS resources are created by this document.
-
-Enterprise growth (shared PostgreSQL, queue/workers, load balancer/replicas, optional distributed cache, managed orchestration/private networking) is a separate design, not additional course work assigned to Sai Lokesh. Tool decisions and triggers, including ECR, DVC, LangGraph, MCP, local models, Spark/EMR, Grafana and infrastructure-as-code, are listed in the linked review. Prior §8 resource costs describe option A only. B adds $31.2692 AWS and uses a $70 contingency reserve; model quotas remain unchanged.
+Enterprise growth (shared PostgreSQL, queue/workers, load balancer/replicas, optional distributed cache, managed scheduling/private networking) is a separate design, not additional course work. Tool decisions and triggers, including ECR, DVC, LangGraph, MCP, local models, Spark/EMR, Grafana and infrastructure-as-code, are listed in the linked review. Course cost: $20.28 AWS, $25.88 with reference AI, $50 reserve.
 
 ## December 4 integration status
 
