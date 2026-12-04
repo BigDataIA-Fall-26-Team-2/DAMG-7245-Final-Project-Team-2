@@ -377,7 +377,7 @@ Tools return differences and other derived numbers already calculated, so the mo
 
 **Retrieval (RAG over definitions).** Each lender's Exhibit 103 has about 40 definitions per trust. During the batch job, definitions are split into one passage per item, tagged with trust, item number and filing version, embedded once with a small open-source embedding model, and stored in a Chroma vector store. `get_field_definition` combines keyword search with embedding similarity, filtered to the trust and filing version of the case, and returns the top 3 passages to the model. If embeddings are unavailable, keyword search alone is the fallback.
 
-**Model access.** The notebook permits local provider experiments through LiteLLM. The deployed shared demo instead uses one server-configured, allowlisted model (pricing reference: Claude Haiku 5.5 short-context tier). Do not accept arbitrary model/provider endpoints in the public UI. Store the team credential server-side, never in images or notebook cells. Any alternative model must have an explicit rate card and separate allowance before use.
+**Model access.** The notebook permits local provider experiments through LiteLLM. The deployed shared demo instead uses one server-configured, allowlisted model (provisional pricing reference: Claude Haiku 5.5 short-context tier; alternatives and selection gate in §10.4). Do not accept arbitrary model/provider endpoints in the public UI. Store the team credential server-side, never in images or notebook cells. Any alternative model must have an explicit rate card and separate allowance before use.
 
 **API usage pattern.** Each question is one agent run: a synchronous chat-completion call per turn, with the tool definitions attached; the model's tool requests are run by our code and returned in the next call. A run ends with a structured answer or at a limit. The prototype's live run took 6 model calls (4 that requested tools, 1 that wrote the answer and 1 that put it in the required format) and 21,591 tokens (18,423 input + 3,168 output). The final system will cache validated answers; a valid cache hit requires no model call. The planned 20-case evaluation runs as one batch job and consumes the same project usage allowance.
 
@@ -665,9 +665,33 @@ Displayed decimals explain arithmetic, not forecast certainty. CloudWatch accoun
 
 **Per-run accounting:** do not bill the same EC2 hours twice when ingestion runs on the already-running host. Record additional compute hours, actual Athena bytes, requests and new retained outputs. One hypothetical 2.2 GB scan at $5/TB costs roughly $0.011 before service rounding/minimums; an entire pipeline may execute many scans. Partition pruning, column selection and continuity joins change billed bytes. Athena has query minimums/rounding: use service-reported billed usage for actuals.
 
-### 10.4 AI reference usage and enforced limits to implement
+### 10.4 Provisional model comparison, usage estimates and limits
 
-The saved notebook example reports **6 model calls, 4 tool calls, 18,423 input tokens and 3,168 output tokens**. At the Haiku 5.5 short-context reference rates of **$0.10/M input and $0.50/M output**, its arithmetic is `(18423 × 0.10 + 3168 × 0.50) / 1,000,000 = $0.0034263`. This is one recorded run, not an average, upper bound, or independently reconciled invoice. It includes repeated input context across turns.
+**Pricing verified December 4, 2026; final model selection remains provisional.** Compare standard paid, direct-provider text inference in USD per million tokens. No free credits, batch/flex discounts, prompt-cache discounts or regional premiums are assumed. These are API charges, not consumer ChatGPT/Claude/Gemini subscriptions. Bedrock, Vertex AI or intermediary gateway pricing must be checked separately if selected.
+
+Published rate sources: [Anthropic model pricing](https://platform.claude.com/docs/en/about-claude/pricing), [OpenAI API pricing](https://developers.openai.com/api/docs/pricing), and [Google Gemini Developer API pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite). Anthropic lists Haiku 5.5 at $0.10/$0.50 for prompts up to 100,000 tokens, Sonnet 5.5 at $2/$10, and Opus 5.5 at $4/$20. OpenAI lists GPT-6.2 Sol Standard at $2/$10. Google lists Gemini 3.5 Flash-Lite Standard at $0.30/$2.50, with thinking included in billed output. These selections compare established provider families at several price levels; this is not a popularity ranking or a quality benchmark.
+
+**Common 14-day assumptions (not measured demand):**
+
+- **Expected usage:** 4 users × 5 investigations/day × 14 days = **280 investigations**, averaging **20,000 cumulative input + 3,000 cumulative billed output tokens** each. That is 5.60M input / 0.84M output tokens. Evaluation and tuning runs must occupy part of this allowance, not be added invisibly. The token assumption is a rounded planning case near the previously reported notebook run, not a measured cross-model average.
+- **Maximum permitted usage, once implemented:** 4 users × 20/day × 14 days = **1,120 investigations**, each capped at **30,000 cumulative input + 4,000 cumulative billed output tokens** across every call/retry. That is 33.60M input / 4.48M output tokens. This is the modeled token ceiling, not a guarantee on the provider invoice. Follow-up questions consume new investigation slots; paid evaluation runs count against the same project limits.
+- **Contingency reserve:** the greater of **$5 or 25% of modeled maximum inference cost**, rounded up to cents. Reserved funds cover uncertainty; they are not expected consumption or extra token permission. Increasing limits, enabling paid tools or changing rates requires explicit rebudgeting. The provision is maximum inference plus contingency, not expected plus maximum.
+
+`cost = (cumulative_input_tokens × input_USD_per_M + cumulative_billed_output_tokens × output_USD_per_M) / 1,000,000`
+
+| Provisional candidate | Direct provider | Input / output per 1M | Expected per investigation | Expected 14 days | Capped per investigation | Maximum 14 days | Contingency | Maximum + contingency provision |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Claude Haiku 5.5 (≤100k prompt) | Anthropic | $0.10 / $0.50 | $0.0035 | $0.98 | $0.0050 | $5.60 | $5.00 | $10.60 |
+| Claude Sonnet 5.5 | Anthropic | $2.00 / $10.00 | $0.0700 | $19.60 | $0.1000 | $112.00 | $28.00 | $140.00 |
+| Claude Opus 5.5 | Anthropic | $4.00 / $20.00 | $0.1400 | $39.20 | $0.2000 | $224.00 | $56.00 | $280.00 |
+| GPT-6.2 Sol | OpenAI | $2.00 / $10.00 | $0.0700 | $19.60 | $0.1000 | $112.00 | $28.00 | $140.00 |
+| Gemini 3.5 Flash-Lite | Google | $0.30 / $2.50 | $0.0135 | $3.78 | $0.0190 | $21.28 | $5.32 | $26.60 |
+
+The rows are **alternative single-model scenarios**, not costs to add together. For a multi-model evaluation, charge each actual request to its model and deduct it from the shared investigation and monetary budgets. Identical token envelopes normalize the comparison; actual tokenization, reasoning volume, call count and latency differ by model. Hidden/reasoning output must count toward the 4,000-token cumulative cap where billed; set provider-specific output/reasoning controls and verify usage accounting before claiming enforcement.
+
+**Provisional choice:** keep Haiku 5.5 as the low-cost budgeting reference, not a locked implementation choice. Compare candidates on the same frozen 20-case evidence-grounding/abstention set; check tool calling, schema compliance, unsupported claims, latency, current availability and adapter support. Choose the least costly model that meets the required quality thresholds. No automatic escalation to a more expensive model is budgeted. Store the exact request/returned model IDs and dated service tier in the run log before deployment.
+
+**Previously reported notebook run:** 6 model calls, 4 tool calls, 18,423 input and 3,168 output tokens would cost **$0.0034263** at the verified Haiku short-context rates. This confirms the arithmetic and reference rate, not the actual provider identity or invoice for that run. Prompt history repeated across turns is already part of cumulative input; do not multiply the cumulative total by six again.
 
 The final shared-demo limits below are **planned, not implemented by the current notebook**:
 
@@ -681,9 +705,18 @@ The final shared-demo limits below are **planned, not implemented by the current
 - Cache only validated answers, keyed by case, normalized question, evidence/source version, rule/prompt/model version and access scope. Invalidated/stale evidence forces a new investigation; never cache rejected answers. No unbounded chat history.
 - When quota/deadline/validation fails, return a safe unavailable/insufficient-evidence state; the deterministic dashboard remains usable. Screen out unsupported intents in code where possible; do not spend another model call merely to reject obvious unrelated chat.
 
-The reference token envelope costs `(30,000 × $0.10 + 4,000 × $0.50)/1M = $0.005` per investigation. Across **4 users × 20/day × 14 days = 1,120 investigations**, the token-based envelope is **$5.60**; this is conditional on the rate and enforcement above, not a provider spending guarantee. A separate team model spending reserve of **$10** covers tuning/measurement uncertainty; it is not permission to bypass user/day quotas. Provider caching or batching discounts are not assumed. A different provider/model or context tier requires recalculation.
+**Budget interpretation and combined course estimate:** with provisional Haiku, expected AI inference is **$0.98**, modeled maximum **$5.60**, contingency **$5.00**, and total AI provision **$10.60**. The existing AWS scenario remains **$20.2753** (AWS prices were not refreshed in this AI-only review). Thus:
 
-**Combined scenario:** $20.2753 AWS + $5.60 reference AI = **$25.88**; larger-host alternative **$39.85**. Round the operational project reserve to **$50**, including contingency, but distinguish reserve from expected consumption. AWS budgets do not see external model charges: the application ledger/provider usage must track them separately.
+| Shared 14-day scenario | Calculation | USD |
+| --- | --- | ---: |
+| Expected AWS + AI | 20.2753 + 0.98 | **21.26** |
+| AWS + maximum token usage | 20.2753 + 5.60 | **25.88** |
+| AWS + AI maximum + AI contingency | 20.2753 + 5.60 + 5.00 | **30.88** |
+| Rounded overall project reserve | Provision including remaining AWS uncertainty | **50.00** |
+
+The $50 reserve includes the $30.8753 provision; it is not an extra charge. The remaining $19.1247 is unallocated headroom for AWS/measurement uncertainty. It does not cover every alternative above: for example Sonnet or GPT-6.2 Sol would require $160.2753 including the same AWS estimate and their $140 AI provision, before any additional AWS contingency. A model switch must update the project budget, not retain the Haiku total. A larger EC2 host adds the existing $13.9776 sensitivity to each AWS-inclusive figure.
+
+**Exclusions and enforcement:** the estimate excludes taxes, paid web/search tools, hosted retrieval, cache-write/storage charges, audio/images, regional premiums and gateway markups. These features are disabled in the reference scenario; budget them explicitly if adopted. Local evidence tools still consume AWS resources counted separately. Paid thinking/reasoning is included in billed output, not excluded. Reserve funds do not raise the daily/call/token limits. Add an atomic project spending check before calls, stop/abstain when the applicable budget is exhausted, and retain reservations after ambiguous timeouts. Provider spending controls may supplement this, but alerts alone are not a hard cap. Limits and the ledger are still planned; the static demo incurs **$0 inference cost**. Recheck model availability, tier and rates at implementation and before any price/model change.
 
 ### 10.5 Enterprise expansion (not part of the course deployment)
 
@@ -751,4 +784,4 @@ The demo provides case selection, check comparisons, SEC evidence links, an elig
 
 **Analyst workspace demo:** sign in with username `Analyst` and password `analyst` (case-sensitive). This client-side login is for demonstration only, not secure authentication. The redesigned sidebar provides Dashboard, Verification, Assistant and Reviews. The dashboard uses the original 13 saved records; the assistant is scripted, and review notes remain session-only. If the local server is already running, stop it with Ctrl+C and restart it to load the redesign.
 
-**Codelab contribution ready:** [Sai’s application and deployment module](docs/sai_codelab.md) provides localhost setup, the three-case walkthrough, diagrams, ownership and cost-assumption boundaries. This is the local application/deployment contribution; the team Codelab is linked at the top of this README. Its final contents and grader access still need verification. Confirm the AI provider/model rate before approving combined budget totals.
+**Codelab contribution ready:** [Sai’s application and deployment module](docs/sai_codelab.md) provides localhost setup, the three-case walkthrough, diagrams, ownership and cost-assumption boundaries. This is the local application/deployment contribution; the team Codelab is linked at the top of this README. Its final contents and grader access still need verification. Published candidate rates and provisional usage budgets are verified in §10.4; confirm the chosen provider, exact model and enforced limits before deployment.
