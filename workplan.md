@@ -298,3 +298,7 @@ Enterprise growth (shared PostgreSQL, queue/workers, load balancer/replicas, opt
 ## December 4 integration status
 
 Sai completed the static real-output preview, generator, notebook follow-up review and his proposed walkthrough script. See `docs/sai_proposal_walkthrough.md` for the remaining ordered tasks and `docs/submission_checklist.md` for submission gaps. P2 is ready for team review; P1/P11 remain open for actual Codelab/video links and final access/submission checks. No final React/API/cloud implementation is implied. Guna retains sole notebook ownership. Live agent integration remains blocked by missing-input/grounding/runtime safeguards; the proposal preview uses scripted explanations only.
+
+## Sai proposal handoff — Codelab module prepared
+
+`docs/sai_codelab.md` is ready for team review and Shravya’s assembly. P2 implementation/browser checks are complete; team acceptance remains pending. P3 diagrams and the deployment explanation are drafted; architecture selection and AI provider/rate confirmation remain open. Next Sai tasks: record the application/deployment video segment, integrate the assembled Codelab/video links (P1), verify access and complete the submission audit (P11). Preparing this module does not mark P9/P10 or the actual submission complete.

@@ -1,5 +1,7 @@
 # Sai Lokesh — proposal walkthrough and remaining tasks
 
+The detailed [Codelab contribution](sai_codelab.md) is ready for Shravya to assemble. Its budget section flags the provider/model pricing confirmation needed before combined totals are approved.
+
 ## Ready for team review
 
 Open `mockup/proposal-demo.html` in a browser. It is a self-contained offline page built from the saved notebook export; GitHub's file view will show its source rather than run it. Download/open locally for recording. Regenerate with:
@@ -19,7 +21,7 @@ Sign in with `Analyst` / `analyst`. Use Dashboard → View checks to enter a cas
 3. **CarMax (25 seconds):** Select CarMax. Ending balance, beginning balance and charge-offs are held. Inspect ending balance: the difference is $16,705.21. The rate is withheld because ending balance is required. A mismatch does not establish fraud.
 4. **Ally (15 seconds):** Select Ally. A reporting-period mismatch holds the whole case; six metric checks were not evaluated.
 5. **Assistant/review (20 seconds):** Show the scripted explanation and a session note. Live AI is disabled pending grounding and limit tests. Notes never change validation and need export before reload.
-6. **Architecture and budget (15 seconds):** Point to README §10 and `docs/deployment_decision.md`. The course plan is one shared AWS deployment, Docker Hub, bounded batch work and limited AI usage. The 14-day reference totals are $25.88 for option A and $57.14 for conditional Airflow option B, including the stated $5.60 AI allowance; these are usage assumptions, not per-user subscriptions or guaranteed bills. Airflow selection awaits the DAG review and capacity tests.
+6. **Architecture and budget (15 seconds):** Point to README §10 and `docs/deployment_decision.md`. The course plan is one shared AWS deployment, Docker Hub, bounded batch work and limited AI usage. The documented 14-day AWS-only estimates are $20.28 for option A and $51.54 for conditional Airflow option B. Confirm the actual AI model/rates before adding its allowance; these are usage assumptions, not per-user subscriptions or guaranteed bills. Airflow selection awaits the DAG review and capacity tests.
 
 ## Remaining proposal tasks, in order
 
