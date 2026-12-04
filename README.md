@@ -382,7 +382,7 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 > - **Next step:** compare the loans charged off in July 2022 and check whether they still carry a balance in the loan file.
 > - **Status:** `hypothesis` (`answered` in the final schema).
 >
-> Claude Haiku 5.5, 6 model calls with 4 tool calls, 21,591 tokens, about $0.0034. The code-side grounding check passed: every number and evidence ID came from a tool result.
+> Claude Haiku 5.5, 6 model calls with 4 tool calls, 21,591 tokens, about $0.0034. The prototype's basic grounding check passed: its longer numbers and every evidence ID appeared in the tool results. This check has known limits, listed in 5.8.
 
 ### 5.6 Guardrails and fallbacks
 
@@ -453,6 +453,18 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 | XML → Parquet | 164 MB → 4.4 MB | 159 MB → 3.6 MB |
 
 **What we learned (EDA):** in Santander's November 2019 pool, loans 61–120 days late were 3.46% of the balance, rising from 1.63% for borrowers with credit scores of 700+ to 5.23% below 550 (5.67% with no score). The notebook also exports the 13 check records in the team's shared format, and a live run of the agent prototype on Claude Haiku 5.5 explained the CarMax hold with cited evidence for about $0.003 (5.5).
+
+**Known prototype limitations** (from the team's code review on December 4; none changes the three results above, and all are addressed in the final build):
+
+| Area | Prototype behavior | Final build |
+| --- | --- | --- |
+| Agent grounding check | Checks only numbers of three or more digits, matches them anywhere in the evidence text, reads two of the five answer fields, and cannot tell whether a cited source supports the claim | Structured fact matching by metric, month, unit and evidence ID across every field; a separate rubric for hypotheses |
+| Rejected answers | Fixed: a rejected answer now shows only "Explanation unavailable" and its reasons | Same rule in the API and the web app |
+| Report amounts | Fixed: negative amounts keep their sign, and unreadable amounts are held instead of read as zero; the rounding rule now uses the reported amount | Decimal arithmetic from parsing to export, with test cases for every reading rule |
+| Missing loan values | The month audit records missing values, but the sums skip them | Per-metric completeness rules before any sum (spec S1, S4, S5, S13), with missing fields shown as unavailable |
+| Agent limits | Tool-call limit only; the time, retry and cost limits in 5.5 and 10 are planned | Enforced deadline, retries, token and cost budget, and a safe fallback for provider errors |
+| Filing versions | Amended filings are not used, and the field definitions come from the trust's earliest filing | Amendment policy, version-correct definitions, and evidence IDs that include trust and document |
+| Tests | The 18 cases in the validation spec are written but not yet automated | Run with pytest in CI |
 
 ## 6. Project plan and timeline
 
