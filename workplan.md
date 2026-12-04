@@ -165,7 +165,7 @@ Tool-stack changes are jointly checked for consistency. Coordinate section edits
 | F3 | Dhruvi | Metric definitions and reconciliation engine | Independently calculated fixtures pass; wrong-period sources held; per-metric eligibility retained | Contract; fixtures first, then F2 | Dec 8 | Planned |
 | F4 | Dhruvi | Athena analytical views | Parallel transformations; supported balance/delinquency trends and group rates; denominators and coverage visible | F2, F3 | Dec 10 | Planned |
 | F5 | Sai Lokesh | API and application | Filters, evidence, eligible metrics, review forms, exports; loading/unavailable/error states; no unsupported figures | Contract; fixtures first, then F4 | Dec 10 | Planned |
-| F6 | Sai Lokesh | AWS infrastructure, Docker, GitHub Actions and deployment | EC2/S3/ECR/IAM setup; Dockerfiles/Compose; OIDC CI builds/tests/deploys; CloudWatch logs, rollback and teardown; reviews survive restart | Container scaffolds; F5 | Dec 11 | Planned |
+| F6 | Sai Lokesh | AWS infrastructure, Docker, GitHub Actions and deployment | EC2/S3/IAM plus Docker Hub setup; Dockerfiles/Compose; OIDC CI builds/tests/deploys; CloudWatch logs, rollback and teardown; reviews survive restart | Container scaffolds; F5 | Dec 11 | Planned |
 | F7 | Shravya | Typed agent tools and retrieval | Version-filtered evidence; approved parameterized tools only; small supported question set | Contract; fixtures first, then F3/F4 | Dec 9 | Planned |
 | F8 | Shravya | Agent, guardrails and usage log | Bounded calls, valid citations/numbers, abstention, timeout fallback; usage and cost tracked | F7; working provider access | Dec 11 | Planned |
 | F9 | Dhruvi + Guna | Data and numerical evaluation | Independent tests and sampled source inspection; exclusions/coverage explained; run evidence retained | F2–F4 | Dec 13 | Planned |
@@ -173,7 +173,7 @@ Tool-stack changes are jointly checked for consistency. Coordinate section edits
 | F11 | All; Sai Lokesh coordinates | End-to-end acceptance | Real supported case plus held case; source → checks → UI → agent → persistent review; review cannot release held metric | F9, F10 | Dec 14 | Planned |
 | F12 | All | Freeze and final delivery | Dec 15 feature freeze; fix confirmed defects; complete Codelab, video, metrics, references and costs | F11 | Dec 18 | Planned |
 
-Sai Lokesh owns AWS infrastructure and access configuration (EC2, S3, ECR, IAM), Docker/Compose packaging, GitHub Actions with OIDC, deployment/rollback, CloudWatch, and cost/teardown documentation. Guna owns data-processing code, stage commands and resource requirements; he does not own the AWS infrastructure. Dhruvi owns Athena SQL and Glue catalog schema definitions; Sai Lokesh provisions access. Shravya owns model integration and application-level failure handling; Sai Lokesh configures deployment secrets.
+Sai Lokesh owns AWS infrastructure and access configuration (EC2, S3, IAM), Docker/Compose packaging, Docker Hub registry credentials/images, GitHub Actions (AWS OIDC plus separate Docker Hub token), deployment/rollback, CloudWatch, and cost/teardown documentation. Guna owns data-processing code, stage commands and resource requirements; he does not own the AWS infrastructure. Dhruvi owns Athena SQL and Glue catalog schema definitions; Sai Lokesh provisions access. Shravya owns model integration and application-level failure handling; Sai Lokesh configures deployment secrets.
 
 **Optional DVC ownership:** Sai Lokesh configures the S3 remote, stage wiring and CI integration if the team adopts DVC. Guna supplies ingestion/transformation commands and dependencies; Dhruvi supplies analytical dependencies. Require one reproducible tracked run before calling DVC implemented. Do not put the 97 GB source corpus in Git or duplicate storage without a reason. Existing manifests and stage commands remain the baseline.
 
@@ -229,6 +229,50 @@ Forecasting, broad benchmark ranks, automatic cause learning, and extra infrastr
 | Pending | Freeze model/provider and exact parsing libraries | Verify existing code and cloud access | Guna / Shravya / Sai Lokesh | No core-feature change intended | Pending smoke tests |
 | December 3 | Retrieval: embeddings of Exhibit 103 passages in an embedded Chroma vector store, combined with keyword search | Brief's architecture must cover embedding and vector pipelines, and its stack lists Chroma; corpus is about 40 definitions per trust | Shravya; Guna (passages in batch job); Sai Lokesh (stack table) | Small: one embedding model, Chroma runs inside the API process | Decided by Guna; Shravya to confirm |
 | December 3 | Front end: React instead of Streamlit | Team decision for a full web application | Sai Lokesh | Larger front-end effort; FastAPI unchanged | Decided by Guna; Sai Lokesh to confirm |
-| December 3 | Orchestration: Apache Airflow for the monthly batch and backfill | Monthly schedule, retries and backfill; a DAG draft exists from the feasibility work | Guna (pipeline steps); Sai Lokesh (hosting) | Airflow in Docker on the EC2 host; needs about 4 GB memory | Decided by Guna; team to confirm |
+| December 3 | Orchestration: Apache Airflow for the monthly batch and backfill | Monthly schedule, retries and backfill; a DAG draft exists from the feasibility work | Guna (pipeline steps); Sai Lokesh (hosting) | Originally proposed Airflow; December 4 review selects Python runner + systemd instead to reduce hosting/memory | Superseded by December 4 decision below |
 
 Routine library substitutions can proceed within the agreed contract and be recorded. Changes to committed features, supported data, validation rules or delivery dates need an explicit team decision and, where they change the submitted commitment, instructor/TA renegotiation. Keep the current proposal and workplan aligned.
+
+
+## 8. December 4 resource and budget update
+
+The README §10 is the authoritative cost model. **Docker Hub replaces ECR.** AWS provisioning, Docker Hub integration, Docker, GitHub Actions, deployment/rollback, monitoring, systemd timer and optional DVC remain Sai Lokesh's responsibilities. AWS OIDC does not replace the Docker Hub registry token.
+
+### Tool review decisions before implementation
+
+- Remove Airflow from baseline: Guna supplies restartable stage commands, bounded retries, checkpoint manifests and backfill arguments; Sai Lokesh owns the single-run lock/timer/container execution. Keep an existing DAG only as optional reference, not required hosting.
+- Keep React/FastAPI, embedded Chroma and batch open-source embeddings; no hosted vector database. NumPy exact search and Streamlit are viable alternatives, but switching again requires evidence that it reduces delivery work without dropping rubric coverage.
+- Keep Athena/Glue catalog for cloud distributed SQL; DuckDB for local tests. No Glue crawler/ETL, ElastiCache, RDS, NAT gateway, ALB, EKS or EMR.
+- DVC stays optional; do not add it before reproducible manifests/stages and a working app. No local LLM unless it passes the same quality and total-cost evaluation.
+- SQLite quota ledger is local persistent state for the single API host, not another cloud service. Reviews/evidence remain in S3. In-memory caching is not a durable quota mechanism.
+
+### Explicit owner tasks
+
+| ID | Owner | Task | Acceptance evidence / due |
+| --- | --- | --- | --- |
+| B1 | Sai Lokesh | Confirm Docker Hub visibility/plan/pull allowance; configure scoped tokens | Tagged image push/pull and digest rollback; no ECR resource; Dec 5–6 |
+| B2 | Sai Lokesh | Provision documented minimal AWS resources | EC2/EBS/S3/IAM/network/SSM, query access, four alarms, two custom metrics, 7-day logs and budget notifications; inventory with region/start time; Dec 6–8 |
+| B3 | Guna | Restartable bounded batch runner | One-file stage commands, source-version integrity, bounded retries, global SEC limiter, concurrency/memory recommendation and backfill manifest; Dec 6–8 |
+| B4 | Sai Lokesh + Guna | Capacity smoke test | Peak RSS and CPU credits for app plus one parser; choose medium/large from measured headroom, cap concurrency, rerun costs; Dec 8 |
+| B5 | Dhruvi | Athena workgroup usage and precomputed metrics | Actual bytes scanned per pipeline run; limit/partition tests; no double-counted compute; Dec 8–10 |
+| B6 | Shravya | Agent budget enforcement | All call/retry/repair tokens count; model allowlist, deadline, pre-call reservation, conservative timeout handling, invalid output withheld; tested before live integration |
+| B7 | Sai Lokesh + Shravya | Authenticated quotas and persistent ledger | 1 active/user, 2 global; 20/user/day, 80 total/day; atomic concurrent reservations, restart persistence and cache isolation tests; Dec 10–12 |
+| B8 | All; Sai Lokesh assembles | Actual versus estimate report | AWS usage + provider usage, exact runtime/retained storage, p50/p95 agent cost/latency, exclusions and remaining uncertainty; Dec 14–18 |
+
+### Budget and limits to explain to the professor
+
+- **Shared infrastructure**, not per-user pricing: 14 days / 336 hours, us-east-1, one host, 30 GiB EBS, 105 GB S3 allowance, 0.25 TB Athena scans. $20.28 AWS with t3.medium; $34.25 alternative with t3.large. Docker Hub/GitHub charges excluded only if existing allowance covers use.
+- No Airflow in either scenario. Instance capacity is provisional until smoke-tested. Standard CPU credit mode avoids surplus charges but may throttle. Storage/IP costs continue if retained after stopping EC2.
+- AI: reference Haiku rates $0.10/M input and $0.50/M output; 30,000 cumulative input and 4,000 cumulative output per investigation = $0.005 reference envelope. 1,120 investigations over 14 days = $5.60 conditional envelope. Six model calls and six tools maximum; repair/retries within budget, not extra.
+- Combined reference scenario $25.88, larger-host alternative $39.85. Operational reserve $50 is contingency, not forecast or an AWS hard cap. Separate model reserve $10; app/provider accounting required because external model spend is absent from AWS Budgets.
+- Final runtime limits/quotas are **planned**, not implemented by editing these documents. Build adversarial long-chat/retry/concurrency tests before claiming enforcement. Stop rather than exceed known remaining budget; unknown pricing must fail closed.
+- Capture all excluded charges if introduced: domain/DNS, premium account plans, egress, snapshots, additional object versions, paid endpoints/dashboards, KMS or extra hosts. Keep precision of calculation separate from confidence in assumptions.
+
+### Updated decision record
+
+| Date | Decision | Owner / impact | Status |
+| --- | --- | --- | --- |
+| Dec 4 | Use Docker Hub instead of ECR | Sai Lokesh; token separate from AWS OIDC; update CI/deploy diagrams | User-approved registry choice; implementation pending |
+| Dec 4 | Python runner + systemd instead of baseline Airflow | Guna: runner; Sai Lokesh: timer/hosting; lower memory footprint | Simplified plan after necessity review; no pipeline code changed |
+| Dec 4 | Keep embedded retrieval and React; no additional managed cache/database | Shravya/Sai Lokesh; benchmark model memory; keep quota ledger local | Planned |
+| Dec 4 | Add explicit quantity-based budget and enforceable AI quotas | All; README §10; measurement before final cost claims | Documented; controls not yet implemented |

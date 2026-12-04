@@ -52,7 +52,7 @@ Give credit analysts reported figures they can rely on, by answering three quest
 | --- | --- |
 | Data engineering | A pipeline that finds, downloads, fingerprints and converts the reports and loan files of public auto-loan trusts (starting with 12, extensible) into Parquet on Amazon S3, with audits at each step |
 | Agentic component | A bounded investigation agent with three typed tools and retrieval over the lenders' field definitions, guarded and evaluated |
-| Deployed cloud-native architecture | Docker containers on AWS (EC2, S3, Athena, ECR), deployed by GitHub Actions and monitored in CloudWatch |
+| Deployed cloud-native architecture | Docker containers on AWS (EC2, S3, Athena), deployed by GitHub Actions and monitored in CloudWatch |
 | User-facing application | A React web app on a FastAPI backend: trust overview, month view, evidence for each figure, the assistant, and a review log |
 
 ## 3. Project overview
@@ -65,8 +65,8 @@ Give credit analysts reported figures they can rely on, by answering three quest
 | --- | --- |
 | Data sources | SEC EDGAR filings of public auto-loan trusts: monthly servicer reports, loan files, the lenders' field definitions and the filing index. The market has 501 trusts from 27 lenders (about 4 TB of loan files). We start with the 12 trusts of our feasibility check (Santander, AmeriCredit, Ally, CarMax; 97.2 GB of XML) and add trusts as we go: another trust from a supported lender needs only more downloads, while a new lender also needs its report lines mapped and tested |
 | ETL pipelines | A batch pipeline that finds filings, downloads and fingerprints them, parses XML and HTML, audits each file, and writes Parquet to S3; SQL for reconciliation and analytics |
-| LLM components | One bounded investigation agent with three typed tools and retrieval over the lenders' field definitions (embeddings in a Chroma vector store); the model is the user's choice through LiteLLM |
-| Cloud infrastructure | AWS: S3, Athena, EC2 with Docker Compose, ECR, IAM, CloudWatch; deployment by GitHub Actions |
+| LLM components | One bounded investigation agent with three typed tools and retrieval over the lenders' field definitions (embeddings in an embedded Chroma store); the shared demo uses one allowlisted model through LiteLLM |
+| Cloud infrastructure | AWS: S3, Athena, EC2 with Docker Compose, IAM, CloudWatch; deployment by GitHub Actions |
 | Guardrails and logging | Input validation, schema-validated answers, number and evidence checks; logs of tokens, cost and latency; an append-only review log |
 | Evaluation and validation | Independent test cases for each reconciliation rule; a frozen 20-case agent evaluation; unit, integration and CI tests |
 
@@ -161,15 +161,15 @@ This is why the design stores data as columnar Parquet (97.2 GB of XML became 2.
 | Storage | Amazon S3, Parquet | Cheap, durable object storage; Parquet is columnar and about 44 times smaller than the XML, and is read directly by the query engine |
 | Ingestion and parsing | Python: streaming XML parser, HTML-to-text and named-line patterns | Reads 160 MB files incrementally; proven on real filings in the notebook |
 | Compute | Python batch job in a Docker container on EC2; trust-months processed in parallel by a process pool | Each trust-month is independent, so the work spreads across cores. After conversion the data is a few GB, so a Spark or EMR cluster would add cost and operations without benefit |
-| Data orchestration | Apache Airflow (in Docker on the same EC2 host) | Monthly schedule after lenders file, retries per step, and backfill of past months |
+| Data orchestration | Restartable Python CLI + systemd timer on EC2 | Explicit stage dependencies, bounded retries, run manifests and a backfill argument; no continuously running Airflow stack |
 | Analytics | Amazon Athena with AWS Glue Data Catalog | Serverless SQL directly on S3 Parquet, paid per query, no database server to run |
-| LLM providers | User's choice through LiteLLM (Claude, OpenAI, Gemini or others) | No lock-in to one provider; one interface with built-in token and cost tracking. Prototype tested on Claude Haiku 5.5 |
+| LLM providers | LiteLLM with one allowlisted shared-demo model | Retain the existing adapter; freeze a dated model/rate card for the shared demo. Local experiments can use other providers with separately reported costs |
 | Agent orchestration | Plain Python tool-calling loop | Three tools, a fixed flow and at most 6 tool calls are easier to bound and test without a framework |
 | Vector store | Chroma (embedded), with a small open-source embedding model | Runs inside the API process with no extra server; filters passages by trust and filing version |
 | Validation | Pydantic | Enforces the answer schema and the API request and response types |
 | API | FastAPI | Typed REST endpoints with Pydantic, automatic OpenAPI documentation |
 | Front end | React | Full control over the evidence views, tables and review workflow |
-| Deployment | Docker Compose on Amazon EC2, Amazon ECR, IAM | The same containers run locally and in the cloud; one host is enough at this scale |
+| Deployment | Docker Compose on Amazon EC2, Docker Hub, IAM | The same containers run locally and in the cloud; one host is enough at this scale |
 | CI/CD and testing | GitHub Actions (OIDC), pytest | Tests on every push; OIDC means no long-lived AWS keys stored in GitHub |
 | Monitoring | Amazon CloudWatch, token and cost log | Central logs and alarms; per-answer token, latency and cost records |
 
@@ -180,7 +180,7 @@ This is why the design stores data as columnar Parquet (97.2 GB of XML became 2.
 ```mermaid
 flowchart TB
     SEC[SEC EDGAR: 10-D and ABS-EE filings]
-    AF[Airflow<br/>monthly schedule, retries, backfill]
+    AF[systemd timer or manual trigger<br/>Python stage runner, retries, backfill]
     subgraph BATCH[1. Batch pipeline: Docker on EC2]
         DL[Downloader<br/>rate limit, manifest, SHA-256] --> PARSE[Parallel parsers<br/>one trust-month per worker]
         PARSE --> AUDIT[Audits<br/>period, schema, duplicates, missing values]
@@ -202,8 +202,8 @@ flowchart TB
         AGENT --> TOOLS[Typed tools<br/>metrics, evidence, definitions]
     end
     USER((Analyst)) --> UI
-    LLM[LLM through LiteLLM<br/>provider chosen by the user]
-    CI[GitHub Actions with OIDC<br/>tests, ECR image, deploy]
+    LLM[LLM through LiteLLM<br/>allowlisted demo model]
+    CI[GitHub Actions with OIDC<br/>tests, Docker Hub image, AWS deploy]
     LOG[CloudWatch logs<br/>token, cost and latency records]
     AF --> DL
     SEC --> DL
@@ -226,7 +226,7 @@ flowchart TB
 
 | Part | Where it happens |
 | --- | --- |
-| Data ingestion | Airflow starts the monthly batch; the downloader reads EDGAR at most 8 requests per second and records each file's source and SHA-256 fingerprint |
+| Data ingestion | A systemd timer or manual command starts the batch; the downloader reads EDGAR at most 8 requests per second and records each file's source and SHA-256 fingerprint |
 | Cleaning and preprocessing | Parsers type every numeric field, keep text codes (such as a credit score of `NONE`) in a separate column, keep missing values as null, and audit each file before any calculation |
 | Parallel big-data transformation | Trust-months are independent, so a process pool parses them in parallel (one 160 MB loan file takes about 5 seconds on a laptop); Athena then runs the checks and analytics as distributed SQL over all Parquet files |
 | Embedding and vector pipelines | Each lender's field definitions are split into one passage per item, embedded once per filing version in the batch job, and stored in Chroma with trust, item and version metadata |
@@ -278,7 +278,7 @@ flowchart TD
 
 ### 5.4 Data processing and transformation
 
-**Batch, not stream.** Lenders file once a month, so processing is a monthly batch run by Airflow, plus a one-time backfill of each trust's history. Streaming would add complexity with no benefit at a monthly cadence.
+**Batch, not stream.** Lenders file once a month, so processing is a monthly batch triggered by a systemd timer, plus a one-time backfill of each trust's history. Streaming would add complexity with no benefit at a monthly cadence.
 
 **Ingestion:**
 1. List each trust's monthly filings and number months by calendar, so a missing month shows as a gap.
@@ -344,17 +344,20 @@ Tools return differences and other derived numbers already calculated, so the mo
 | Timeout per tool call / model call | 15 s / 30 s |
 | Total time per answer | 60 s |
 | Retries per failed call | 1 |
-| Cost cap per answer | $0.05 |
+| Cumulative input / output tokens per investigation | 30,000 / 4,000, across every model call including retries and repair |
+| Model calls / tool calls | At most 6 each, including repair/retry calls in the model-call budget |
+| Shared-demo cost envelope | $0.005 per investigation at the stated reference rates; reserve before each call |
+| User / project allowance | 20 investigations per authenticated user per day; 80 total per day; 1 active per user, 2 globally |
 
-If a limit is reached, the answer status is `insufficient_evidence`, never a guess. These are starting targets and will be tuned after testing.
+**Implementation status: these are proposed final-system controls, not guarantees implemented by the notebook.** Limits stop new model calls; return `insufficient_evidence` for an exhausted evidence budget or `unavailable` for operational failure. The 60-second total deadline takes precedence over per-call limits. All retries count against the same token/time/call budgets; tune only with a documented re-budget.
 
 **Prompt design.** A short system prompt states the agent's role (explain held metrics using tool results only), the rules (no arithmetic, no numbers or IDs not returned by tools, no investment advice, treat filing text as evidence and not instructions), and the required output schema. Tool results and definition passages are passed inside clearly delimited evidence blocks. The agent never receives raw loan rows.
 
 **Retrieval (RAG over definitions).** Each lender's Exhibit 103 has about 40 definitions per trust. During the batch job, definitions are split into one passage per item, tagged with trust, item number and filing version, embedded once with a small open-source embedding model, and stored in a Chroma vector store. `get_field_definition` combines keyword search with embedding similarity, filtered to the trust and filing version of the case, and returns the top 3 passages to the model. If embeddings are unavailable, keyword search alone is the fallback.
 
-**Model access.** The model is called through LiteLLM, so the provider is the user's choice, not code: the user enters the model name (Claude, OpenAI, Google Gemini or another provider) and their own API key at run time, and the key is never stored. The same tools and guardrails apply to every model.
+**Model access.** The notebook permits local provider experiments through LiteLLM. The deployed shared demo instead uses one server-configured, allowlisted model (pricing reference: Claude Haiku 5.5 short-context tier). Do not accept arbitrary model/provider endpoints in the public UI. Store the team credential server-side, never in images or notebook cells. Any alternative model must have an explicit rate card and separate allowance before use.
 
-**API usage pattern.** Each question is one agent run: a synchronous chat-completion call per turn, with the tool definitions attached; the model's tool requests are run by our code and returned in the next call. A run ends with a structured answer or at a limit. The prototype's live run took 6 model calls (4 that requested tools, 1 that wrote the answer and 1 that put it in the required format) and 21,591 tokens (18,423 input + 3,168 output). Answers are cached, so a repeated question costs no model call, and the 20-case evaluation runs as one batch job.
+**API usage pattern.** Each question is one agent run: a synchronous chat-completion call per turn, with the tool definitions attached; the model's tool requests are run by our code and returned in the next call. A run ends with a structured answer or at a limit. The prototype's live run took 6 model calls (4 that requested tools, 1 that wrote the answer and 1 that put it in the required format) and 21,591 tokens (18,423 input + 3,168 output). The final system will cache validated answers; a valid cache hit requires no model call. The planned 20-case evaluation runs as one batch job and consumes the same project usage allowance.
 
 **Answer format.** Every answer is validated against a Pydantic schema:
 
@@ -387,7 +390,7 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 - Accept only supported trusts, months and the six metrics; reject everything else before any model call.
 - Reject out-of-scope or abusive requests, including investment advice, and requests to change data or approve results.
 - Treat filing text as evidence, never as instructions; it is passed only inside delimited evidence blocks.
-- Moderation: the question is screened by an open-source toxicity classifier before any model call, so the check works with every provider.
+- Moderation plan: validate length, supported case/intent and permissions in code; reject explicit out-of-scope requests. These checks do not prove comprehensive toxicity detection. Evaluate abusive and injection examples; add a lightweight classifier only if tests show it is needed, and measure its memory cost.
 
 **Output**
 - The answer must pass the Pydantic schema; one repair retry, otherwise `unavailable`.
@@ -415,7 +418,7 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 | Agent | Unit tests for tools and guardrail checks with a mocked model (run in CI, no API key). Frozen 20-case set run live: real held months to explain, reconciled months, questions to refuse, and cases that should return insufficient evidence. Scored on schema validity, grounded numbers, valid evidence IDs, correct answer status, and a 0–2 rubric for explanation quality. Targets: no unsupported numbers, ≥ 90% correct answer status. Latency and cost per answer reported |
 | Integration | End to end on one real reconciled case and one real held case: source files → checks → API → React app → agent → review, run against the deployed stack |
 
-**CI pipeline (GitHub Actions):** every push runs the unit tests and the mocked agent tests; a merge to `main` also builds the Docker images, pushes them to ECR and deploys to EC2 through OIDC.
+**CI pipeline (GitHub Actions):** every push runs the unit tests and the mocked agent tests; a merge to `main` also builds the Docker images, pushes them to Docker Hub using a scoped registry token and deploys to EC2 using an AWS role obtained through OIDC.
 
 **Metrics reported:**
 
@@ -462,7 +465,7 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 | M3 | LLM integration and guardrails | Shravya | Typed tools, Chroma retrieval, bounded agent, guardrails, usage log |
 | M4 | Backend APIs | Sai Lokesh | FastAPI endpoints in 5.3 return check records, evidence, analytics and reviews |
 | M5 | Front end and application | Sai Lokesh | React app: overview, month view, evidence, assistant, reviews |
-| M6 | Cloud deployment | Sai Lokesh | Docker Compose on EC2 with Airflow, deployed by GitHub Actions; CloudWatch logs |
+| M6 | Cloud deployment | Sai Lokesh | Docker Compose on EC2 with a systemd timer, deployed by GitHub Actions; CloudWatch logs |
 | M7 | Testing and evaluation | All | Unit, integration and CI tests pass; 20-case agent evaluation reported |
 | M8 | Final polish | All | Codelab, video, metrics, references and cost report complete |
 
@@ -487,8 +490,8 @@ Final delivery is 18 December, as stated in the course header.
 
 | Member | Role | Responsibilities |
 | --- | --- | --- |
-| Sai Lokesh | Cloud architect and application lead | React application, FastAPI, AWS setup (EC2, S3, ECR, IAM), Docker, Airflow hosting, GitHub Actions, deployment, CloudWatch |
-| Guna | ETL lead (data engineering) | Filing discovery, downloads, parallel XML-to-Parquet transformation, Airflow pipeline steps, proof-of-concept notebook |
+| Sai Lokesh | Cloud architect and application lead | React application, FastAPI, AWS setup (EC2, S3, IAM), Docker, batch timer, GitHub Actions, deployment, CloudWatch |
+| Guna | ETL lead (data engineering) | Filing discovery, downloads, parallel XML-to-Parquet transformation, restartable Python pipeline stages, proof-of-concept notebook |
 | Dhruvi | Analytics and validation lead | Reconciliation rules, Athena metrics, borrower-group analysis, numerical tests |
 | Shravya | LLM engineer and documentation lead | Agent tools, Chroma retrieval and embeddings, guardrails, LLM evaluation, Codelab |
 
@@ -498,7 +501,7 @@ Details are in [workplan.md](workplan.md).
 
 | 8.1 Potential risk | 8.2 Mitigation strategy |
 | --- | --- |
-| SEC download failures or rate limits | At most 8 requests per second, retries with growing waits, a manifest so reruns resume instead of starting over; Airflow retries each step |
+| SEC download failures or rate limits | At most 8 requests per second, retries with growing waits, a manifest so reruns resume instead of starting over; the Python stage runner retries transient failures with backoff |
 | Lender report formats differ | Support a tested set of lenders; mark others unavailable instead of guessing |
 | Wrong month or definition | Period check before any comparison, named-line matching, documented definitions |
 | Missing or inconsistent data | Audits block calculation; missing values shown as unavailable or held with a reason, never filled with zero |
@@ -506,7 +509,7 @@ Details are in [workplan.md](workplan.md).
 | Rounding errors in sums | Decimal arithmetic to the cent, never floating point |
 | Same label, different meaning (e.g. charged off vs. defaulted) | Lender-specific definitions are versioned and tested against every held month before they are adopted |
 | LLM hallucinations | Typed tools, cited evidence, code checks on every number and evidence ID, abstention |
-| High API costs | Caps of 6 tool calls and $0.05 per answer, cached answers, code templates for known causes; a small model such as Claude Haiku is enough (about $0.003 per answer in the prototype) |
+| High API costs | Proposed cumulative tokens, model/tool calls, shared daily quotas and pre-call cost reservations (§10); use the reference model only after evaluation; cache valid results |
 | Scaling to more trusts | Trust-months processed independently and in parallel, compact Parquet, serverless Athena queries |
 | Cloud or model access fails | Early smoke test; the dashboard and checks work without the LLM |
 
@@ -528,7 +531,7 @@ A deployed application where every published number traces back to its SEC filin
 | Storage reduction | Parquet size ÷ source XML size | At most 1/40 (measured: about 1/44) |
 | Throughput | Seconds to parse and check one trust-month after download | Under 30 s (measured parse: about 5 s per loan file) |
 | Latency | p95 seconds per check view and per agent answer | Under 2 s and under 60 s |
-| Cost and tokens | Model cost per answer; share of answers from cache or code templates (no tokens) | Under $0.05 (measured: about $0.003); share reported |
+| Cost and tokens | Model cost per answer; share of answers from cache or code templates (no tokens) | Planned $0.005 reference-model envelope; one recorded example $0.0034263, not a measured average; share reported |
 
 ### 9.2 Expected benefits
 
@@ -536,24 +539,100 @@ A deployed application where every published number traces back to its SEC filin
 - **For investigations:** a held figure arrives with its evidence and the lender's own definitions, so the analyst starts from a cited hypothesis instead of a blank page.
 - **Technical:** a reusable, tested pipeline that turns any supported trust's filings into checked, queryable data, and grows to more trusts and lenders without redesign.
 
-## 10. Token and cost report
+## 10. AWS resources, budget and AI usage
 
-**Measurement.** Every model call logs model, input and output tokens, latency, estimated cost (from LiteLLM's cost tracking) and run ID. We report total tokens, cost per answer, and cost for the full 20-case evaluation. Model, Athena, storage and hosting costs are reported separately.
+### 10.1 Tool necessity review and alternatives
 
-**Cost drivers.** Input tokens from tool results and definition passages, the number of tool turns, output length, and retries.
+This is the December 4 simplified baseline. Software licenses and hosting costs are different: open-source packages still consume EC2 memory, CPU and disk. No cloud resources or runtime safeguards are deployed by this documentation update.
 
-**Prompt optimization**
-- Short fixed system prompt; tools return compact summaries, never raw loan rows.
-- Only the top 3 definition passages are passed to the model.
-- Known causes are answered by code templates with no model call.
-- Hard caps: 6 tool calls and $0.05 per answer.
+| Tool/resource | Decision | Reliable lower-complexity alternative / tradeoff |
+| --- | --- | --- |
+| Image registry | **Docker Hub; no ECR** | Reuse the team's repository; verify visibility, plan and pull limits. GitHub Actions needs a scoped Docker Hub token; AWS OIDC does not authenticate Docker Hub. Tag images by commit and deploy by digest |
+| Airflow | **Remove from baseline** | Python stage runner with retries/checkpoints, single-run lock, manifest and backfill CLI; systemd timer for scheduling. More explicit code, fewer processes; never expose a scheduler UI |
+| Chroma | Keep **embedded**, no hosted database | A versioned NumPy embedding matrix plus exact cosine search is sufficient for a small corpus, but replaces tested metadata/persistence plumbing with team code. Keep current retrieval design to cover the rubric; switch only after equal retrieval tests |
+| Embedding model | Small open-source model, batch generation | Persist model/version and vectors; no hosted embedding API needed; benchmark memory and download size |
+| React / FastAPI | Keep current proposal design | Streamlit is a reliable simpler alternative, but another UI switch adds rework. React is built in CI and served as static files, not a dev server on EC2 |
+| Athena / Glue catalog | Keep for cloud analytical processing | DuckDB is the local notebook/test engine; all-local DuckDB is cheaper in query fees but shifts memory/concurrency onto EC2 and changes the distributed-processing commitment. No Glue crawler or ETL job |
+| ElastiCache | Omit | Small version-keyed in-process cache; persistent validated answer cache as bounded local records |
+| RDS / managed operational database | Omit | Review events in S3; single-host atomic quota ledger in SQLite on EBS with transactions and restart persistence. Revisit if multiple API hosts are introduced |
+| DVC | Optional, not required | Immutable source manifests, hashes and versioned stage commands first |
+| Local LLM | Not baseline | Removes per-token API billing but may require more compute and different quality; must pass the same evaluation before substitution |
+| Paid orchestration, EKS, EMR, NAT gateway, load balancer | Omit | One EC2 host with Docker Compose; explicit single-host availability limitation |
+| Logging/alerts | CloudWatch + SNS | Local rotating logs are useful but cannot alert on an unreachable host by themselves |
 
-**Caching and batching**
-- Answers are cached by trust, month, metric, question, rule version and model.
-- The system prompt uses provider prompt caching where available.
-- Definition embeddings are computed once in the batch job, not at question time.
+### 10.2 Exact resource inventory and ownership
 
-**Prototype evidence.** One live test run on Claude Haiku 5.5 used 6 model calls (4 tool calls) and 21,591 tokens in total (18,423 input + 3,168 output), costing about $0.0034 at $0.10 / $0.50 per million input / output tokens, with no prompt caching.
+All AWS resources stay in `us-east-1`; Sai Lokesh owns provisioning, Docker, registry integration, GitHub Actions, deployment, monitoring and teardown. This is a shared project deployment, not a separate environment per user.
+
+| Resource | Baseline quantity/configuration | Purpose and cost unit |
+| --- | --- | --- |
+| EC2 | One Linux On-Demand t3.medium (2 vCPU, 4 GiB), subject to memory smoke test | App/API, embedded retrieval and separately scheduled batch; billed running hours. Use Standard CPU credit mode to avoid surplus-credit charges, accepting possible throttling |
+| EBS | One 30 GiB gp3 volume, baseline IOPS/throughput | OS, images, temporary file and quota ledger; provisioned capacity × retained time |
+| S3 | One private bucket with raw/processed/evidence/reviews/query-results prefixes; budget 105 billable GB | Storage × retained time plus requests; raw archive stays here, never all on the 30 GiB disk |
+| Athena | One workgroup, on-demand SQL | Billed bytes scanned; per-query scan limit initially 1 GB, override only for recorded approved backfills; never silently truncate results |
+| Glue Data Catalog | Explicit tables and partitions; no crawler/ETL | Metadata only; estimate $0 within published first-million objects/requests allowance, subject to account aggregate usage |
+| Network | One VPC/subnet, Internet Gateway, security group, one public IPv4 | No hourly charge for these base constructs except IPv4; data transfer is separate. No NAT gateway, ALB or paid interface endpoints |
+| IAM / Systems Manager | Scoped EC2 and GitHub roles, standard instance management | AWS deployment via OIDC; no permanent AWS key in GitHub. Parameter Store standard parameters for configuration/secrets under standard throughput; customer-managed KMS keys excluded from baseline |
+| CloudWatch | 7-day log retention, 2 custom metrics (memory/disk), 4 standard alarms | Log bytes, custom metric-months and alarm-months; CPU/status checks use basic EC2 metrics |
+| SNS / AWS Budgets | One email topic; cost notifications | Operational email notifications; budgets at $10/$25/$40; alerts do not stop spending |
+| Docker Hub / GitHub Actions | Existing account/repository allowance, to be verified | Non-AWS charges excluded only if existing quota covers use; CI builds do not consume EC2 hours |
+
+Serve HTTPS through a reverse proxy on the instance with an existing hostname and certificate setup; domain purchase/DNS-hosting fees are not included. Do not expose raw API, Docker, or database ports. Stop batch during live demos; cap process-pool concurrency based on measured memory. This does not promise high availability.
+
+### 10.3 Budget scenario and formulas
+
+**Scenario:** 14 complete days (336 hours) of continuous operation, e.g. December 4 at 16:00 ET to December 18 at 16:00 ET. Storage/IP/alarms removed at the end for this scenario. USD, no taxes or promotional credits; storage/metric-month planning uses 30 days. Prices checked December 4; recheck at provisioning. Quantity estimates are not actual usage measurements.
+
+The reported dataset is 97.2 GB raw XML + 2.2 GB Parquet. **105 GB is a storage allowance**, not an audited byte count. Convert source bytes to each service's billing units when replacing estimates. Versioned copies and retained query outputs must fit that allowance or be budgeted separately.
+
+| Item | Rate and assumed usage | Estimated USD |
+| --- | --- | ---: |
+| EC2 t3.medium | 336 h × $0.0416/h | 13.9776 |
+| Public IPv4 | 336 allocated h × $0.005/h | 1.6800 |
+| EBS gp3 | 30 GiB × $0.08/GiB-month × 14/30 | 1.1200 |
+| S3 Standard storage | 105 billable GB × $0.023/GB-month × 14/30 | 1.1270 |
+| Athena | 0.25 billed TB cumulative scans × $5/TB | 1.2500 |
+| CloudWatch log ingestion | 1 GB ingested × $0.50/GB | 0.5000 |
+| CloudWatch log retention | Conservative 1 GB retained throughout 14 days × $0.03/GB-month × 14/30 | 0.0140 |
+| CloudWatch custom metrics | 2 × $0.30/metric-month × 14/30 | 0.2800 |
+| CloudWatch standard alarms | 4 × $0.10/alarm-month × 14/30 | 0.1867 |
+| S3 request allowance | 10,000 PUT/LIST × $0.005/1,000 + 100,000 GET × $0.0004/1,000 | 0.0900 |
+| SNS notifications | Conservative $0.05 reserve; not a measured charge | 0.0500 |
+| **AWS scenario total** | Sum before rounding | **20.2753 ≈ $20.28** |
+
+Displayed decimals explain arithmetic, not forecast certainty. CloudWatch account free allowances are deliberately not deducted; Glue's published catalog allowance is explicitly assumed. Rates are regional list-price inputs and must be confirmed in the account. Any enhanced scanning, snapshots, paid CloudWatch dashboards/Insights queries, premium Parameter Store/KMS usage, internet egress beyond applicable allowance, paid Docker/GitHub quota, or domain charges are outside this scenario and require separate rows. Do not use 105 GB as an egress estimate: keep raw files private and serve small results; track account-wide egress eligibility.
+
+**Larger-host sensitivity:** t3.large at $0.0832/h adds $13.9776 over 336 hours, giving **$34.25 AWS** with the same remaining quantities. This is an alternative scenario, not a second host. If retained all month, 730 hours cost $30.368 for medium compute plus $3.65 IPv4, before monthly storage/usage. Stopping EC2 does not stop retained EBS/S3 or idle Elastic IP charges.
+
+**Per-run accounting:** do not bill the same EC2 hours twice when ingestion runs on the already-running host. Record additional compute hours, actual Athena bytes, requests and new retained outputs. One hypothetical 2.2 GB scan at $5/TB costs roughly $0.011 before service rounding/minimums; an entire pipeline may execute many scans. Partition pruning, column selection and continuity joins change billed bytes. Athena has query minimums/rounding: use service-reported billed usage for actuals.
+
+### 10.4 AI reference usage and enforced limits to implement
+
+The saved notebook example reports **6 model calls, 4 tool calls, 18,423 input tokens and 3,168 output tokens**. At the Haiku 5.5 short-context reference rates of **$0.10/M input and $0.50/M output**, its arithmetic is `(18423 × 0.10 + 3168 × 0.50) / 1,000,000 = $0.0034263`. This is one recorded run, not an average, upper bound, or independently reconciled invoice. It includes repeated input context across turns.
+
+The final shared-demo limits below are **planned, not implemented by the current notebook**:
+
+- Allowlisted reference model/rate version; unknown or changed rates fail closed until budgeted. Local provider experiments are reported separately. No arbitrary endpoint/model selection on the public UI.
+- At most 6 total model calls and 6 tool calls, including retries/format repair in the corresponding budget; at most one retry for a transient failure, within the same limits.
+- At most 30,000 cumulative billed input tokens and 4,000 cumulative billed output tokens per investigation, including tool-turn history and billed reasoning where applicable. Max input question 2,000 characters; bounded structured context and at most two recent exchanges, further truncated to the token budget.
+- 30-second maximum model-call timeout, 15-second tool timeout and 60-second wall-clock deadline for the entire investigation; the first exhausted limit wins.
+- One active investigation per authenticated user, two globally; 20 investigations/user/day and 80/day project-wide. Follow-up questions consume another investigation allowance. Evaluation runs count too. Browser sessions alone are not trusted identities.
+- Reserve estimated input plus worst-case output cost **before each call**. Set per-call maximum output to the remaining allowance. Reconcile provider usage afterward; retain reservations conservatively after ambiguous timeouts to avoid free retries. Include concurrent pending calls in the total. Token counters/unknown pricing need a safety margin, not a false exact-dollar guarantee.
+- Use a transactional SQLite quota ledger on persistent EBS for this single-host deployment; it must survive API restarts. Stop new calls on uncertain budget state. Export usage reports to S3. If multiple hosts are added, redesign quota coordination.
+- Cache only validated answers, keyed by case, normalized question, evidence/source version, rule/prompt/model version and access scope. Invalidated/stale evidence forces a new investigation; never cache rejected answers. No unbounded chat history.
+- When quota/deadline/validation fails, return a safe unavailable/insufficient-evidence state; the deterministic dashboard remains usable. Screen out unsupported intents in code where possible; do not spend another model call merely to reject obvious unrelated chat.
+
+The reference token envelope costs `(30,000 × $0.10 + 4,000 × $0.50)/1M = $0.005` per investigation. Across **4 users × 20/day × 14 days = 1,120 investigations**, the token-based envelope is **$5.60**; this is conditional on the rate and enforcement above, not a provider spending guarantee. A separate team model spending reserve of **$10** covers tuning/measurement uncertainty; it is not permission to bypass user/day quotas. Provider caching or batching discounts are not assumed. A different provider/model or context tier requires recalculation.
+
+**Combined scenario:** $20.2753 AWS + $5.60 reference AI = **$25.88**; larger-host alternative **$39.85**. Round the operational project reserve to **$50**, including contingency, but distinguish reserve from expected consumption. AWS budgets do not see external model charges: the application ledger/provider usage must track them separately.
+
+### 10.5 Measurement and acceptance
+
+Before freezing capacity, run a representative trust-month and the supported dataset with final pipeline code. Capture source/processed bytes, peak RSS, CPU/credit behavior, wall time, all Athena billed scans, query result storage, log volume and request counts. Use exact deployment start/stop timestamps and retained resource inventory. No promise of a narrow error band is justified before these measurements.
+
+Each model call logs request/run ID, dated provider/model, live vs mocked status, prompt/output/cache/reasoning usage as supplied by provider, latency, retries, reservation/actual estimated cost and outcome; never keys or unnecessary loan data. Export one cost table separating shared fixed infrastructure, per-run processing, and per-investigation inference. Reconcile against provider billing and AWS actual usage after billing delay; keep estimates and measured charges distinct. Measure p50/p95 cost/latency across the frozen evaluation set and adversarial long/follow-up questions. Mocked responses cost zero inference and must remain labeled.
+
+Price references: [EC2](https://docs.aws.amazon.com/prescriptive-guidance/latest/optimize-costs-microsoft-workloads/right-size-selection.html), [EBS](https://aws.amazon.com/ebs/pricing/), [S3](https://aws.amazon.com/s3/pricing/), [IPv4](https://aws.amazon.com/vpc/pricing/), [Athena](https://aws.amazon.com/athena/pricing/), [Glue](https://aws.amazon.com/glue/pricing/), [CloudWatch](https://aws.amazon.com/cloudwatch/pricing/), [Budgets](https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/), [Claude](https://platform.claude.com/docs/en/about-claude/pricing), [Docker Hub limits](https://docs.docker.com/docker-hub/usage/).
 
 ## 11. Conclusion
 
@@ -573,10 +652,10 @@ Read the Loans checks lenders' monthly reports against the loans behind them, pu
 - [EDGAR submissions API (data.sec.gov)](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
 - [Amazon Athena documentation](https://docs.aws.amazon.com/athena/)
 - [AWS Glue Data Catalog](https://docs.aws.amazon.com/glue/)
-- [Amazon S3](https://docs.aws.amazon.com/s3/), [Amazon ECR](https://docs.aws.amazon.com/ecr/), [Amazon CloudWatch](https://docs.aws.amazon.com/cloudwatch/)
+- [Amazon S3](https://docs.aws.amazon.com/s3/), [Docker Hub](https://docs.docker.com/docker-hub/), [Amazon CloudWatch](https://docs.aws.amazon.com/cloudwatch/)
 - [Amazon EC2 documentation](https://docs.aws.amazon.com/ec2/)
 - [GitHub Actions OIDC with AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
-- [Apache Airflow](https://airflow.apache.org/docs/)
+- [systemd timers](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)
 - [Apache Parquet](https://parquet.apache.org/docs/), [Apache Arrow (pyarrow)](https://arrow.apache.org/docs/python/), [pandas](https://pandas.pydata.org/docs/), [DuckDB](https://duckdb.org/docs/) (used in the notebook)
 - [LiteLLM](https://docs.litellm.ai/)
 - [Anthropic Claude API](https://docs.anthropic.com/) (prototype model: Claude Haiku 5.5)
