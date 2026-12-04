@@ -729,3 +729,5 @@ python3 scripts/serve_proposal_demo.py
 Open <http://localhost:8000>. Python 3 is the only dependency; no npm install, Docker, AWS credentials or model key is required. Use `--port 8001` if port 8000 is occupied. Stop with Ctrl+C. The launcher rebuilds the page from `notebooks/outputs/check_records.json` each time it starts; restart after Guna updates that export.
 
 The demo provides case selection, check comparisons, SEC evidence links, an eligible delinquency rate, scripted explanations and exportable session notes. It has no live pipeline, model calls or persistent review backend. Notebook limitations remain visible. For direct offline opening, use `mockup/proposal-demo.html`.
+
+**Analyst workspace demo:** sign in with username `Analyst` and password `analyst` (case-sensitive). This client-side login is for demonstration only, not secure authentication. The redesigned sidebar provides Dashboard, Verification, Assistant and Reviews. The dashboard uses the original 13 saved records; the assistant is scripted, and review notes remain session-only. If the local server is already running, stop it with Ctrl+C and restart it to load the redesign.

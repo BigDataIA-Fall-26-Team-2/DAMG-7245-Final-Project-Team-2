@@ -10,6 +10,8 @@ python scripts/build_proposal_demo.py
 
 The earlier `mockup/read-the-loans.html` remains a synthetic design concept. The real-output preview is a static proposal artifact; the final React/FastAPI application is still planned.
 
+Sign in with `Analyst` / `analyst`. Use Dashboard → View checks to enter a case, or select Verification, Assistant and Reviews in the sidebar. This is a static demo login, not secure authentication. Restart the localhost launcher after updates.
+
 ## Suggested two-minute video/Codelab segment
 
 1. **Purpose (20 seconds):** An analyst compares loan-level totals with the lender's report before using a metric. Our application makes the stored check, reason and source filing visible together.
