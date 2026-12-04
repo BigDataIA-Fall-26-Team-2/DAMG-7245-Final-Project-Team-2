@@ -717,3 +717,15 @@ Read the Loans checks lenders' monthly reports against the loans behind them, pu
 The [offline proposal preview](mockup/proposal-demo.html) embeds the 13 saved notebook records: Santander, CarMax and an Ally whole-month hold. Download and open the HTML locally; GitHub file view does not run it. Rebuild with `python scripts/build_proposal_demo.py`. It is a static proposal artifact, not the final React/API deployment. Held required inputs suppress derived rates; explanations are scripted and review notes are session-only.
 
 The [follow-up notebook review](docs/notebook_review_2026_12_04.md) confirms targeted parsing fixes, but missing-input gates, grounding and execution limits remain unresolved. The saved run predates the fixes; no fresh SEC/model rerun is claimed. See [Sai’s walkthrough](docs/sai_proposal_walkthrough.md) and the [submission checklist](docs/submission_checklist.md). Codelab/video links remain pending.
+
+### Run the notebook-data demo on localhost
+
+From the repository root, run:
+
+```sh
+python3 scripts/serve_proposal_demo.py
+```
+
+Open <http://localhost:8000>. Python 3 is the only dependency; no npm install, Docker, AWS credentials or model key is required. Use `--port 8001` if port 8000 is occupied. Stop with Ctrl+C. The launcher rebuilds the page from `notebooks/outputs/check_records.json` each time it starts; restart after Guna updates that export.
+
+The demo provides case selection, check comparisons, SEC evidence links, an eligible delinquency rate, scripted explanations and exportable session notes. It has no live pipeline, model calls or persistent review backend. Notebook limitations remain visible. For direct offline opening, use `mockup/proposal-demo.html`.
