@@ -128,17 +128,17 @@ For example, in the feasibility run, Santander Drive 2019-1 at month 24 had 2.9%
 
 ### 4.3 Existing tools and how we differ
 
-Commercial tools already work with this data. Their public material describes reading, cleaning and modelling it, but none of them describes checking each figure in the lender's report against the loan file.
+Commercial tools already work with this data. The cited material provides context on their data-management and analytical capabilities; it does not establish the full capabilities of their paid products. We have not verified whether they offer an equivalent report-versus-loan-file reconciliation workflow.
 
-| Tool | What it does well | What its public material does not describe |
+| Tool | Capabilities described in the cited material | Limit of this comparison |
 | --- | --- | --- |
-| [Intex](https://intexcalc.intex.com/main/solutions_cashflow.php) | Cashflow models for nearly every public deal, updated monthly from investor reports and, where available, loan-level data | A check of the reported figures against the loans |
-| [dv01](https://www.dv01.co/offerings/data-management) | Cleans and standardises loan tapes; [prime and subprime auto benchmarks](https://dv01.co/offerings/dv01-prime-and-subprime-auto-benchmarks) built from SEC loan-level data | A report-versus-loan-file check; pricing is [not public](https://www.g2.com/products/dv01/pricing) |
-| [Finsight](https://creditflowresearch.com/us-abs-loan-level-data-on-edgar) | Turns SEC ABS-EE loan files into CSV files and stratification tables | Any check of the data |
-| [Moody's Analytics](https://www.globalcapital.com/article/n6tzbwfbpyf0/moodys-analytics-adds-abs-to-expanding-structured-finance-portal) | Loan-level structured finance portal extended to auto ABS | A figure-by-figure check |
-| **Read the Loans** | Checks every reported figure against the loans, with the source line as evidence and an AI explanation for held figures | Market-wide coverage: 12 trusts from 4 lenders so far, as a prototype |
+| [Intex](https://intexcalc.intex.com/main/solutions_cashflow.php) | Cashflow models for nearly every public deal, updated monthly from investor reports and, where available, loan-level data | Equivalent reconciliation capabilities have not been verified |
+| [dv01](https://www.dv01.co/offerings/data-management) | Cleans and standardises loan tapes; [prime and subprime auto benchmarks](https://dv01.co/offerings/dv01-prime-and-subprime-auto-benchmarks) built from SEC loan-level data | Equivalent reconciliation capabilities have not been verified |
+| [Finsight](https://creditflowresearch.com/us-abs-loan-level-data-on-edgar) | Turns SEC ABS-EE loan files into CSV files and stratification tables | Equivalent reconciliation capabilities have not been verified |
+| [Moody's Analytics](https://www.globalcapital.com/article/n6tzbwfbpyf0/moodys-analytics-adds-abs-to-expanding-structured-finance-portal) | Loan-level structured finance portal extended to auto ABS | Equivalent reconciliation capabilities have not been verified |
+| **Read the Loans** | Checks six selected metrics for supported lenders against loan-level calculations. The saved app export links to source filings; exact report-line evidence and a guarded live explanation workflow are final-build objectives | Reported feasibility scope: 12 trusts from 4 lenders; the static application demonstrates three saved cases. This is not market-wide coverage |
 
-In short, these tools help an analyst read the data; we check whether the lender's numbers add up. We cannot confirm what their paid products do beyond their public material, and we do not aim to replace their market coverage.
+Our project contribution is a reproducible public-data workflow with explicit reconciliation rules, evidence-linked holds and input-dependent metric publication. We do not claim that commercial products lack these capabilities or that our prototype replaces their coverage.
 
 ## 5. Methodology
 
@@ -184,7 +184,7 @@ This is why the design stores data as columnar Parquet (97.2 GB of XML became 2.
 | API | FastAPI | Typed REST endpoints with Pydantic, automatic OpenAPI documentation |
 | Front end | React | Full control over the evidence views, tables and review workflow |
 | Deployment | Docker Compose on Amazon EC2, Docker Hub, IAM | The same containers run locally and in the cloud; one host runs the app and the monthly batch |
-| CI/CD and testing | GitHub Actions (OIDC), pytest | Tests on every push; OIDC means no long-lived AWS keys stored in GitHub |
+| CI/CD and testing | GitHub Actions (OIDC), pytest | Planned tests on code pushes; deployment will use OIDC rather than long-lived AWS keys stored in GitHub |
 | Monitoring | Amazon CloudWatch, token and cost log | Central logs and alarms; per-answer token, latency and cost records |
 
 ### 5.3 Architecture
@@ -440,7 +440,7 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 | Agent | Unit tests for tools and guardrail checks with a mocked model (run in CI, no API key). Frozen 20-case set run live: real held months to explain, reconciled months, questions to refuse, and cases that should return insufficient evidence. Scored on schema validity, grounded numbers, valid evidence IDs, correct answer status, and a 0–2 rubric for explanation quality. Targets: no unsupported numbers, ≥ 90% correct answer status. Latency and cost per answer reported |
 | Integration | End to end on one real reconciled case and one real held case: source files → checks → API → React app → agent → review, run against the deployed stack |
 
-**CI pipeline (GitHub Actions):** every push runs the unit tests and the mocked agent tests; a merge to `main` also builds the Docker images, pushes them to Docker Hub using a scoped registry token and deploys to EC2 using an AWS role obtained through OIDC.
+**Planned CI/CD pipeline (GitHub Actions; not yet implemented):** code pushes and pull requests will run unit tests and mocked agent tests. After tests pass, relevant changes merged to `main` will build versioned Docker images, push them to Docker Hub using a scoped registry token and deploy to EC2 using an AWS role obtained through OIDC. Deployment will include health checks, serialized updates and rollback to a known-good image. Documentation-only changes will not require application deployment.
 
 **Metrics reported:**
 
@@ -735,7 +735,7 @@ Read the Loans checks lenders' monthly reports against the loans behind them, pu
 
 The [offline proposal preview](mockup/proposal-demo.html) embeds the 13 saved notebook records: Santander, CarMax and an Ally whole-month hold. Download and open the HTML locally; GitHub file view does not run it. Rebuild with `python scripts/build_proposal_demo.py`. It is a static proposal artifact, not the final React/API deployment. Held required inputs suppress derived rates; explanations are scripted and review notes are session-only.
 
-The [follow-up notebook review](docs/notebook_review_2026_12_04.md) confirms targeted parsing fixes, but missing-input gates, grounding and execution limits remain unresolved. The saved run predates the fixes; no fresh SEC/model rerun is claimed. See [Sai’s walkthrough](docs/sai_proposal_walkthrough.md) and the [submission checklist](docs/submission_checklist.md). Codelab/video links remain pending.
+The [follow-up notebook review](docs/notebook_review_2026_12_04.md) confirms targeted parsing fixes, but missing-input gates, grounding and execution limits remain unresolved. The saved run predates the fixes; no fresh SEC/model rerun is claimed. See [Sai’s walkthrough](docs/sai_proposal_walkthrough.md) and the [submission checklist](docs/submission_checklist.md). The Codelab and video are linked at the top of this README. Grader access and final video duration still need verification.
 
 ### Run the notebook-data demo on localhost
 
@@ -751,4 +751,4 @@ The demo provides case selection, check comparisons, SEC evidence links, an elig
 
 **Analyst workspace demo:** sign in with username `Analyst` and password `analyst` (case-sensitive). This client-side login is for demonstration only, not secure authentication. The redesigned sidebar provides Dashboard, Verification, Assistant and Reviews. The dashboard uses the original 13 saved records; the assistant is scripted, and review notes remain session-only. If the local server is already running, stop it with Ctrl+C and restart it to load the redesign.
 
-**Codelab contribution ready:** [Sai’s application and deployment module](docs/sai_codelab.md) provides localhost setup, the three-case walkthrough, diagrams, ownership and cost-assumption boundaries. This is a component for Shravya to assemble, not the completed team Codelab. Confirm the AI provider/model rate before approving combined budget totals.
+**Codelab contribution ready:** [Sai’s application and deployment module](docs/sai_codelab.md) provides localhost setup, the three-case walkthrough, diagrams, ownership and cost-assumption boundaries. This is the local application/deployment contribution; the team Codelab is linked at the top of this README. Its final contents and grader access still need verification. Confirm the AI provider/model rate before approving combined budget totals.
