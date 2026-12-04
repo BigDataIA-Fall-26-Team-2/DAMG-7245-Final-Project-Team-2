@@ -7,12 +7,12 @@ DAMG 7245 · Big Data and Intelligent Analytics · Fall 2026 · Team 2
 
 ## Team and attestation
 
-| Member | Responsibility | Contribution |
-| --- | --- | --- |
-| Sai Lokesh | Application, AWS infrastructure, Docker, CI/CD | 25% |
-| Guna | Data engineering: sources, ingestion, transformation | 25% |
-| Dhruvi | Reconciliation rules, analytics, numerical validation | 25% |
-| Shravya | Agent, evidence retrieval, LLM evaluation | 25% |
+| Member | Responsibility |
+| --- | --- |
+| Sai Lokesh | Application, AWS infrastructure, Docker, CI/CD |
+| Guna | Data engineering: sources, ingestion, transformation |
+| Dhruvi | Reconciliation rules, analytics, numerical validation |
+| Shravya | Agent, evidence retrieval, LLM evaluation |
 
 **WE ATTEST THAT WE HAVEN'T USED ANY OTHER STUDENTS' WORK IN OUR ASSIGNMENT AND ABIDE BY THE POLICIES LISTED IN THE STUDENT HANDBOOK.**
 
@@ -125,6 +125,20 @@ For example, in the feasibility run, Santander Drive 2019-1 at month 24 had 2.9%
 - **LLM-assisted investigation:** the agent reads the evidence and the lender's definitions and proposes a cause with citations, while code checks every number it uses.
 - **Timely checks:** the batch job runs on a schedule, so a new month is checked soon after it appears on EDGAR.
 - **Traceability:** every published number links back to its source filing and line.
+
+### 4.3 Existing tools and how we differ
+
+Commercial tools already work with this data. Their public material describes reading, cleaning and modelling it, but none of them describes checking each figure in the lender's report against the loan file.
+
+| Tool | What it does well | What its public material does not describe |
+| --- | --- | --- |
+| [Intex](https://intexcalc.intex.com/main/solutions_cashflow.php) | Cashflow models for nearly every public deal, updated monthly from investor reports and, where available, loan-level data | A check of the reported figures against the loans |
+| [dv01](https://www.dv01.co/offerings/data-management) | Cleans and standardises loan tapes; [prime and subprime auto benchmarks](https://dv01.co/offerings/dv01-prime-and-subprime-auto-benchmarks) built from SEC loan-level data | A report-versus-loan-file check; pricing is [not public](https://www.g2.com/products/dv01/pricing) |
+| [Finsight](https://creditflowresearch.com/us-abs-loan-level-data-on-edgar) | Turns SEC ABS-EE loan files into CSV files and stratification tables | Any check of the data |
+| [Moody's Analytics](https://www.globalcapital.com/article/n6tzbwfbpyf0/moodys-analytics-adds-abs-to-expanding-structured-finance-portal) | Loan-level structured finance portal extended to auto ABS | A figure-by-figure check |
+| **Read the Loans** | Checks every reported figure against the loans, with the source line as evidence and an AI explanation for held figures | Market-wide coverage: 12 trusts from 4 lenders so far, as a prototype |
+
+In short, these tools help an analyst read the data; we check whether the lender's numbers add up. We cannot confirm what their paid products do beyond their public material, and we do not aim to replace their market coverage.
 
 ## 5. Methodology
 
@@ -711,6 +725,7 @@ Read the Loans checks lenders' monthly reports against the loans behind them, pu
 - [Sentence Transformers](https://www.sbert.net/) (open-source embedding models)
 - [FastAPI](https://fastapi.tiangolo.com/), [React](https://react.dev/)
 - [Docker](https://docs.docker.com/), [pytest](https://docs.pytest.org/)
+- Existing tools (section 4.3): [Intex cashflow analytics](https://intexcalc.intex.com/main/solutions_cashflow.php), [dv01 loan-level data management](https://www.dv01.co/offerings/data-management), [dv01 auto benchmarks](https://dv01.co/offerings/dv01-prime-and-subprime-auto-benchmarks), [Finsight US ABS loan-level data (CreditFlow Research)](https://creditflowresearch.com/us-abs-loan-level-data-on-edgar), [Moody's Analytics structured finance portal adds ABS (GlobalCapital)](https://www.globalcapital.com/article/n6tzbwfbpyf0/moodys-analytics-adds-abs-to-expanding-structured-finance-portal)
 
 ### December 4 proposal preview and review
 
