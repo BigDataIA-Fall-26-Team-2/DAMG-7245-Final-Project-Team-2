@@ -352,7 +352,7 @@ A deployed application where every published number traces back to its SEC filin
 
 | KPI | Measured as | Target |
 | --- | --- | --- |
-| Month reconciliation rate | Trust-months with all six metrics reconciled ÷ trust-months checked | Prototype 497 of 599; re-measured under the final rules |
+| Month reconciliation rate | Trust-months with all six metrics reconciled ÷ trust-months checked | Prototype (looser rule): 497 of 599; not comparable, re-measured under rules-v1 |
 | Metric pass rate and hold reasons | Reconciled (or held by reason) ÷ checks run, per metric | Reported |
 | Coverage | Trust-months with a check record ÷ trust-months in the support matrix | 100% |
 | Rule test pass rate | Synthetic and real test cases with the expected status ÷ all test cases | 100% |

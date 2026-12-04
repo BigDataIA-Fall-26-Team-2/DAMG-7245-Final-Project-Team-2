@@ -208,6 +208,12 @@ The six totals and the hold rules are written as SQL that runs unchanged in Duck
 
 CarMax is the main source of held months in the feasibility run. CarMax's field definitions (Exhibit 103, Item 3(f)(15), "Other Principal Adjustment") link pool balances to charged-off principal.
 
+**Evidence from the feasibility run** (147 CarMax months):
+- The beginning and ending balances each differ from the report in 82 of 147 months, which supports the balance hypothesis below.
+- For charge-offs, the report line was **not found** in 81 of 147 months, with 65 exact matches and 0 close. Most charge-off holds are a line-lookup failure, not a value difference.
+
+**First step:** fix the charge-off report-line lookup for CarMax, then rerun. Only the months that are still held after that go into the tests below.
+
 **Hypothesis:** the lender removes charged-off loans from its pool balance differently from how the loan file reports them, and its "Defaulted Receivables" line is not the same quantity as the sum of `chargedoffPrincipalAmount`.
 
 **Test design (rules-v2 candidate):**
@@ -231,6 +237,7 @@ These were found while checking the notebook's outputs against this spec. None o
 | 3 | Totals compared as `float` | Compared as decimals to the cent | Tiny floating-point errors near the tolerance edge |
 | 4 | "Owing, days-late missing" is counted in the audit but does not hold anything | Holds the three buckets (§5.2) | A loan with no days-late value silently drops out of every bucket |
 | 5 | Wrong-month case exports one record with `metric_name: "all"` | Six records, one per metric (§5.1) | UI and KPI counts per metric would be off |
+| 6 | The $1,000 minimum for the rounded rule is checked on **our computed** value | Checked on the **reported** amount (§4) | Near $1,000 the two can disagree; the final build follows the spec |
 
 ---
 
@@ -242,7 +249,7 @@ Every KPI has a stated numerator and denominator, and is reported per lender as 
 
 | KPI | Numerator | Denominator | Prototype / target |
 | --- | --- | --- | --- |
-| Month reconciliation rate | Trust-months with all six metrics reconciled | Trust-months checked (excluding `FILING_MISSING`) | Prototype: 497 of 599 (to be re-measured under `rules-v1`) |
+| Month reconciliation rate | Trust-months with all six metrics reconciled | Trust-months checked (excluding `FILING_MISSING`) | Prototype (looser rule): 497 of 599; not comparable, re-measured under `rules-v1` |
 | Metric pass rate (per metric) | Checks for metric *m* reconciled | Checks for *m* that were held or reconciled | Reported, no target |
 | Hold reason mix | Held checks with reason *r* | All held checks | Reported |
 | Coverage | Trust-months with a check record | Trust-months in the frozen support matrix | 100% |
@@ -250,6 +257,8 @@ Every KPI has a stated numerator and denominator, and is reported per lender as 
 | Rule test pass rate | Synthetic cases with every expected status and code | Synthetic cases (§6.2) | 18 of 18 |
 | Real-case regression | Real-case checks matching §6.1 | 18 real checks (3 cases × 6) | 18 of 18 |
 | Group coverage | Balance in groups with a known value | Total balance in the breakdown | Reported with every group result |
+
+**About the prototype figure.** The feasibility run (`final-project/reports/RESULTS.md`) used a looser rule than `rules-v1`: a month passed if the reporting period matched, both pool balances matched, and at least 2 of the other 4 dollar totals matched. For Ally, the ending balance matched only under a second, labeled definition in 122 months. So 497 of 599 does **not** mean all six metrics reconciled, and it cannot be compared directly with the `rules-v1` rate.
 
 ### 9.2 Application and agent
 
@@ -269,3 +278,4 @@ Every KPI has a stated numerator and denominator, and is reported per lender as 
 | Date | Change | Reason |
 | --- | --- | --- |
 | Dec 3, 2026 | `rules-v1` written | P6/P7 proposal deliverable |
+| Dec 3, 2026 | Prototype 497 of 599 labeled as a looser rule; CarMax feasibility evidence and line-lookup first step added (§7); difference #6 added (§8) | Guna's review of the P6 PR |
