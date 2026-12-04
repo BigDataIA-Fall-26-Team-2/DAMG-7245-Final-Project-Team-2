@@ -5,7 +5,7 @@ DAMG 7245 · Big Data and Intelligent Analytics · Fall 2026 · Team 2
 
 **Links:** Codelab (link pending) · [Proof-of-concept notebook](notebooks/proof_of_concept.ipynb) · Video (link pending) · [Interface mockup](mockup/read-the-loans.html) · [Workplan](workplan.md)
 
-## Team
+## Team and attestation
 
 | Member | Responsibility | Contribution |
 | --- | --- | --- |
@@ -18,41 +18,69 @@ DAMG 7245 · Big Data and Intelligent Analytics · Fall 2026 · Team 2
 
 ## 1. Title
 
-Read the Loans: Evidence-Based Reconciliation of Public Auto-Loan Disclosures
+Read the Loans: Verifying Auto-Loan Servicer Reports Against Loan-Level SEC Data
 
 ## 2. Introduction
 
 ### 2.1 Background
 
-Lenders bundle tens of thousands of car loans into a **trust** and sell bonds backed by it to investors. Every month, each public trust files two documents on SEC EDGAR:
-- a **servicer report**: the lender's own totals for the pool, such as balance owed, late payments and losses;
-- a **loan file** listing every loan.
+Lenders bundle tens of thousands of car loans into a **trust** and sell bonds backed by it to investors (an **asset-backed security**, ABS). Investors are repaid from the borrowers' monthly payments, so they need to know how those loans are performing.
 
-Investors mostly rely on the report, because the loan files are large XML that few people process. The filings themselves do not show whether the two agree.
+Under Regulation AB II, adopted in 2014 after the 2008 financial crisis, every public ABS trust must also publish its loan-level data (required since November 2016). Each month, each public auto-loan trust files two documents on SEC EDGAR:
+- a **servicer report** (Form 10-D, Exhibit 99.1): the lender's own totals for the pool, such as balance owed, late payments and losses;
+- a **loan file** (Form ABS-EE, Exhibit 102): one XML record for every loan.
+
+**Data challenges**
+- **Volume:** one loan file is about 160 MB of XML for a single trust-month; our 12-trust sample is 97.2 GB, and all public auto-loan trusts are about 4 TB (estimate).
+- **No common report format:** each lender lays out its report differently and names the same figure differently.
+- **Alignment:** the two documents are separate filings, and the loan file can cover a different month from the report. Ally 2019-1's February 2019 report is filed with a December 2018 loan file.
+- **Definitions:** lenders fill the same loan-file field in different ways, explained only in free text (Exhibit 103).
+
+**Why it matters:** investors mostly rely on the report, because few people process the loan files, and the filings themselves do not show whether the two agree. In our 12-trust check, 102 of 599 trust-months failed our prototype rule (5.8). A mismatch is not necessarily an error; it can be a difference in definitions. Either way, an analyst should know before relying on the number.
 
 ### 2.2 Objective
 
-Build a cloud-hosted application for credit analysts that answers three questions:
+Give credit analysts reported figures they can rely on, by answering three questions:
 
 1. Do the lender's reported figures match the loans behind them?
 2. How is the loan pool performing, using only figures that matched?
 3. When a figure does not match, what evidence explains it?
 
+**What we will deliver**
+
+| Required component | What we deliver |
+| --- | --- |
+| Data engineering | A pipeline that finds, downloads, fingerprints and converts the reports and loan files of public auto-loan trusts (starting with 12, extensible) into Parquet on Amazon S3, with audits at each step |
+| Agentic component | A bounded investigation agent with three typed tools and retrieval over the lenders' field definitions, guarded and evaluated |
+| Deployed cloud-native architecture | Docker containers on AWS (EC2, S3, Athena, ECR), deployed by GitHub Actions and monitored in CloudWatch |
+| User-facing application | A React web app on a FastAPI backend: trust overview, month view, evidence for each figure, the assistant, and a review log |
+
 ## 3. Project overview
 
 ### 3.1 Scope
 
-**In scope:**
-- a fixed set of public auto-loan trusts;
-- ingestion and transformation of their filings;
-- per-metric reconciliation with evidence;
-- delinquency trends and borrower-group analysis on reconciled data;
-- one investigation and Q&A assistant;
-- human review records, exports, tests, logging and cost reporting.
+**In scope**
 
-**Out of scope:** loss forecasting, bond valuation, investment advice, fraud detection, borrower identity tracking, and coverage of every trust in the market.
+| Area | What is included |
+| --- | --- |
+| Data sources | SEC EDGAR filings of public auto-loan trusts: monthly servicer reports, loan files, the lenders' field definitions and the filing index. The market has 501 trusts from 27 lenders (about 4 TB of loan files). We start with the 12 trusts of our feasibility check (Santander, AmeriCredit, Ally, CarMax; 97.2 GB of XML) and add trusts as we go: another trust from a supported lender needs only more downloads, while a new lender also needs its report lines mapped and tested |
+| ETL pipelines | A batch pipeline that finds filings, downloads and fingerprints them, parses XML and HTML, audits each file, and writes Parquet to S3; SQL for reconciliation and analytics |
+| LLM components | One bounded investigation agent with three typed tools and retrieval over the lenders' field definitions (embeddings in a Chroma vector store); the model is the user's choice through LiteLLM |
+| Cloud infrastructure | AWS: S3, Athena, EC2 with Docker Compose, ECR, IAM, CloudWatch; deployment by GitHub Actions |
+| Guardrails and logging | Input validation, schema-validated answers, number and evidence checks; logs of tokens, cost and latency; an append-only review log |
+| Evaluation and validation | Independent test cases for each reconciliation rule; a frozen 20-case agent evaluation; unit, integration and CI tests |
 
-### 3.2 Users, input and output
+**Out of scope:** loss forecasting, bond valuation, investment advice, fraud detection and borrower identity tracking. Trusts whose lender's report format is not yet mapped are shown as unavailable, never guessed.
+
+### 3.2 Stakeholders and end users
+
+| Who | Role | How they benefit |
+| --- | --- | --- |
+| **Credit analyst** (primary user) | Monitors bonds of public auto-loan trusts | Sees which reported figures are verified, and investigates a mismatch with its evidence instead of reading 160 MB XML files |
+| **Investors and portfolio managers** | Act on the analysts' work | Decisions rest on figures that were checked against the loans |
+| **Rating or compliance reviewers** (secondary) | Audit the analysts' conclusions | Every number traces to its source filing, and every review is kept in an append-only log |
+
+**How the analyst uses it**
 
 | | |
 | --- | --- |
@@ -77,98 +105,160 @@ Build a cloud-hosted application for credit analysts that answers three question
 | Delinquency by borrower group (credit score, payment-to-income, new/used vehicle) | Which borrowers drive the delinquencies? |
 | Discrepancy explanation | Why did a figure not match, and what should be checked? |
 
-For example, in Santander Drive 2019-1 at month 24, loans 61+ days late were 2.9% of the pool. By credit score at the start, it rose from 1.6% for scores of 700+ to 3.7% for scores below 550.
+For example, in the feasibility run, Santander Drive 2019-1 at month 24 had 2.9% of its pool balance 61 or more days late (all buckets above 60 days, unlike the notebook's 61–120 day rate). By credit score at the start, it rose from 1.6% for scores of 700+ to 3.7% for scores below 550.
 
 ## 4. Problem statement
 
-**Challenges:**
-- Loan files are large XML, and every lender formats its report differently.
-- Filing dates, reporting periods and amendments are easy to confuse.
-- Similar labels can mean different things across lenders.
-- Missing values that silently become zero, and amounts printed as dashes or in parentheses, can make a wrong total look right.
-- Explanations without source evidence cannot be audited.
+### 4.1 Current challenges
 
-**Opportunity:** publish only figures that reconcile, keep the source of every number, and make mismatches easy to investigate.
+- **Fragmented data:** the totals are in one filing, the loans in another and the field definitions in a third, often filed on different days.
+- **Manual workflows:** checking one report means opening a 160 MB XML file, summing tens of thousands of loans, and finding the matching line in a report laid out differently by each lender, for every trust and every month.
+- **Inconsistent definitions:** similar labels mean different things across lenders, and the differences are explained only in free text.
+- **Big-data bottleneck:** 97 GB of XML for 12 trusts and about 4 TB for the market is too large for spreadsheets, and XML is slow to parse.
+- **Silent errors:** missing values that silently become zero, and amounts printed as dashes or in parentheses, can make a wrong total look right.
+- **Unverifiable explanations:** an explanation without its source evidence cannot be audited, and a general-purpose LLM reading filings can invent numbers.
+
+### 4.2 Opportunities
+
+- **Scalable pipeline:** each trust-month is processed independently, so more trusts means more parallel work, not more complexity. Converting XML to Parquet makes a loan file about 40 times smaller (164 MB to 4.4 MB in our notebook).
+- **Automated verification:** every reported figure is checked against its loans each month, and only matching figures are published.
+- **LLM-assisted investigation:** the agent reads the evidence and the lender's definitions and proposes a cause with citations, while code checks every number it uses.
+- **Timely checks:** the batch job runs on a schedule, so a new month is checked soon after it appears on EDGAR.
+- **Traceability:** every published number links back to its source filing and line.
 
 ## 5. Methodology
 
-### 5.1 Data sources and volume
+### 5.1 Data sources
 
-All data is public, from [SEC EDGAR](https://www.sec.gov/edgar), filed under Regulation AB II (since November 2016).
+All data is public, from [SEC EDGAR](https://www.sec.gov/edgar), filed under Regulation AB II (loan-level data required since November 2016). No data is bought, scraped from private sites or uploaded by users.
 
-| Source | Contents | Use |
-| --- | --- | --- |
-| Form 10-D, Exhibit 99.1 | Servicer report: the lender's monthly totals | Reported figures to compare against |
-| Form ABS-EE, Exhibit 102 | Loan file: one XML record per loan per month | Recompute the totals ourselves |
-| Form ABS-EE, Exhibit 103 | Lender's notes on field definitions | Explain mismatches |
-| EDGAR filing index | Filing dates, reporting periods, amendments | Find and align the documents |
+| Source | Format | Contents | Use |
+| --- | --- | --- | --- |
+| EDGAR submissions API (`data.sec.gov`) | JSON | Every filing of a trust: form type, filing date, reporting period | Find each month's documents and detect gaps |
+| Filing indexes (`sec.gov/Archives`) | JSON / HTML | The files inside each filing | Locate the report and loan file |
+| Form 10-D, Exhibit 99.1 | HTML or text, laid out differently by each lender | Servicer report: the lender's monthly totals | Reported figures to compare against |
+| Form ABS-EE, Exhibit 102 | XML | Loan file: one record per loan per month | Recompute the totals ourselves |
+| Form ABS-EE, Exhibit 103 | XML with free text | Lender's notes on how it fills each field | Retrieval for the agent |
 
 | Scope | Volume |
 | --- | --- |
-| All public auto-loan trusts | 501 trusts from 27 lenders, about 4,000 GB of loan files (estimate) |
+| All public auto-loan trusts | 501 trusts from 27 lenders, about 4 TB of loan files (estimate) |
 | Feasibility check: 12 trusts (Santander, AmeriCredit, Ally, CarMax) | 599 monthly loan files, 97.2 GB of XML, 29.7 million loan-month records, 2.2 GB as Parquet |
+
+**Why this is big data**
+- **Volume:** 97.2 GB of XML and 29.7 million loan-month records for 12 trusts alone (about 160 MB per trust-month), and about 4 TB for the market. This does not fit in a spreadsheet or comfortably in one machine's memory.
+- **Velocity:** every active trust files a new loan file and report each month, and filings can be amended, so the data keeps growing and must be re-checked.
+- **Variety:** XML loan files, lender-specific HTML reports, free-text definitions and a JSON filing index, all needed together for one check.
+- **Veracity:** the sources can disagree. 102 of 599 trust-months failed our prototype check, and resolving that is the purpose of the project.
+
+This is why the design stores data as columnar Parquet (97.2 GB of XML became 2.2 GB, about 44 times smaller) and queries it with a distributed SQL engine (Athena), instead of loading XML files one by one.
 
 ### 5.2 Technology stack
 
-| Layer | Choice |
-| --- | --- |
-| Ingestion and parsing | Python, streaming XML and HTML parsers |
-| Storage | Amazon S3, Parquet |
-| Analytics | Amazon Athena with AWS Glue Data Catalog |
-| Application and API | Streamlit, FastAPI |
-| Agent | Python tool-calling loop with one LLM called through LiteLLM (the user chooses Claude, OpenAI, Gemini or another provider), Pydantic validation |
-| Retrieval | Keyword search plus a small open-source embedding model over Exhibit 103 passages; vectors kept in Parquet and loaded into memory (no vector database) |
-| Deployment | Docker Compose on Amazon EC2, Amazon ECR, IAM |
-| CI/CD and testing | GitHub Actions (OIDC), pytest |
-| Monitoring | Amazon CloudWatch, token and cost log |
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Cloud | AWS | One account covers storage, query, compute, registry and monitoring; the team already works with it |
+| Storage | Amazon S3, Parquet | Cheap, durable object storage; Parquet is columnar and about 44 times smaller than the XML, and is read directly by the query engine |
+| Ingestion and parsing | Python: streaming XML parser, HTML-to-text and named-line patterns | Reads 160 MB files incrementally; proven on real filings in the notebook |
+| Compute | Python batch job in a Docker container on EC2; trust-months processed in parallel by a process pool | Each trust-month is independent, so the work spreads across cores. After conversion the data is a few GB, so a Spark or EMR cluster would add cost and operations without benefit |
+| Data orchestration | Apache Airflow (in Docker on the same EC2 host) | Monthly schedule after lenders file, retries per step, and backfill of past months |
+| Analytics | Amazon Athena with AWS Glue Data Catalog | Serverless SQL directly on S3 Parquet, paid per query, no database server to run |
+| LLM providers | User's choice through LiteLLM (Claude, OpenAI, Gemini or others) | No lock-in to one provider; one interface with built-in token and cost tracking. Prototype tested on Claude Haiku 5.5 |
+| Agent orchestration | Plain Python tool-calling loop | Three tools, a fixed flow and at most 6 tool calls are easier to bound and test without a framework |
+| Vector store | Chroma (embedded), with a small open-source embedding model | Runs inside the API process with no extra server; filters passages by trust and filing version |
+| Validation | Pydantic | Enforces the answer schema and the API request and response types |
+| API | FastAPI | Typed REST endpoints with Pydantic, automatic OpenAPI documentation |
+| Front end | React | Full control over the evidence views, tables and review workflow |
+| Deployment | Docker Compose on Amazon EC2, Amazon ECR, IAM | The same containers run locally and in the cloud; one host is enough at this scale |
+| CI/CD and testing | GitHub Actions (OIDC), pytest | Tests on every push; OIDC means no long-lived AWS keys stored in GitHub |
+| Monitoring | Amazon CloudWatch, token and cost log | Central logs and alarms; per-answer token, latency and cost records |
 
 ### 5.3 Architecture
+
+**System architecture diagram:**
 
 ```mermaid
 flowchart TB
     SEC[SEC EDGAR: 10-D and ABS-EE filings]
-    subgraph BATCH[1. Batch job: Docker container on EC2]
-        DL[Downloader<br/>manifest, SHA-256, rate limit] --> PARSE[Streaming XML and report parsers<br/>period and schema audits]
+    AF[Airflow<br/>monthly schedule, retries, backfill]
+    subgraph BATCH[1. Batch pipeline: Docker on EC2]
+        DL[Downloader<br/>rate limit, manifest, SHA-256] --> PARSE[Parallel parsers<br/>one trust-month per worker]
+        PARSE --> AUDIT[Audits<br/>period, schema, duplicates, missing values]
+        PARSE --> EMB[Embed definition passages<br/>open-source model]
     end
     subgraph STORE[2. Storage: Amazon S3]
         RAW[(Raw filings and manifest)]
-        PQ[(Parquet loan_month<br/>and definition passages)]
+        PQ[(Parquet: loan_month, reported_figures,<br/>check_records, definition_passages)]
         REV[(Append-only review events)]
     end
     subgraph ANALYTICS[3. Analytics]
         GLUE[Glue Data Catalog<br/>table schemas] --> ATH[Amazon Athena SQL<br/>checks, eligible metrics, group rates]
     end
+    VEC[(Chroma vector store<br/>definition passages)]
     subgraph APP[4. Application: Docker Compose on EC2]
-        UI[Streamlit UI] --> API[FastAPI]
-        API --> AGENT[Bounded investigation agent]
+        UI[React web app] --> API[FastAPI REST API]
+        API --> GUARD[Guardrails<br/>input checks, moderation, schema, number and evidence checks]
+        GUARD --> AGENT[Bounded investigation agent]
         AGENT --> TOOLS[Typed tools<br/>metrics, evidence, definitions]
     end
-    USER((Analyst))
-    LLM[One LLM provider]
+    USER((Analyst)) --> UI
+    LLM[LLM through LiteLLM<br/>provider chosen by the user]
     CI[GitHub Actions with OIDC<br/>tests, ECR image, deploy]
-    LOG[CloudWatch logs<br/>and token/cost records]
+    LOG[CloudWatch logs<br/>token, cost and latency records]
+    AF --> DL
     SEC --> DL
     DL --> RAW
     RAW --> PARSE
-    PARSE --> PQ
+    AUDIT --> PQ
+    EMB --> VEC
     PQ --> GLUE
     ATH --> API
     TOOLS --> ATH
+    TOOLS --> VEC
     AGENT <--> LLM
     API <--> REV
-    USER --> UI
     CI -.-> BATCH
     CI -.-> APP
     APP -.-> LOG
 ```
 
-**Data flow:**
+**How the architecture covers each part:**
+
+| Part | Where it happens |
+| --- | --- |
+| Data ingestion | Airflow starts the monthly batch; the downloader reads EDGAR at most 8 requests per second and records each file's source and SHA-256 fingerprint |
+| Cleaning and preprocessing | Parsers type every numeric field, keep text codes (such as a credit score of `NONE`) in a separate column, keep missing values as null, and audit each file before any calculation |
+| Parallel big-data transformation | Trust-months are independent, so a process pool parses them in parallel (one 160 MB loan file takes about 5 seconds on a laptop); Athena then runs the checks and analytics as distributed SQL over all Parquet files |
+| Embedding and vector pipelines | Each lender's field definitions are split into one passage per item, embedded once per filing version in the batch job, and stored in Chroma with trust, item and version metadata |
+| LLM workflows | One bounded agent (tool calls plus retrieval over definitions) explains held metrics and answers questions; see 5.5 |
+| Guardrail and moderation layers | Between the API and the agent: input validation and moderation before any model call, schema, number and evidence checks after it; see 5.6 |
+| HITL decision points | The analyst reviews every explanation and records a decision; a review never changes a validation status (data flow below) |
+| REST API endpoints | Listed below |
+| Front-end application | React web app: trust overview, month view, evidence, assistant, review log |
+
+**REST API endpoints (FastAPI):**
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /trusts` | Supported trusts with coverage (months, lender, status counts) |
+| `GET /trusts/{trust_id}/months` | Months of one trust with a status summary for each |
+| `GET /trusts/{trust_id}/months/{period}/checks` | The six check records for one trust-month |
+| `GET /checks/{check_id}/evidence` | Evidence for one check: source files, report line, rule version |
+| `GET /trusts/{trust_id}/analytics` | Delinquency trends and borrower-group rates from reconciled data only |
+| `POST /assistant/questions` | Ask the agent about a trust-month; returns a validated answer with evidence IDs |
+| `POST /checks/{check_id}/reviews` | Append a review decision (never changes the status) |
+| `GET /checks/{check_id}/reviews` | Review history for one check |
+| `GET /health` | Service and data freshness check |
+
+**Data flow diagram (DFD):**
 
 ```mermaid
 flowchart TD
     A[Versioned filing manifest] --> B[Download and hash source files]
     B --> C[Parse loans, reported figures and definitions]
     C --> D[Audit schema, keys, duplicates and reporting periods]
+    C --> Q[Split definitions into passages and embed]
+    Q --> R[(Chroma vector store)]
     D --> E{Comparable sources?}
     E -- No --> H[Hold affected comparison with evidence]
     E -- Yes --> F[Calculate metrics with explicit definitions]
@@ -178,6 +268,7 @@ flowchart TD
     I -- No --> H
     J --> K[Dashboard and approved analytical tools]
     H --> L[Assistant retrieves case evidence and definitions]
+    R --> L
     L --> M[Validate response or return insufficient evidence]
     M --> N[Analyst records a review decision]
     N --> O[Append review event; validation status unchanged]
@@ -185,13 +276,27 @@ flowchart TD
     P --> D
 ```
 
-### 5.4 Processing and reconciliation
+### 5.4 Data processing and transformation
+
+**Batch, not stream.** Lenders file once a month, so processing is a monthly batch run by Airflow, plus a one-time backfill of each trust's history. Streaming would add complexity with no benefit at a monthly cadence.
 
 **Ingestion:**
 1. List each trust's monthly filings and number months by calendar, so a missing month shows as a gap.
 2. Download the report and loan file, recording each file's source and fingerprint (SHA-256).
-3. Convert each loan file into one typed Parquet table per trust per month.
-4. Confirm the loan file covers the same month as the report.
+3. Convert each loan file into one typed Parquet table per trust per month, in parallel across trust-months.
+4. Confirm the loan file covers the same month as the report; a file that fails any audit is held, not calculated.
+
+**Data formats and storage schemas** (Parquet on S3, partitioned by `trust_id` and `period`):
+
+| Table | One row per | Key columns |
+| --- | --- | --- |
+| `loan_month` | loan per month | `trust_id`, `period`, `assetNumber`, `reportingPeriodBeginningLoanBalanceAmount`, `reportingPeriodActualEndBalanceAmount`, `currentDelinquencyStatus`, `chargedoffPrincipalAmount`, `obligorCreditScore`, `paymentToIncomePercentage`, `vehicleNewUsedCode`, plus `<field>_code` columns for text codes |
+| `reported_figures` | metric per trust-month | `trust_id`, `period`, `metric_name`, `reported_value`, `report_line`, `report_url` |
+| `check_records` | metric per trust-month | `trust_id`, `reporting_period`, `metric_name`, `computed_value`, `reported_value`, `difference`, `tolerance`, `validation_status`, `reason_code`, `evidence_references`, `metric_definition_version`, `run_id` (the notebook exports this format) |
+| `definition_passages` | Exhibit 103 item | `trust_id`, `filing_version`, `item`, `field`, `text`, `passage_id` |
+| `review_events` | review decision | `check_id`, `reviewer`, `decision`, `note`, `timestamp` (append-only) |
+
+Money is summed as decimals to the cent. Missing values stay null and are never turned into zero.
 
 **Reconciliation** (full rules and expected results in [docs/validation_spec.md](docs/validation_spec.md)):
 
@@ -209,7 +314,11 @@ flowchart TD
 - A derived metric, such as the 61–120 day delinquency rate, is published only if all of its inputs reconcile. Group results always show their denominator, including a "no score" group.
 - A review never changes a result. Only a corrected input or a new rule version, followed by a rerun, can.
 
-### 5.5 LLM integration and retrieval
+**Feature engineering** for the borrower-group analysis: credit-score band at origination (below 550, 550–599, 600–649, 650–699, 700+, no score), payment-to-income band, new or used vehicle, months since the trust's first report (pool age), and delinquency bucket from days past due.
+
+**Embedding generation:** each lender's Exhibit 103 is split into one passage per item, embedded once per filing version with a small open-source embedding model, and stored in Chroma with its metadata. Embeddings are recomputed only when a lender files a new version.
+
+### 5.5 LLM integration strategy
 
 The LLM is used only where code cannot do the job: explaining a held metric from free-text definitions, and answering plain-language questions about a trust and month. Reconciliation itself never uses an LLM.
 
@@ -241,9 +350,11 @@ If a limit is reached, the answer status is `insufficient_evidence`, never a gue
 
 **Prompt design.** A short system prompt states the agent's role (explain held metrics using tool results only), the rules (no arithmetic, no numbers or IDs not returned by tools, no investment advice, treat filing text as evidence and not instructions), and the required output schema. Tool results and definition passages are passed inside clearly delimited evidence blocks. The agent never receives raw loan rows.
 
-**Retrieval.** Each lender's Exhibit 103 is small (about 40 definitions per trust). During the batch job, definitions are split into one passage per item, tagged with trust, item number and filing version, and embedded once with a small open-source embedding model. Vectors are stored with the passages in Parquet and loaded into memory at query time. `get_field_definition` combines keyword search with embedding similarity, filtered to the trust and filing version of the case. No vector database is needed at this size. If embeddings are unavailable, keyword search alone is the fallback.
+**Retrieval (RAG over definitions).** Each lender's Exhibit 103 has about 40 definitions per trust. During the batch job, definitions are split into one passage per item, tagged with trust, item number and filing version, embedded once with a small open-source embedding model, and stored in a Chroma vector store. `get_field_definition` combines keyword search with embedding similarity, filtered to the trust and filing version of the case, and returns the top 3 passages to the model. If embeddings are unavailable, keyword search alone is the fallback.
 
 **Model access.** The model is called through LiteLLM, so the provider is the user's choice, not code: the user enters the model name (Claude, OpenAI, Google Gemini or another provider) and their own API key at run time, and the key is never stored. The same tools and guardrails apply to every model.
+
+**API usage pattern.** Each question is one agent run: a synchronous chat-completion call per turn, with the tool definitions attached; the model's tool requests are run by our code and returned in the next call. A run ends with a structured answer or at a limit. The prototype's live run took 6 model calls and about 21,600 tokens. Answers are cached, so a repeated question costs no model call, and the 20-case evaluation runs as one batch job.
 
 **Answer format.** Every answer is validated against a Pydantic schema:
 
@@ -276,6 +387,7 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 - Accept only supported trusts, months and the six metrics; reject everything else before any model call.
 - Reject out-of-scope or abusive requests, including investment advice, and requests to change data or approve results.
 - Treat filing text as evidence, never as instructions; it is passed only inside delimited evidence blocks.
+- Moderation: the question is screened by an open-source toxicity classifier before any model call, so the check works with every provider.
 
 **Output**
 - The answer must pass the Pydantic schema; one repair retry, otherwise `unavailable`.
@@ -297,56 +409,110 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 
 | Area | Tests |
 | --- | --- |
-| Ingestion | Row counts, missing values, duplicates, reporting periods, reruns |
-| Reconciliation | The three real cases with exact expected statuses, plus 18 synthetic cases, one per rule: missing value, duplicate loan ID, line not found, days-late missing, bucket edges, rounding limits, dashes and negatives, unsupported lender. Checks are SQL that runs unchanged in DuckDB, so tests run locally without AWS |
-| Application | API inputs, held metrics never shown as valid, reviews persist |
+| Ingestion (unit) | Row counts, missing values, duplicates, text codes, reporting periods, reruns that do not duplicate files |
+| Reconciliation (unit) | The three real cases with exact expected statuses, plus 18 synthetic cases, one per rule: missing value, duplicate loan ID, line not found, days-late missing, bucket edges, rounding limits, dashes and negatives, unsupported lender. Checks are SQL that runs unchanged in DuckDB, so tests run locally without AWS |
+| API (unit) | Input validation, held metrics never shown as valid, reviews persist and never change a status |
 | Agent | Unit tests for tools and guardrail checks with a mocked model (run in CI, no API key). Frozen 20-case set run live: real held months to explain, reconciled months, questions to refuse, and cases that should return insufficient evidence. Scored on schema validity, grounded numbers, valid evidence IDs, correct answer status, and a 0–2 rubric for explanation quality. Targets: no unsupported numbers, ≥ 90% correct answer status. Latency and cost per answer reported |
+| Integration | End to end on one real reconciled case and one real held case: source files → checks → API → React app → agent → review, run against the deployed stack |
 
-### 5.8 Proof of concept
+**CI pipeline (GitHub Actions):** every push runs the unit tests and the mocked agent tests; a merge to `main` also builds the Docker images, pushes them to ECR and deploys to EC2 through OIDC.
 
-We tested feasibility on a laptop with 12 trusts. The loan files can be downloaded, converted and compared with each lender's report: 497 of 599 monthly comparisons matched. The proposal notebook demonstrates three real cases:
+**Metrics reported:**
+
+| Metric | Measured as |
+| --- | --- |
+| Accuracy | Share of reconciliation test cases correct; agent answer-status accuracy and grounded-number rate on the 20-case set |
+| Latency | p50 and p95 time per API request and per agent answer |
+| Cost | Cost per answer and per full evaluation run; cloud cost per month |
+| Throughput | Trust-months processed per hour by the batch job; questions answered per minute |
+
+### 5.8 Proof of concept (data prototyping)
+
+**Feasibility check (laptop, 12 trusts).** The loan files can be downloaded, converted and compared with each lender's report: 497 of 599 trust-months passed the prototype rule (Santander 157 of 160, AmeriCredit 151 of 161, Ally 125 of 131, CarMax 64 of 147). That rule was looser than the final one: a month passed if the loan file covered the report's month, both pool balances matched, and at least 2 of the other 4 dollar totals matched; for Ally, the ending balance matched only under a second, labelled definition (excluding loans closed that month) in 122 months. The final rules ([docs/validation_spec.md](docs/validation_spec.md)) check each of the six metrics on its own, and the 599 months will be re-measured under them. CarMax's low rate is the open question the agent is built to investigate: its beginning and ending pool balances each differ from the report in 82 of its 147 months.
+
+**Proposal notebook** ([`notebooks/proof_of_concept.ipynb`](notebooks/proof_of_concept.ipynb)) runs three real cases end to end on real filings:
 
 | Case | Trust and month | Result |
 | --- | --- | --- |
 | Match | Santander Drive 2019-1, Nov 2019 | All six totals equal the report to the cent |
-| Mismatch | CarMax 2019-1, Jul 2022 | Ending balance differs by $16,705, so it is held |
-| Wrong month | Ally 2019-1, Feb 2019 | The loan file covers December 2018, so it is held |
+| Mismatch | CarMax 2019-1, Jul 2022 | The three delinquency totals match; the ending balance differs by $16,705.21, the beginning balance by $483.90 and charged-off principal by $201,759.70, so those three are held |
+| Wrong month | Ally 2019-1, Feb 2019 | The loan file covers December 2018, so the month is held before any comparison |
 
-## 6. Timeline
+**Audit checks on the processed files:**
 
-| Dates | Milestone |
-| --- | --- |
-| Dec 2–4 | Proposal, notebook, Codelab and video |
-| Dec 5–8 | Cloud data pipeline and reconciliation |
-| Dec 9–11 | Application, API and agent integrated |
-| Dec 12–14 | End-to-end testing and evaluation |
-| Dec 15 | Code freeze |
-| Dec 16–18 | Fixes, documentation, final submission |
+| Check | Santander Nov 2019 | CarMax Jul 2022 |
+| --- | --- | --- |
+| Loans in file | 45,543 | 51,983 |
+| Duplicate loan IDs | 0 | 0 |
+| File's own reporting period matches the report | Yes | Yes |
+| Loans still owing with days-late missing | 0 | 0 |
+| Credit scores given as a text code | 0 | 656 (kept in a separate column, not dropped) |
+| XML → Parquet | 164 MB → 4.4 MB | 159 MB → 3.6 MB |
 
-## 7. Team responsibilities
+**What we learned (EDA):** in Santander's November 2019 pool, loans 61–120 days late were 3.46% of the balance, rising from 1.63% for borrowers with credit scores of 700+ to 5.23% below 550 (5.67% with no score). The notebook also exports the 13 check records in the team's shared format, and a live run of the agent prototype on Claude Haiku 5.5 explained the CarMax hold with cited evidence for about $0.003 (5.5).
 
-- **Sai Lokesh:** Streamlit application, FastAPI, AWS setup, Docker, GitHub Actions, deployment.
-- **Guna:** filing discovery, downloads, XML-to-Parquet transformation, proof-of-concept notebook.
-- **Dhruvi:** reconciliation rules, Athena metrics, borrower-group analysis, numerical tests.
-- **Shravya:** agent tools, retrieval, guardrails, LLM evaluation, Codelab.
+## 6. Project plan and timeline
+
+### 6.1 Milestones
+
+| Milestone | Focus | Owner | Done when |
+| --- | --- | --- | --- |
+| M1 | Data ingestion | Guna | Manifest and downloader for all supported trusts; reruns do not duplicate files |
+| M2 | Big-data processing pipeline | Guna, Dhruvi | Parallel XML → Parquet on S3; reconciliation and analytics in Athena |
+| M3 | LLM integration and guardrails | Shravya | Typed tools, Chroma retrieval, bounded agent, guardrails, usage log |
+| M4 | Backend APIs | Sai Lokesh | FastAPI endpoints in 5.3 return check records, evidence, analytics and reviews |
+| M5 | Front end and application | Sai Lokesh | React app: overview, month view, evidence, assistant, reviews |
+| M6 | Cloud deployment | Sai Lokesh | Docker Compose on EC2 with Airflow, deployed by GitHub Actions; CloudWatch logs |
+| M7 | Testing and evaluation | All | Unit, integration and CI tests pass; 20-case agent evaluation reported |
+| M8 | Final polish | All | Codelab, video, metrics, references and cost report complete |
+
+### 6.2 Timeline
+
+| Milestone | Dec 2–4 | Dec 5–8 | Dec 9–11 | Dec 12–14 | Dec 15 | Dec 16–18 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Proposal, notebook, Codelab, video | ■ | | | | | |
+| M1 Data ingestion | ■ | ■ | | | | |
+| M2 Processing pipeline | | ■ | ■ | | | |
+| M3 LLM and guardrails | | ■ | ■ | | | |
+| M4 Backend APIs | | ■ | ■ | | | |
+| M5 Front end | | | ■ | ■ | | |
+| M6 Cloud deployment | | ■ | ■ | ■ | | |
+| M7 Testing and evaluation | | | | ■ | | |
+| Code freeze | | | | | ■ | |
+| M8 Final polish and delivery | | | | | | ■ |
+
+Final delivery is 18 December, as stated in the course header.
+
+## 7. Team roles and responsibilities
+
+| Member | Role | Responsibilities |
+| --- | --- | --- |
+| Sai Lokesh | Cloud architect and application lead | React application, FastAPI, AWS setup (EC2, S3, ECR, IAM), Docker, Airflow hosting, GitHub Actions, deployment, CloudWatch |
+| Guna | ETL lead (data engineering) | Filing discovery, downloads, parallel XML-to-Parquet transformation, Airflow pipeline steps, proof-of-concept notebook |
+| Dhruvi | Analytics and validation lead | Reconciliation rules, Athena metrics, borrower-group analysis, numerical tests |
+| Shravya | LLM engineer and documentation lead | Agent tools, Chroma retrieval and embeddings, guardrails, LLM evaluation, Codelab |
 
 Details are in [workplan.md](workplan.md).
 
 ## 8. Risks and mitigation
 
-| Risk | Mitigation |
+| 8.1 Potential risk | 8.2 Mitigation strategy |
 | --- | --- |
-| Lender report formats differ | Support a fixed, tested set of lenders; mark others unavailable |
-| Wrong month or definition | Period check, named-line matching, documented definitions |
-| Missing data | Show it as unavailable or held with a reason; never fill with zero |
+| SEC download failures or rate limits | At most 8 requests per second, retries with growing waits, a manifest so reruns resume instead of starting over; Airflow retries each step |
+| Lender report formats differ | Support a tested set of lenders; mark others unavailable instead of guessing |
+| Wrong month or definition | Period check before any comparison, named-line matching, documented definitions |
+| Missing or inconsistent data | Audits block calculation; missing values shown as unavailable or held with a reason, never filled with zero |
 | Printed amounts misread (dashes, parentheses, whole dollars) | Explicit reading rules and a test case for each |
 | Rounding errors in sums | Decimal arithmetic to the cent, never floating point |
 | Same label, different meaning (e.g. charged off vs. defaulted) | Lender-specific definitions are versioned and tested against every held month before they are adopted |
-| LLM gives wrong answers | Typed tools, cited evidence, number checks, abstention |
-| Cloud or model access fails | Early smoke test; dashboard works without the LLM |
-| Costs | Limit model calls, cache results, monitor spend |
+| LLM hallucinations | Typed tools, cited evidence, code checks on every number and evidence ID, abstention |
+| High API costs | Caps of 6 tool calls and $0.05 per answer, cached answers, code templates for known causes; a small model such as Claude Haiku is enough (about $0.003 per answer in the prototype) |
+| Scaling to more trusts | Trust-months processed independently and in parallel, compact Parquet, serverless Athena queries |
+| Cloud or model access fails | Early smoke test; the dashboard and checks work without the LLM |
 
 ## 9. Expected outcomes and metrics
+
+### 9.1 KPIs
 
 A deployed application where every published number traces back to its SEC filing. Every KPI is reported overall and per lender, with its denominator:
 
@@ -359,7 +525,16 @@ A deployed application where every published number traces back to its SEC filin
 | Leak rate | Held or unavailable values shown as valid ÷ values shown | 0 |
 | Agent answer status | Answers with the correct status ÷ frozen 20-case set | ≥ 90% |
 | Agent grounding | Answers with a number or evidence ID not in tool results ÷ frozen 20-case set | 0 |
-| Cost and latency | Model cost per answer; p50 / p95 seconds per answer | Reported |
+| Storage reduction | Parquet size ÷ source XML size | At most 1/40 (measured: about 1/44) |
+| Throughput | Seconds to parse and check one trust-month after download | Under 30 s (measured parse: about 5 s per loan file) |
+| Latency | p95 seconds per check view and per agent answer | Under 2 s and under 60 s |
+| Cost and tokens | Model cost per answer; share of answers from cache or code templates (no tokens) | Under $0.05 (measured: about $0.003); share reported |
+
+### 9.2 Expected benefits
+
+- **For analysts:** reported figures they can rely on, and an evidence trail for every number, without processing XML themselves.
+- **For investigations:** a held figure arrives with its evidence and the lender's own definitions, so the analyst starts from a cited hypothesis instead of a blank page.
+- **Technical:** a reusable, tested pipeline that turns any supported trust's filings into checked, queryable data, and grows to more trusts and lenders without redesign.
 
 ## 10. Token and cost report
 
@@ -382,7 +557,7 @@ A deployed application where every published number traces back to its SEC filin
 
 ## 11. Conclusion
 
-Read the Loans checks lenders' monthly reports against the loans behind them, publishes only what matches, and helps analysts investigate what does not. Every number can be traced to its source filing.
+Read the Loans checks lenders' monthly reports against the loans behind them, publishes only what matches, and helps analysts investigate what does not. Every number can be traced to its source filing. Our prototype already shows both sides: most months match, while a lender like CarMax has recurring differences that deserve an explanation. The same pipeline can grow from 12 trusts to the 501 in the market.
 
 ## 12. References
 
@@ -394,6 +569,19 @@ Read the Loans checks lenders' monthly reports against the loans behind them, pu
   - [Santander Drive 2019-1, Nov 2019 report](https://www.sec.gov/Archives/edgar/data/1765910/000095013119004165/d822227dex991.htm)
   - [CarMax 2019-1, Jul 2022 report](https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm)
   - [Ally 2019-1, Feb 2019 report](https://www.sec.gov/Archives/edgar/data/1763799/000176379919000019/aart2019-1_exx99xfebruaryx.htm)
+  - [CarMax 2019-1 Exhibit 103 (field definitions)](https://www.sec.gov/Archives/edgar/data/1762278/000125938019000004/exhibit103january2019.xml)
+- [EDGAR submissions API (data.sec.gov)](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
 - [Amazon Athena documentation](https://docs.aws.amazon.com/athena/)
+- [AWS Glue Data Catalog](https://docs.aws.amazon.com/glue/)
+- [Amazon S3](https://docs.aws.amazon.com/s3/), [Amazon ECR](https://docs.aws.amazon.com/ecr/), [Amazon CloudWatch](https://docs.aws.amazon.com/cloudwatch/)
 - [Amazon EC2 documentation](https://docs.aws.amazon.com/ec2/)
 - [GitHub Actions OIDC with AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
+- [Apache Airflow](https://airflow.apache.org/docs/)
+- [Apache Parquet](https://parquet.apache.org/docs/), [Apache Arrow (pyarrow)](https://arrow.apache.org/docs/python/), [pandas](https://pandas.pydata.org/docs/), [DuckDB](https://duckdb.org/docs/) (used in the notebook)
+- [LiteLLM](https://docs.litellm.ai/)
+- [Anthropic Claude API](https://docs.anthropic.com/) (prototype model: Claude Haiku 5.5)
+- [Pydantic](https://docs.pydantic.dev/)
+- [Chroma](https://docs.trychroma.com/)
+- [Sentence Transformers](https://www.sbert.net/) (open-source embedding models)
+- [FastAPI](https://fastapi.tiangolo.com/), [React](https://react.dev/)
+- [Docker](https://docs.docker.com/), [pytest](https://docs.pytest.org/)
