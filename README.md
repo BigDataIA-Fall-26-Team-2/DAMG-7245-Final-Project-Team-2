@@ -553,7 +553,7 @@ A deployed application where every published number traces back to its SEC filin
 
 ## 10. Token and cost report (AWS resources, budget and AI usage)
 
-This section covers the four items the brief asks for, then the full AWS budget and AI usage limits (10.1–10.5). The limits and caching below are **planned for the final system**; the notebook prototype enforces only the tool-call limit (5.8).
+This section covers the four items the brief asks for, then the full AWS budget and AI usage limits (10.1–10.6). The limits and caching below are **planned for the final system**; the notebook prototype enforces only the tool-call limit (5.8).
 
 **Total tokens consumed.** Every model call logs request ID, model, input, output and cached tokens, latency, retries and estimated cost (LiteLLM). We report tokens and cost per investigation, for the full 20-case evaluation, and as project totals for the demo period.
 - Prototype: one live run, 6 model calls, **21,591 tokens** (18,423 input + 3,168 output), about **$0.0034**. One recorded run, not an average.
