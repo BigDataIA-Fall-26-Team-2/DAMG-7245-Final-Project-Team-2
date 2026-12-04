@@ -276,3 +276,21 @@ The README §10 is the authoritative cost model. **Docker Hub replaces ECR.** AW
 | Dec 4 | Python runner + systemd instead of baseline Airflow | Guna: runner; Sai Lokesh: timer/hosting; lower memory footprint | Simplified plan after necessity review; no pipeline code changed |
 | Dec 4 | Keep embedded retrieval and React; no additional managed cache/database | Shravya/Sai Lokesh; benchmark model memory; keep quota ledger local | Planned |
 | Dec 4 | Add explicit quantity-based budget and enforceable AI quotas | All; README §10; measurement before final cost claims | Documented; controls not yet implemented |
+
+
+## 9. Orchestration reassessment and course/enterprise boundary
+
+The [deployment decision](docs/deployment_decision.md) supersedes the blanket Airflow omission in §8. **Keep Airflow as preferred conditional orchestration for scheduled ingestion and backfills, not an approved existing implementation.** Main, remote branches/history and searched project files do not contain the referenced DAG. Guna must supply it; only its older build-map description was reviewed. Do not claim a code review or working backfill until the source and invoked stages are available.
+
+| Task | Owner / reviewer | Done when |
+| --- | --- | --- |
+| Supply `dags/read_the_loans_dag.py` and invoked modules | Guna / Sai Lokesh | Source committed, pinned environment, no forecast branches outside agreed scope |
+| DAG import, interval and backfill review | Guna + Sai Lokesh / Dhruvi | Explicit timezone/catchup, bounded trust/period params, two-period backfill selects correct source versions |
+| Retry/idempotency/concurrency gate | Guna / Dhruvi + Sai Lokesh | Failed-stage rerun produces no duplicates/partial publication; shared SEC limiter and scheduled/backfill task pool tested |
+| Airflow hosting option B | Sai Lokesh / Guna | Separate scheduler/batch t3.large, 20 GiB EBS, LocalExecutor + local PostgreSQL metadata, private admin access, restart/backup and memory tests |
+| Cache/evidence freshness | Shravya / Dhruvi | Corrected/backfilled runs invalidate affected answers and maintain provenance |
+| Select A or B before deployment | Team; Sai Lokesh records | A: $25.88 combined; B: $57.14 combined reference 14-day scenario; exact resource measurements recorded; one scheduler active |
+
+If the DAG gate is not met in time, ship option A (CLI + systemd) and describe Airflow as deferred. Do not block the core application or silently add missing DAG behavior to the proposal notebook. All B infrastructure remains planned; no AWS resources are created by this document.
+
+Enterprise growth (shared PostgreSQL, queue/workers, load balancer/replicas, optional distributed cache, managed orchestration/private networking) is a separate design, not additional course work assigned to Sai Lokesh. Tool decisions and triggers, including ECR, DVC, LangGraph, MCP, local models, Spark/EMR, Grafana and infrastructure-as-code, are listed in the linked review. Prior §8 resource costs describe option A only. B adds $31.2692 AWS and uses a $70 contingency reserve; model quotas remain unchanged.
