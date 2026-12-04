@@ -354,7 +354,7 @@ If a limit is reached, the answer status is `insufficient_evidence`, never a gue
 
 **Model access.** The model is called through LiteLLM, so the provider is the user's choice, not code: the user enters the model name (Claude, OpenAI, Google Gemini or another provider) and their own API key at run time, and the key is never stored. The same tools and guardrails apply to every model.
 
-**API usage pattern.** Each question is one agent run: a synchronous chat-completion call per turn, with the tool definitions attached; the model's tool requests are run by our code and returned in the next call. A run ends with a structured answer or at a limit. The prototype's live run took 6 model calls and about 21,600 tokens. Answers are cached, so a repeated question costs no model call, and the 20-case evaluation runs as one batch job.
+**API usage pattern.** Each question is one agent run: a synchronous chat-completion call per turn, with the tool definitions attached; the model's tool requests are run by our code and returned in the next call. A run ends with a structured answer or at a limit. The prototype's live run took 6 model calls (4 that requested tools, 1 that wrote the answer and 1 that put it in the required format) and 21,591 tokens (18,423 input + 3,168 output). Answers are cached, so a repeated question costs no model call, and the 20-case evaluation runs as one batch job.
 
 **Answer format.** Every answer is validated against a Pydantic schema:
 
@@ -379,7 +379,7 @@ Each answer also stores model name, token usage, latency, cost and whether it wa
 > - **Next step:** compare the loans charged off in July 2022 and check whether they still carry a balance in the loan file.
 > - **Status:** `hypothesis` (`answered` in the final schema).
 >
-> Claude Haiku 5.5, 4 tool calls, about 21,600 tokens, about $0.003. The code-side grounding check passed: every number and evidence ID came from a tool result.
+> Claude Haiku 5.5, 6 model calls with 4 tool calls, 21,591 tokens, about $0.0034. The code-side grounding check passed: every number and evidence ID came from a tool result.
 
 ### 5.6 Guardrails and fallbacks
 
@@ -553,7 +553,7 @@ A deployed application where every published number traces back to its SEC filin
 - The system prompt uses provider prompt caching where available.
 - Definition embeddings are computed once in the batch job, not at question time.
 
-**Prototype evidence.** One live test run on Claude Haiku 5.5 cost about $0.003 per answer.
+**Prototype evidence.** One live test run on Claude Haiku 5.5 used 6 model calls (4 tool calls) and 21,591 tokens in total (18,423 input + 3,168 output), costing about $0.0034 at $0.10 / $0.50 per million input / output tokens, with no prompt caching.
 
 ## 11. Conclusion
 
