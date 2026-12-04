@@ -302,3 +302,5 @@ Sai completed the static real-output preview, generator, notebook follow-up revi
 ## Sai proposal handoff — Codelab module prepared
 
 `docs/sai_codelab.md` is ready for team review and Shravya’s assembly. P2 implementation/browser checks are complete; team acceptance remains pending. P3 diagrams and the deployment explanation are drafted; architecture selection and AI provider/rate confirmation remain open. Next Sai tasks: record the application/deployment video segment, integrate the assembled Codelab/video links (P1), verify access and complete the submission audit (P11). Preparing this module does not mark P9/P10 or the actual submission complete.
+
+Sai’s two-minute script and personal/project HTML preparation pages are prepared and browser-tested. Recording, Shravya’s assembly, actual Codelab/video links and final submission remain pending. The defense guide explicitly separates demonstrated outputs, team-reported corpus results and planned implementation.
