@@ -54,6 +54,12 @@ CarMax in June and July 2022 is our worked example. Bond pricing, trading recomm
 
 ### 3.2 Stakeholders and end users
 
+| Stakeholder | What makes their work harder | How Read the Loans helps |
+| --- | --- | --- |
+| Credit analysts | Comparing trusts and months involves finding figures across filings and checking that the measures mean the same thing. | They can compare trends or ask plain-English questions, then use figures with filing references in a draft memo. |
+| Memo reviewers | A draft may leave the measure unclear or omit the inputs behind a calculation. Reviewing it can mean reopening filings and redoing the math. | They can click a figure to see its definition, calculation and sources before approving the claim or requesting an edit. |
+| Portfolio managers and credit teams | A figure in a monthly update can be hard to verify when its source is missing. | They receive the approved Word memo with filing references they can follow during the portfolio review. |
+
 ## 4. Problem statement
 
 ### 4.1 Current challenges
