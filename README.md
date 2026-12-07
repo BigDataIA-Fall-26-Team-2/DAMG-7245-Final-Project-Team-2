@@ -105,7 +105,8 @@ Converting the XML to columnar Parquet makes the data about 44 times smaller (97
 | Compute | Python batch job in Docker on one EC2 host, with a process pool | Each trust-month is independent, so it is processed in parallel across cores. After conversion the data is a few GB, so Spark or EMR would add cost and operations without benefit |
 | Orchestration | systemd timer that checks EDGAR for new filings every day, plus a manual command for backfills and reruns | Lenders file on different days of the month (CarMax and Santander around the 15th, Ally and AmeriCredit around the 26th), and corrected filings can arrive at any time. Each run downloads only new filings, so most daily runs finish quickly. Analysts do not start pipeline runs; the application shows the date the data was last updated |
 | Analytics and SQL | Amazon Athena with the AWS Glue Data Catalog; DuckDB locally | Athena runs SQL directly on Parquet in S3 and is paid per query. Glue holds the table definitions. DuckDB runs the same SQL on a laptop and in tests |
-| LLM provider | One approved model through LiteLLM; Claude Haiku 5.5 as the budgeting reference | LiteLLM keeps the code independent of the provider. The final model is chosen on evaluation results, not price alone |
+| LLM provider | One model, chosen by evaluation and called through its provider’s official Python SDK; Claude Haiku 5.5 as the budgeting reference | One fixed model is simpler to secure, budget and log. The model is chosen on evaluation results, not price alone |
+| Model evaluation | LiteLLM, for testing only | Runs the same test set against several candidate models through one interface, so we can compare accuracy, latency and cost before choosing. The deployed application does not use LiteLLM |
 | Agent orchestration | Plain Python tool-calling loop with four typed, read-only tools: three evidence tools for claim checking and one guarded text-to-SQL tool for analyst data questions | A fixed flow with few tools is easier to limit, test and explain than a framework |
 | Text-to-SQL guard | sqlglot SQL parser, read-only database role, Athena workgroup with a scan limit | Generated SQL runs only if it is a single SELECT on approved views and columns, with a row limit; the database role cannot change data |
 | Validation | Pydantic | Enforces the structure of model outputs and API requests and responses |
@@ -144,7 +145,7 @@ flowchart TB
         API --> STORE[("Memo versions and decisions<br/>SQLite or PostgreSQL, to be decided")]
         API --> DOCX["Word export<br/>python-docx"]
     end
-    LLM["LLM through LiteLLM<br/>one approved model"]
+    LLM["Chosen LLM<br/>provider SDK, selected by LiteLLM tests"]
     OPS["Amazon CloudWatch logs and alarms<br/>Amazon SNS email, token and cost log"]
     SEC --> PIPE --> S3
     S3 --> GLUE
@@ -226,7 +227,7 @@ flowchart TD
     C1 -->|no| L["Clear limitation, no model call"]
     C1 -->|yes| CL{"Question clear?"}
     CL -->|no| ASK["Agent asks the analyst to clarify"]
-    CL -->|yes| G["Agent writes SQL from approved views and definitions<br/>LLM through LiteLLM"]
+    CL -->|yes| G["Agent writes SQL from approved views and definitions<br/>chosen LLM"]
     G --> P{"SQL guard: sqlglot<br/>single SELECT, approved views and columns, row limit?"}
     P -->|no| R1["One repair attempt, then limitation"]
     P -->|yes| A["Amazon Athena runs the query<br/>read-only role, workgroup scan limit"]
@@ -242,7 +243,7 @@ flowchart TD
     C -->|no supported claim| N["Label: not checked, manual review"]
     C --> D{"Python rules map the sentence<br/>to one approved measure?"}
     D -->|yes| F["Structured claim, Pydantic<br/>measure, unit, periods, direction, value"]
-    D -->|no| E["Agent reads the wording, LLM through LiteLLM<br/>retrieves the lender definition if needed"]
+    D -->|no| E["Agent reads the wording, chosen LLM<br/>retrieves the lender definition if needed"]
     E --> V{"Valid Pydantic schema<br/>and approved measure?"}
     V -->|no| I["Insufficient evidence, or ask the analyst to clarify"]
     V -->|yes| F
