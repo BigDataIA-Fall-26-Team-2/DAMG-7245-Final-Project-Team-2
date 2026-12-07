@@ -130,7 +130,7 @@ Converting the XML to columnar Parquet makes the data about 44 times smaller (97
 | Agent orchestration | Plain Python tool-calling loop with four typed, read-only tools: three evidence tools for claim checking and one guarded text-to-SQL tool for analyst data questions | A fixed flow with few tools is easier to limit, test and explain than a framework |
 | Text-to-SQL guard | sqlglot SQL parser, read-only database role, Athena workgroup with a scan limit | Generated SQL runs only if it is a single SELECT on approved views and columns, with a row limit; the database role cannot change data |
 | Validation | Pydantic | Enforces the structure of model outputs and API requests and responses |
-| Vector store | Chroma, only if evaluation justifies it | The pilot starts with direct lookup of reviewed definitions. Semantic search is added only if it beats direct lookup on our test set |
+| Vector store | Chroma, only if evaluation justifies it | The final delivery starts with direct lookup of reviewed definitions. Semantic search is added only if it beats direct lookup on our test set |
 | API | FastAPI | Typed REST endpoints with Pydantic and automatic OpenAPI documentation |
 | Front end | React | The memo workspace needs the sentence and its evidence side by side, flags on each claim and an approval flow, which a simple dashboard tool cannot provide well |
 | Document export | python-docx | Produces the reviewed Word memo with its filing references |
@@ -138,7 +138,7 @@ Converting the XML to columnar Parquet makes the data about 44 times smaller (97
 | CI/CD | GitHub Actions | Runs tests on every push and deploys after the tests pass |
 | Monitoring | Amazon CloudWatch, SNS and a token and cost log | Central logs and alarms for app and pipeline failures, email notifications through SNS, and a record of model calls, tokens, cost and latency |
 
-**Not used, and why.** Airflow, DVC and Jenkins are not needed for one scheduled batch job on one host. Spark, EMR and Kubernetes are not needed at this data size. LangGraph is not needed for a short, fixed tool flow. The pilot’s evidence tools are Python functions; an MCP server is not part of the pilot.
+**Not used, and why.** Airflow, DVC and Jenkins are not needed for one scheduled batch job on one host. Spark, EMR and Kubernetes are not needed at this data size. LangGraph is not needed for a short, fixed tool flow. The evidence tools in the final delivery are Python functions; an MCP server is not part of the final delivery.
 
 ### 5.3 Architecture
 
@@ -324,7 +324,7 @@ stateDiagram-v2
 | Data ingestion | Diagram 2. The timer, or a manual command for backfills, lists each trust’s filings through the EDGAR submissions API, downloads new and corrected filings, pairs each servicer report with the loan file for the **same collection period** (not the same filing date) and records each file’s URL, accession number, period and SHA-256 fingerprint |
 | Cleaning and preprocessing | Diagram 2. Parsers type every field, keep money as exact decimals, keep missing values as null (never zero) and keep text codes such as a credit score of “NONE” in a separate column. Audits check duplicate loan IDs, missing required fields and that the loan file covers the report’s month. A trust-month that fails is held with a reason and can be retried on its own |
 | Parallel big-data transformation | Diagram 2. Each trust-month is independent, so a process pool converts loan files to Parquet in parallel. Athena then calculates the measures as SQL across all Parquet partitions |
-| Embedding and vector pipelines | The pilot uses direct lookup of reviewed definitions. If evaluation shows that semantic search finds the right passage more often, Exhibit 103 passages are embedded once per filing version in the batch job and stored in Chroma with trust and version tags |
+| Embedding and vector pipelines | The final delivery uses direct lookup of reviewed definitions. If evaluation shows that semantic search finds the right passage more often, Exhibit 103 passages are embedded once per filing version in the batch job and stored in Chroma with trust and version tags |
 | LLM workflows | Diagrams 5, 6 and 7. The agent turns plain-English questions into read-only SQL on approved views, reads memo wording and maps it to an approved measure, retrieves the lender’s definition when wording matters, asks for clarification and answers follow-up questions about a selected claim. Python and SQL do all arithmetic (5.5) |
 | Guardrail and moderation layers | Between the API and the model: input checks before any model call; schema, evidence and limit checks after it. Generated SQL runs only if it is a single SELECT on approved views and columns, within row and scan limits. A citation is accepted only if trust, period, measure, unit and direction all match (5.6) |
 | HITL decision points | Diagram 8. A reviewer approves or returns every memo version; any edit to a material claim cancels approval. A person approves any definition proposed from filing text before it is used. Sentences the tool cannot check are labelled for manual review, never marked verified |
@@ -350,6 +350,69 @@ stateDiagram-v2
 | `GET /memos/{memo_id}/versions/{version}/export` | Memo Review | Word export of an approved version with filing references |
 
 ### 5.4 Data processing and transformation
+
+We process the data in batches. The unit of work is a **trust-month**: one trust's servicer report and loan file for one collection period. Each trust-month is downloaded, converted, checked and published on its own, so one bad month never blocks the others.
+
+**Batch processing, not streaming.** Each trust files one servicer report and one loan file a month, and corrections arrive later as separate filings. The data never arrives as a continuous stream, so streaming tools such as Kafka or Spark Streaming would add cost without making any number more current. A systemd timer starts the batch every day, because lenders file on different days and corrections can arrive on any day. Across our 599 months, reports were filed 12 to 31 days after their collection period ended, and a daily run picks up each new filing within one day. The same code runs from a manual command for backfills and reruns.
+
+**Processing strategy**
+
+1. **Find new work.** The batch lists each trust's filings through the EDGAR submissions API and compares them with the manifest of files already downloaded. Only new or corrected filings are downloaded, at no more than 8 requests per second.
+2. **Pair by collection period.** Each servicer report is paired with the loan file for the same collection period, not with the file filed on the same day. Our prototype paired by filing date, and when a lender filed two loan files on one day it picked the wrong month. Our month check caught and held those 5 months. Pairing by collection period fixes this.
+3. **Use corrections and keep history.** When a corrected report (10-D/A) or corrected loan file (ABS-EE/A) arrives, the month is processed again from the corrected filing. The earlier version and its measures are kept with their accession numbers. Our 12 trusts have 6 corrected reports and 1 corrected loan file.
+4. **Convert in parallel.** Trust-months are independent, so several worker processes convert loan files at the same time. Each worker streams the XML with ElementTree iterparse instead of loading the whole document. The prototype used three threads. We will use processes, because XML parsing is limited by the processor, not the network.
+5. **Audit before publishing.** A month is held, with its reason, if the loan file does not cover the report's month, loan IDs repeat or required fields are missing. A held month can be retried on its own. A difference from the servicer report does not hold a month. It becomes a status on that measure (Diagram 2). In the prototype, 97 of our 102 held months were held only because a balance differed from the report, so this change keeps those months visible with both values shown.
+6. **Flag late filings.** Each month records its filing lag, the days from the end of the collection period to the filing date. A report filed later than any earlier report of the same trust is flagged for the reviewer. It is not held, because a late report is not wrong data.
+7. **Rerun safely.** Running the batch twice gives the same tables. Each month records the rules version, a fingerprint of the code and the run ID. When a rule changes, the affected months are recomputed from the stored files without downloading them again.
+
+**Data formats**
+
+| Data | Format | Why |
+| --- | --- | --- |
+| Loan files (Exhibit 102) | XML, kept as filed in S3 | The source of record. The conversion is checked against it, and any month can be converted again |
+| Servicer reports (Exhibit 99.1) | HTML, kept as filed in S3 | The source of the printed report lines and their wording |
+| Field notes (Exhibit 103) | XML, kept as filed in S3 | Field meanings and lender-specific exceptions |
+| Converted data | Apache Parquet with zstd compression | Columnar and typed. About 44 times smaller than the XML (97.2 GB to 2.19 GB). Athena and DuckDB read it directly |
+| Manifest and run log | JSON Lines | One line per downloaded file or run, easy to append and audit |
+
+The prototype deleted each XML file after converting it, to save disk space. On AWS the original files stay in S3.
+
+**Storage schemas**
+
+The Parquet tables live in S3, are registered in the Glue Data Catalog and are partitioned by trust and collection period, so a query for one trust or month reads only its files. Memo versions and review decisions are not stored here. They are kept in the memo store described in 5.3.
+
+| Table | One row per | Main columns | In the prototype |
+| --- | --- | --- | --- |
+| `filings` | Downloaded file | Trust, accession number, form type (10-D, 10-D/A, ABS-EE, ABS-EE/A), collection period, URL, size, SHA-256 fingerprint, download time | `manifest.jsonl`, 2,174 rows |
+| `loan_month` | Loan in one trust-month | Loan ID and the typed fields of Schedule AL, the SEC's standard list of auto-loan fields (balances, days late, interest rate, term, credit score, vehicle, payments), plus trust, period and accession number | 599 files, 69 columns, 29,658,785 rows |
+| `report_lines` | Printed line in one servicer report | Line ID (for example 74e), label as printed, value, unit, accession number, version | Read by the 24 rules in `labels.py` (6 items for each of 4 lenders) |
+| `trust_month` | Trust-month | Report and loan file used, corrected or not, filing lag, late flag, held or published, reason, rules version, code fingerprint, run ID | `months.parquet` |
+| `definitions` | Measure for one lender | Unit, days-late threshold, numerator, denominator, period basis, source line, approved by, version | Notes in `labels.py`. The reviewed table is new |
+| `measures` | Measure in one trust-month | Measure, value, definition version, status | Partly in `reconciliation_items.parquet`, 5,990 rows |
+| `evidence` | Measure value | Formula, input values, report line, filing link, status (reconciled, not reconciled, no comparable evidence) | Partly in `reconciliation_items.parquet` |
+
+**Cleaning and typing rules**
+
+- **Money is stored as exact decimals** (Parquet DECIMAL with two decimal places), so totals can match report lines to the cent. The prototype stored money as floating-point numbers. We are replacing this.
+- **A missing value stays null, never zero.** In the CarMax 2019-1 loan file for July 2022, 16,094 of 51,983 rows have no delinquency status, and every one of them is a loan with a zero balance. The prototype's reconciliation SQL counted a missing status as 0 days late. We are removing this, so that a missing status on a loan that still has a balance is caught by the audit instead of being counted as paid on time.
+- **Only loans with a balance count toward late measures.** In the same July file, 32,615 of the 51,983 rows have a balance above zero.
+- **Text codes are kept, not dropped.** If a numeric field holds a text code instead of a number, the code goes into a separate text column. The prototype turned such values into null.
+- **Every row carries its trust, period and accession number**, so every loan-performance number can be traced back to its file.
+
+**Feature engineering**
+
+Our features are the measures that the screens show and the claim checker tests. Athena computes them with SQL, and DuckDB runs the same SQL locally and in tests:
+
+- **Late-loan count and late balance** in each bucket: 31 to 60, 61 to 90, 91 to 120 and more than 120 days late, plus their total.
+- **Late share:** late balance divided by pool balance, the way the servicer report calculates it. A share of loan *accounts* would be a different measure with its own definition.
+- **Pool balance and the number of loans with a balance,** which we compare with the report.
+- **Month-to-month movement,** found by matching loan IDs across two months. For CarMax 2019-1, from June to July 2022, 376 loans became late and 372 stopped being late: 290 caught up on payments and 82 left the pool. That is why the late count rose by only 4, from 1,331 to 1,335.
+
+The final delivery commits to three measures: the late-loan count, the late balance and the late share. The other measures are computed in the same run and used as evidence for claims, for example "most late loans this month were newly late".
+
+**Embedding generation**
+
+The final delivery does not generate embeddings. Measure definitions are few and reviewed, so the agent looks them up directly by trust and measure, which is exact and costs nothing. Evaluation (5.7) may show that semantic search finds the right field note more often than direct lookup. Only then will the batch job split each Exhibit 103 file into passages, embed each passage once per filing version and store the vectors in Chroma, tagged with trust and version. A passage is embedded again only when its filing changes (a new SHA-256 fingerprint), so the cost of embeddings does not grow with daily runs.
 
 ### 5.5 LLM integration strategy
 
@@ -483,7 +546,7 @@ Every stage is tested against answers we worked out **before** running the code,
 | --- | --- | --- | --- |
 | M0 Proposal frozen | Revised README, notebook and CarMax worked example on the `proposal` branch | All | Branch frozen and every link opens |
 | M1 Shared contracts | Evidence record format (measure, inputs, formula, report line, status); definitions for late count, late balance and late-balance share; matching rule; memo store chosen (SQLite or PostgreSQL) | Dhruvi (definitions), Sai Lokesh (store), all agree | Sample evidence record for CarMax June–July committed and used by every component |
-| M2 Data pipeline for the pilot | Daily filing check, download with manifest, pairing by collection period, parallel XML-to-Parquet, audits, conversion check against source XML | Guna | Record counts, sampled loan IDs, dates and balances match the source XML; amended filings handled |
+| M2 Data pipeline for the final delivery | Daily filing check, download with manifest, pairing by collection period, parallel XML-to-Parquet, audits, conversion check against source XML | Guna | Record counts, sampled loan IDs, dates and balances match the source XML; amended filings handled |
 | M3 Agent and Ask the Data | Three evidence tools, guarded text-to-SQL tool, rules-first claim mapping, sqlglot guard, Athena scan limit, Pydantic outputs, model limits | Shravya | CarMax claims return the expected verdicts; guard tests block every non-SELECT or out-of-scope query |
 | M4 Reviewer app | FastAPI endpoints, React Dashboard, Ask the Data and Memo Review screens, versioned approval, Word export | Sai Lokesh | A reviewer opens the evidence for a loan-performance number, approves a memo version and exports it with working filing links |
 | M5 Cloud deployment | S3, Glue, Athena, EC2 with Docker Compose, Docker Hub images, GitHub Actions, CloudWatch and SNS | Sai Lokesh, Guna | Pipeline and app run on AWS from a clean deploy; a forced failure sends an alert |
@@ -607,7 +670,7 @@ Even at the caps, the evaluation (about 60 claims and 40 questions, three runs e
 | S3 requests and SNS | Allowance | 0.14 |
 | **Total** | | **about $17.65** |
 
-If the final pipeline stores only the pilot trust, S3 and Athena costs fall to a few cents. We will replace these estimates with measured usage from AWS billing and the model log, and report both side by side.
+If the final pipeline stores only the demo trust (CarMax 2019-1), S3 and Athena costs fall to a few cents. We will replace these estimates with measured usage from AWS billing and the model log, and report both side by side.
 
 ## 11. Conclusion
 
