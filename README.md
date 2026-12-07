@@ -473,24 +473,34 @@ Code decides; the model only reads language. Every number, verdict and approval 
 | Point | Guardrail | If it trips |
 | --- | --- | --- |
 | Data coming in | Audits before any calculation: the loan file covers the report's collection period, no duplicate loan IDs, required fields present, corrected filings used when they exist | The trust-month is held with a reason and never published; missing values stay null, never zero |
-| Published measures | A measure is shown as verified only if it matches its report line under the [validation spec](docs/validation_spec.md); a rate needs all its inputs verified; trusts with different definitions cannot be compared | The value is shown with its status (not reconciled or no comparable evidence) and is never used as a verified figure |
-| User input | Only supported trusts, periods and measures; length limit; requests for investment advice, bond prices or predictions are refused | A clear limitation is returned with no model call |
-| What the model sees | Only the selected sentence, the reviewed definitions it needs and the approved view schema. No raw loan rows, no credentials, no other users' memos. Filing text is passed as evidence and is never followed as instructions | Anything outside these inputs is not sent |
+| Published measures | A measure is shown as verified only if it matches its report line under the [validation spec](docs/validation_spec.md); a rate needs all its inputs verified; trusts with different definitions cannot be compared | The value is shown with its status (not reconciled or no comparable evidence) and is never used as a verified loan-performance number |
+| User input | Only supported trusts, periods and measures; length limit; a per-user limit on requests per minute; requests for investment advice, bond prices or predictions are refused; input that matches a blocked-word list is rejected, and the model provider's own safety filters stay on | A clear limitation is returned with no model call |
+| What the model sees | Only the selected sentence, the reviewed definitions it needs and the approved view schema. No raw loan rows, no credentials, no other users' memos. Memo text and filing text are passed as data in marked fields and are never followed as instructions | Anything outside these inputs is not sent |
 | What the model can do | Read-only tools only. It cannot write SQL that changes data, edit a memo, change a status or approve anything | An attempt to call any other action is rejected and logged |
 | Generated SQL | sqlglot allows only a single SELECT on approved views and columns, with a row limit; a read-only database role; an Athena workgroup scan limit | The query is blocked; one repair attempt, then a clear limitation |
-| Model output | Pydantic schema for every answer; every number must come from a tool result for the same trust, period, measure and unit; every evidence ID must exist; a citation counts only if trust, period, measure, unit and direction all match | One repair attempt; otherwise the claim is marked insufficient evidence and the rejected answer is not shown |
-| Answer content | Answers stay on the selected claim or question: no investment advice, no fraud allegations, no figures that are not in the evidence; a possible cause is labeled as a hypothesis | The answer is withheld and replaced with a limitation |
+| Model output | Pydantic schema for every answer: the measure must be an approved one, the unit and direction must be allowed values, the months must exist in our data, values are decimals, and quoted words must appear exactly in the memo sentence; every number must come from a tool result for the same trust, period, measure and unit; every evidence ID must exist; a citation counts only if trust, period, measure, unit and direction all match | One repair attempt; otherwise the claim is marked insufficient evidence and the rejected answer is not shown |
+| Answer content | Answers stay on the selected claim or question: no investment advice, no fraud allegations, no numbers that are not in the evidence; a possible cause is labeled as a hypothesis | The answer is withheld and replaced with a limitation |
 | Cost and time | Token caps per call (8,000 in / 1,000 out per claim, 10,000 in / 1,000 out per question, §10), a limit on model calls and retries, a time limit per request, and a daily model budget; every call is logged with model, tokens, cost and latency | Model calls stop and the rules-based checks continue |
-| Approval | Only a reviewer can approve a memo version; editing a material claim cancels its approval; sentences the tool cannot check are labeled for manual review, never marked verified | Export is allowed only for an approved version |
+| Approval | Only a reviewer can approve a memo version; editing a material claim cancels its approval; sentences the tool cannot check are labeled for manual review, never marked verified; an ambiguous claim stays open until the analyst accepts the suggested wording or rewrites it; a definition proposed from filing text is used only after a person approves it | Export is allowed only for an approved version |
+
+**Where each required layer is**
+
+- **Input moderation:** the "User input" and "What the model sees" rows. Off-topic, oversized or abusive input is stopped before any model call.
+- **Output validation and schema enforcement:** Pydantic models in the "Model output" row, and the sqlglot guard in the "Generated SQL" row.
+- **Hallucination detection:** every number in an answer must equal a value returned by a tool for the same trust, period, measure and unit, and every evidence ID must exist ("Model output" and "Answer content" rows). An answer that fails is never shown.
+- **Toxicity:** analyst memos are professional text, so we do not build a toxicity model. The blocked-word list and the provider's safety filters cover it ("User input" row).
+- **Human approval:** the "Approval" row and Diagram 8.
+- **Fallbacks:** the table below.
 
 **Fallbacks when a part fails**
 
 | What fails | What the user sees | What still works |
 | --- | --- | --- |
 | Model is down, slow or over budget | "Explanation unavailable" for the affected claim; the claim is labeled for manual review | Rules-based claim checks, all evidence panels, the Dashboard, approvals and Word export |
+| A token, call or time limit is reached | The part that finished, clearly labeled as partial | All other claims, evidence panels and screens |
 | Model returns an invalid or unsupported answer | Insufficient evidence for that claim, with the reason | Every other claim and screen |
 | Ask the Data cannot produce a safe query | A clear limitation and a link to the Dashboard measures | The Dashboard and Memo Review |
-| Athena is unavailable or hits its scan limit | Saved measures and evidence from the last daily run, with their date | Dashboard figures, evidence clicks and claim checks read prepared records in S3 |
+| Athena is unavailable or hits its scan limit | Saved measures and evidence from the last daily run, with their date | Dashboard loan-performance numbers, evidence clicks and claim checks read prepared records in S3 |
 | Daily pipeline fails or a filing is late | The date the data was last updated, shown on every screen | All previously published measures; the failed trust-month is retried on its own, and CloudWatch sends an SNS alert |
 | A trust-month fails its audits | That month shows as held with its reason | Every other month |
 | Word export fails | An error message; the approved version stays saved | The export can be retried without re-approval |
@@ -498,9 +508,9 @@ Code decides; the model only reads language. Every number, verdict and approval 
 | The whole pipeline is down for more than a day | A "data may be out of date" warning with the last update date on every screen | All previously published measures, evidence, claim checks and approvals; CloudWatch alerts the team by SNS; a manual backfill command catches up the missed days once it is fixed |
 | The app or the EC2 host goes down | The app is unavailable until it restarts | Containers restart automatically; if the host fails, the same Docker Hub images are redeployed by GitHub Actions; filings, Parquet and evidence in S3 are not affected |
 | A new release breaks the app | The previous working version, after rollback | Every image is versioned on Docker Hub, so the previous version can be redeployed in one step; tests in §5.7 must pass before any deploy |
-| Amazon S3 is unavailable | Saved figures and evidence cannot load; a clear error instead of empty or zero values | Nothing is published from incomplete data; the pipeline stops and retries the affected trust-months later |
+| Amazon S3 is unavailable | Saved loan-performance numbers and evidence cannot load; a clear error instead of empty or zero values | Nothing is published from incomplete data; the pipeline stops and retries the affected trust-months later |
 | The memo store fails | Memos cannot be saved or approved until it is restored; no approval is shown that was not saved | The store is backed up daily to S3, and an approval is confirmed to the reviewer only after it is written |
-| A corrected filing changes a figure after a memo was approved | The affected claims are flagged and the memo returns to review | Measures are republished from the corrected version; the earlier version and its accession ID stay on record |
+| A corrected filing changes a loan-performance number after a memo was approved | The affected claims are flagged and the memo returns to review | Measures are republished from the corrected version; the earlier version and its accession ID stay on record |
 
 Each guardrail and fallback is tested in §5.7 (stages 3, 6, 7, 8 and 9), including a slow model, a failing model, an invalid answer, an unsafe query and a correct number from the wrong month.
 
