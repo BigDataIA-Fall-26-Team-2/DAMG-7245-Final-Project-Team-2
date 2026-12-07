@@ -131,14 +131,14 @@ Each part of the architecture has its own diagram below.
 ```mermaid
 flowchart TB
     SEC["SEC EDGAR<br/>10-D and ABS-EE filings, submissions API"]
-    subgraph BATCH["Batch path: pipeline container, Docker on EC2"]
+    subgraph BATCH["Batch path: pipeline container, Docker Compose on EC2"]
         TIMER["systemd timer or manual backfill command"] --> PIPE["Python pipeline<br/>urllib download, ElementTree parse, PyArrow write"]
     end
     subgraph AWSDATA["AWS data layer"]
         S3[("Amazon S3<br/>original filings, Parquet, evidence")]
         GLUE["AWS Glue Data Catalog<br/>table definitions"] --> ATH["Amazon Athena<br/>SQL on Parquet"]
     end
-    subgraph APP["Request path: Docker Compose on EC2"]
+    subgraph APP["Request path: web and api containers, Docker Compose on EC2"]
         UI["web container: Nginx + React<br/>Dashboard, Ask the Data, Memo Review"] <--> API["api container: FastAPI + Pydantic"]
         API --> GUARD["Guardrails<br/>Pydantic schemas, sqlglot SQL guard, limits"]
         GUARD --> AGENT["Agent: Python tool-calling loop<br/>four read-only tools"]
@@ -172,7 +172,7 @@ flowchart TD
     AUD -->|pass| PQ[("Amazon S3 Parquet, written with PyArrow<br/>partitioned by trust and period")]
     PQ --> FID["Conversion check against source XML<br/>record counts, sample loan IDs, dates, balances"]
     FID --> MEAS["Measures: late count, late balance, pool share<br/>Amazon Athena SQL, DuckDB locally and in tests"]
-    MEAS --> CMP{"Compare with the matching report line<br/>exact decimals"}
+    MEAS --> CMP{"Compare with the matching report line<br/>exact to the cent, or within $2 for<br/>whole-dollar lines of at least $1,000"}
     CMP -->|match| OK["Status: reconciled"]
     CMP -->|differs| DIFF["Status: not reconciled, both values kept"]
     CMP -->|no comparable line| NA["Status: no comparable evidence"]
