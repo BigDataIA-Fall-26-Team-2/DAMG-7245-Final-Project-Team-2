@@ -1,0 +1,934 @@
+
+<!doctype html>
+
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, minimum-scale=1.0, initial-scale=1.0, user-scalable=yes">
+  <meta name="theme-color" content="#4F7DC9">
+  <meta charset="UTF-8">
+  <title>Read the Loans: Auto-Loan Credit Analysis and Memo Review</title>
+  <link rel="stylesheet" href="//fonts.googleapis.com/css?family=Source+Code+Pro:400|Roboto:400,300,400italic,500,700|Roboto+Mono">
+  <link rel="stylesheet" href="//fonts.googleapis.com/icon?family=Material+Icons">
+  <link rel="stylesheet" href="https://storage.googleapis.com/claat-public/codelab-elements.css">
+  <style>
+    .success {
+      color: #1e8e3e;
+    }
+    .error {
+      color: red;
+    }
+  </style>
+</head>
+<body>
+  <google-codelab-analytics gaid="UA-49880327-14" ga4id=""></google-codelab-analytics>
+  <google-codelab codelab-gaid=""
+                  codelab-ga4id=""
+                  id="read-the-loans-auto-loan-credit-analysis-and-memo-review"
+                  title="Read the Loans: Auto-Loan Credit Analysis and Memo Review"
+                  environment="web"
+                  feedback-link="">
+    
+      <google-codelab-step label="Overview" duration="0">
+        <p><strong>Read the Loans</strong> helps credit analysts investigate changes across auto-loan trusts and helps reviewers verify the resulting memo claims without retracing every loan-performance number by hand.</p>
+<p><strong>The problem in one example.</strong> CarMax Auto Owner Trust 2019-1 had four more loans over 30 days late at the end of July 2022 than at the end of June, yet their total balance fell by $415,179.38. More loans were late, but together they owed less. So is &#34;CarMax delinquency increased in July&#34; true? It depends on which measure the writer meant.</p>
+<p><strong>Links</strong></p>
+<ul>
+<li>Repository: <a href="https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2" target="_blank">https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2</a></li>
+<li>Proposal branch: <a href="https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2/tree/feature/proposal" target="_blank">https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2/tree/feature/proposal</a></li>
+<li>Demo notebook: <a href="https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2/blob/feature/proposal/notebooks/memo_review_demo.ipynb" target="_blank">https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2/blob/feature/proposal/notebooks/memo_review_demo.ipynb</a></li>
+<li>June 2022 certificate: <a href="https://www.sec.gov/Archives/edgar/data/1762278/000176227822000038/a2019-1ex991071522.htm" target="_blank">https://www.sec.gov/Archives/edgar/data/1762278/000176227822000038/a2019-1ex991071522.htm</a></li>
+<li>July 2022 certificate: <a href="https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm" target="_blank">https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm</a></li>
+<li>Video - <a href="https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQBa0a-t6uAXSqCVM-WhCDCxAVBRQwyuEKZJtMH6wKL0bs8" target="_blank">https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQBa0a-t6uAXSqCVM-WhCDCxAVBRQwyuEKZJtMH6wKL0bs8</a></li>
+</ul>
+<p><strong>Team and attestation</strong></p>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Member</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Role</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Contribution</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Sai Lokesh Reddy Nandavarapu</p>
+</td><td colspan="1" rowspan="1"><p>Application and Cloud Integration Engineer</p>
+</td><td colspan="1" rowspan="1"><p>27%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Sai Gunavardhan</p>
+</td><td colspan="1" rowspan="1"><p>Data Engineer</p>
+</td><td colspan="1" rowspan="1"><p>27%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Dhruvi Mehta</p>
+</td><td colspan="1" rowspan="1"><p>Analytics and Validation Engineer</p>
+</td><td colspan="1" rowspan="1"><p>23%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Shravya Ushake</p>
+</td><td colspan="1" rowspan="1"><p>AI Engineer</p>
+</td><td colspan="1" rowspan="1"><p>23%</p>
+</td></tr>
+</table>
+<p>WE ATTEST THAT WE HAVEN&#39;T USED ANY OTHER STUDENTS&#39; WORK IN OUR ASSIGNMENT AND ABIDE BY THE POLICIES LISTED IN THE STUDENT HANDBOOK.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Who it&#39;s for and what we build" duration="0">
+        <h2 is-upgraded>Users</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Stakeholder</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>What makes their work harder</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>How Read the Loans helps</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Credit analysts</p>
+</td><td colspan="1" rowspan="1"><p>Comparing trusts and months means finding figures across filings and checking that the measures mean the same thing</p>
+</td><td colspan="1" rowspan="1"><p>Compare trends or ask plain-English questions, then use figures with filing references in a draft memo</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Memo reviewers</p>
+</td><td colspan="1" rowspan="1"><p>A draft may leave the measure unclear or omit the inputs behind a calculation, so reviewing can mean reopening filings and redoing the math</p>
+</td><td colspan="1" rowspan="1"><p>Click a figure to see its definition, calculation and sources before approving the claim or requesting an edit</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Portfolio managers and credit teams</p>
+</td><td colspan="1" rowspan="1"><p>A figure in a monthly update is hard to verify when its source is missing</p>
+</td><td colspan="1" rowspan="1"><p>Receive the approved Word memo with filing references</p>
+</td></tr>
+</table>
+<h2 is-upgraded>What we deliver</h2>
+<ul>
+<li><strong>Data engineering:</strong> a daily batch pipeline that checks SEC EDGAR for new filings, downloads loan records and servicer reports, checks reporting periods, missing fields and duplicate loan IDs, saves Parquet in S3, and publishes each measure with its definition, calculation, filing reference and verification status.</li>
+<li><strong>Agentic analysis:</strong> guarded, read-only SQL for plain-English questions, and claim checking of memo wording against the same measures.</li>
+<li><strong>Cloud deployment:</strong> Docker Compose on one AWS EC2 instance, S3, Glue and Athena, GitHub Actions with Docker Hub images, CloudWatch and SNS.</li>
+<li><strong>User-facing application:</strong> a React app on FastAPI with three screens: <strong>Dashboard</strong>, <strong>Ask the Data</strong> and <strong>Memo Review</strong>, plus Word export of approved memos.</li>
+</ul>
+<h2 is-upgraded>Scope</h2>
+<ol type="1" start="1">
+<li><strong>Collect</strong> new and corrected filings daily, keeping originals in S3 with trust, period and filing version.</li>
+<li><strong>Transform and validate</strong> trust-months in parallel into Parquet, and verify the conversion against the source XML.</li>
+<li><strong>Publish measures and evidence:</strong> the count, balance and pool share of loans more than 30 days late, compared with the report line where available.</li>
+<li><strong>Use the results</strong> across the three screens.</li>
+<li><strong>Evaluate</strong> query outcomes, model usage, and review time and accuracy against manual review.</li>
+</ol>
+<p>CarMax June and July 2022 is the worked example. Bond pricing, trading recommendations and loss forecasts are out of scope.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="The problem and the opportunity" duration="0">
+        <h2 is-upgraded>Current challenges</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Challenge</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Example and impact</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Finding the right files</p>
+</td><td colspan="1" rowspan="1"><p>CarMax&#39;s June 2022 activity is in a report filed in July. Matching on filing month alone can pair the wrong records. Our 12-trust sample includes six amended servicer reports and one amended loan file</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Checking large files</p>
+</td><td colspan="1" rowspan="1"><p>The earlier sample had 97.2 GB of loan XML. A missing row or a blank balance treated as zero can distort a total, so individual loan IDs, dates and amounts must be checked too</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Comparing definitions</p>
+</td><td colspan="1" rowspan="1"><p>CarMax&#39;s line 74f is delinquency as a share of the pool&#39;s dollar balance. A percentage of loan accounts answers a different question</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Interpreting memo wording</p>
+</td><td colspan="1" rowspan="1"><p>&#34;Delinquency rose in July&#34; can mean more late loans, more late dollars, or a larger late share. For CarMax the count rose by 4, late dollars fell by $415,179.38, and the share rose from 5.7598% to 5.9794%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Tracing calculations</p>
+</td><td colspan="1" rowspan="1"><p>The $415,179.38 change comes from two filing lines. The rise of four late loans is a net change; counting newly late loans requires following individual loans across months</p>
+</td></tr>
+</table>
+<h2 is-upgraded>Opportunity</h2>
+<p>Today the analyst opens both reports, finds the late balances and subtracts them, and the reviewer later does the same work again. In the app, the analyst sees both balances and the calculated change and adds the finding to the memo with both filing references. The reviewer clicks the figure to see the inputs, calculation and links, then approves or requests a correction. We will compare assisted and manual review, aiming for fewer missed errors without more review time.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="The data" duration="0">
+        <p>All data is public and comes from SEC EDGAR. Under Regulation AB II, every public auto-loan trust files a monthly servicer report and a loan-level data file. The only other input is the memo text the analyst writes.</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Source</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Format</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>What it contains</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>How we use it</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>EDGAR submissions API</p>
+</td><td colspan="1" rowspan="1"><p>JSON</p>
+</td><td colspan="1" rowspan="1"><p>Every filing of a trust: form, accession number, filing date, reporting period</p>
+</td><td colspan="1" rowspan="1"><p>Find each month&#39;s filings and tell the collection month from the filing date</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>EDGAR filing indexes</p>
+</td><td colspan="1" rowspan="1"><p>JSON and HTML</p>
+</td><td colspan="1" rowspan="1"><p>Documents inside each filing</p>
+</td><td colspan="1" rowspan="1"><p>Locate the servicer report and loan file</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Form 10-D, Exhibit 99.1</p>
+</td><td colspan="1" rowspan="1"><p>HTML, different per lender</p>
+</td><td colspan="1" rowspan="1"><p>Published totals with line numbers, e.g. CarMax lines 5, 6 and 74a–f</p>
+</td><td colspan="1" rowspan="1"><p>Extract published amounts, counts and line references</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Form ABS-EE, Exhibit 102</p>
+</td><td colspan="1" rowspan="1"><p>XML, one record per loan per month</p>
+</td><td colspan="1" rowspan="1"><p>Balances, days late, payments, charge-offs, credit score, vehicle details</p>
+</td><td colspan="1" rowspan="1"><p>Recompute counts and balances from individual loans</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Form ABS-EE, Exhibit 103</p>
+</td><td colspan="1" rowspan="1"><p>XML with free text</p>
+</td><td colspan="1" rowspan="1"><p>The lender&#39;s notes on how it fills each field</p>
+</td><td colspan="1" rowspan="1"><p>Field meanings and exceptions</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Corrected filings (10-D/A, ABS-EE/A)</p>
+</td><td colspan="1" rowspan="1"><p>Same formats</p>
+</td><td colspan="1" rowspan="1"><p>Corrected versions of a month</p>
+</td><td colspan="1" rowspan="1"><p>Use the right version</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Analyst memo drafts</p>
+</td><td colspan="1" rowspan="1"><p>Text in the app</p>
+</td><td colspan="1" rowspan="1"><p>Sentences and numbers to approve</p>
+</td><td colspan="1" rowspan="1"><p>The claims we check</p>
+</td></tr>
+</table>
+<p>We stay within the SEC&#39;s fair-access limit of 10 requests per second: our downloader declares a User-Agent, runs at 8 requests per second, and records every file&#39;s URL, size, SHA-256 fingerprint and download time.</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Scope</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Volume</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Feasibility work: 12 trusts from 4 lenders</p>
+</td><td colspan="1" rowspan="1"><p>599 loan files, 97.2 GB of XML, 29,658,785 loan-month records, 1,575 report and index files (0.47 GB), 2.19 GB as Parquet</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Core demonstration</p>
+</td><td colspan="1" rowspan="1"><p>CarMax 2019-1, June and July 2022: two certificates and two loan files of about 160 MB each</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Final AWS pipeline</p>
+</td><td colspan="1" rowspan="1"><p>Number of trusts and months to be confirmed</p>
+</td></tr>
+</table>
+<p><strong>Why this is big data:</strong> volume (97.2 GB for 12 trusts), velocity (new and corrected filings every month), variety (XML, lender-specific HTML, free text, JSON and memo sentences), and veracity (the same label can mean different things, and a month can exist in two versions). Parquet makes the data about 44 times smaller (97.2 GB to 2.19 GB).</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Stack and architecture" duration="0">
+        <h2 is-upgraded>Technology stack</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Layer</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Choice</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Why</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Cloud</p>
+</td><td colspan="1" rowspan="1"><p>AWS</p>
+</td><td colspan="1" rowspan="1"><p>Storage, SQL, compute, access control and logs in one account</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Storage</p>
+</td><td colspan="1" rowspan="1"><p>Amazon S3, Parquet</p>
+</td><td colspan="1" rowspan="1"><p>Durable storage for originals and processed data; Parquet is about 44 times smaller than the XML</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Ingestion and parsing</p>
+</td><td colspan="1" rowspan="1"><p>Python streaming XML parser, PyArrow</p>
+</td><td colspan="1" rowspan="1"><p>Reads 160 MB files without loading them whole and writes typed Parquet</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Compute</p>
+</td><td colspan="1" rowspan="1"><p>Python batch job in Docker on one EC2 host, process pool</p>
+</td><td colspan="1" rowspan="1"><p>Trust-months are independent; Spark or EMR would add cost without benefit at this size</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Orchestration</p>
+</td><td colspan="1" rowspan="1"><p>systemd timer, daily, plus a manual backfill command</p>
+</td><td colspan="1" rowspan="1"><p>Lenders file on different days and corrections can arrive any day</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Analytics and SQL</p>
+</td><td colspan="1" rowspan="1"><p>Amazon Athena with Glue Data Catalog; DuckDB locally</p>
+</td><td colspan="1" rowspan="1"><p>SQL directly on Parquet in S3; the same SQL runs on a laptop and in tests</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>LLM provider</p>
+</td><td colspan="1" rowspan="1"><p>One model, chosen by evaluation, called through its provider&#39;s Python SDK; Claude Haiku 5.5 as budgeting reference</p>
+</td><td colspan="1" rowspan="1"><p>One fixed model is simpler to secure, budget and log</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Model evaluation</p>
+</td><td colspan="1" rowspan="1"><p>LiteLLM, testing only</p>
+</td><td colspan="1" rowspan="1"><p>Compare candidate models on the same test set</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Agent orchestration</p>
+</td><td colspan="1" rowspan="1"><p>Plain Python tool-calling loop with four read-only tools</p>
+</td><td colspan="1" rowspan="1"><p>A short fixed flow is easier to limit, test and explain</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Text-to-SQL guard</p>
+</td><td colspan="1" rowspan="1"><p>sqlglot, read-only database role, Athena workgroup scan limit</p>
+</td><td colspan="1" rowspan="1"><p>Only a single SELECT on approved views, with a row limit</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Validation</p>
+</td><td colspan="1" rowspan="1"><p>Pydantic</p>
+</td><td colspan="1" rowspan="1"><p>Structure of model outputs and API data</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Vector store</p>
+</td><td colspan="1" rowspan="1"><p>Chroma, only if evaluation justifies it</p>
+</td><td colspan="1" rowspan="1"><p>Direct lookup of reviewed definitions comes first</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>API and front end</p>
+</td><td colspan="1" rowspan="1"><p>FastAPI, React</p>
+</td><td colspan="1" rowspan="1"><p>Typed endpoints; claims and evidence side by side with an approval flow</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Document export</p>
+</td><td colspan="1" rowspan="1"><p>python-docx</p>
+</td><td colspan="1" rowspan="1"><p>Reviewed Word memo with filing references</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Deployment and CI/CD</p>
+</td><td colspan="1" rowspan="1"><p>Docker Compose on EC2, Docker Hub, IAM, GitHub Actions</p>
+</td><td colspan="1" rowspan="1"><p>Same containers locally and in the cloud; tests before deploy</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Monitoring</p>
+</td><td colspan="1" rowspan="1"><p>CloudWatch, SNS, token and cost log</p>
+</td><td colspan="1" rowspan="1"><p>Logs, alarms and a record of model calls and cost</p>
+</td></tr>
+</table>
+<p>Not used: Airflow, DVC, Jenkins, Spark, EMR, Kubernetes, LangGraph and an MCP server, because one scheduled job on one host and a short fixed tool flow do not need them.</p>
+<h2 is-upgraded>Architecture</h2>
+<p>The <strong>batch path</strong> downloads, converts and checks filings and publishes measures with evidence. The <strong>request path</strong> serves Dashboard, Ask the Data and Memo Review, all reading the same measures, so a number means the same thing on every screen. Routine clicks need no model call.</p>
+<p>Diagram 1: System architecture</p>
+<p class="image-container"><img style="width: 624.00px" src="img/43232a0c7c8d1d02.png"></p>
+<p>Diagram 2: Data pipeline</p>
+<h2 is-upgraded><img style="width: 115.92px" src="img/350cf86acf911cc5.png"></h2>
+<p>Diagram 3: Deployment and CI/CD</p>
+<p class="image-container"><img style="width: 624.00px" src="img/720fe3625bd3cd91.png"></p>
+<p>Diagram 4: Dashboard data flow</p>
+<p class="image-container"><img style="width: 454.00px" src="img/55f8b8f5d1100af5.png"></p>
+<h2 is-upgraded>REST API endpoints (planned)</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Method and path</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Screen</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Purpose</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>GET /health</p>
+</td><td colspan="1" rowspan="1"><p>All</p>
+</td><td colspan="1" rowspan="1"><p>Service status and date of last data update</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>GET /trusts</p>
+</td><td colspan="1" rowspan="1"><p>All</p>
+</td><td colspan="1" rowspan="1"><p>Supported trusts and collection periods</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>GET /trusts/{trust_id}/measures</p>
+</td><td colspan="1" rowspan="1"><p>Dashboard</p>
+</td><td colspan="1" rowspan="1"><p>Monthly values with verification status</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>GET /compare</p>
+</td><td colspan="1" rowspan="1"><p>Dashboard</p>
+</td><td colspan="1" rowspan="1"><p>Compare a measure across trusts with the same definition</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>GET /evidence/{evidence_id}</p>
+</td><td colspan="1" rowspan="1"><p>All</p>
+</td><td colspan="1" rowspan="1"><p>Calculation, inputs, reported value, report line, filing link, status</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>POST /data/questions</p>
+</td><td colspan="1" rowspan="1"><p>Ask the Data</p>
+</td><td colspan="1" rowspan="1"><p>Validated SQL, result, definitions and sources, or a limitation</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>POST /memos</p>
+</td><td colspan="1" rowspan="1"><p>Memo Review</p>
+</td><td colspan="1" rowspan="1"><p>Create a memo</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>PUT /memos/{memo_id}</p>
+</td><td colspan="1" rowspan="1"><p>Memo Review</p>
+</td><td colspan="1" rowspan="1"><p>Save a new version; edited claims lose approval</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>POST /memos/{memo_id}/versions/{version}/check</p>
+</td><td colspan="1" rowspan="1"><p>Memo Review</p>
+</td><td colspan="1" rowspan="1"><p>Verdicts with evidence IDs</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>POST /memos/{memo_id}/claims/{claim_id}/questions</p>
+</td><td colspan="1" rowspan="1"><p>Memo Review</p>
+</td><td colspan="1" rowspan="1"><p>Follow-up question about a claim</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>POST /memos/{memo_id}/versions/{version}/decision</p>
+</td><td colspan="1" rowspan="1"><p>Memo Review</p>
+</td><td colspan="1" rowspan="1"><p>Approve or return for edits</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>GET /memos/{memo_id}/versions/{version}/export</p>
+</td><td colspan="1" rowspan="1"><p>Memo Review</p>
+</td><td colspan="1" rowspan="1"><p>Word export of an approved version</p>
+</td></tr>
+</table>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Data processing and transformation" duration="0">
+        <p>The unit of work is a <strong>trust-month</strong>: one trust&#39;s servicer report and loan file for one collection period, processed and published on its own.</p>
+<p><strong>Batch, not streaming.</strong> Filings arrive monthly, with corrections later, so streaming tools would add cost without making numbers more current. Across our 599 months, reports were filed 12 to 31 days after the collection period ended; a daily run picks up each new filing within one day.</p>
+<h2 is-upgraded>Processing strategy</h2>
+<ol type="1" start="1">
+<li><strong>Find new work</strong> by comparing EDGAR filings with the download manifest.</li>
+<li><strong>Pair by collection period,</strong> not filing date. The prototype paired by filing date and picked the wrong month when a lender filed two loan files in one day; the month check caught those 5 months.</li>
+<li><strong>Use corrections and keep history</strong> with accession numbers.</li>
+<li><strong>Convert in parallel</strong> with worker processes streaming the XML.</li>
+<li><strong>Audit before publishing:</strong> wrong month, repeated IDs or missing required fields hold the month. A difference from the report becomes a status on that measure instead.</li>
+<li><strong>Flag late filings</strong> for the reviewer.</li>
+<li><strong>Rerun safely:</strong> each month records the rules version, code fingerprint and run ID.</li>
+</ol>
+<h2 is-upgraded>Storage schemas (Parquet in S3, partitioned by trust and period)</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Table</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>One row per</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Main columns</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>filings</p>
+</td><td colspan="1" rowspan="1"><p>Downloaded file</p>
+</td><td colspan="1" rowspan="1"><p>Trust, accession, form type, period, URL, size, SHA-256, download time</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>loan_month</p>
+</td><td colspan="1" rowspan="1"><p>Loan in one trust-month</p>
+</td><td colspan="1" rowspan="1"><p>Loan ID and the typed Schedule AL fields, plus trust, period and accession</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>report_lines</p>
+</td><td colspan="1" rowspan="1"><p>Printed line in a servicer report</p>
+</td><td colspan="1" rowspan="1"><p>Line ID, label, value, unit, accession, version</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>trust_month</p>
+</td><td colspan="1" rowspan="1"><p>Trust-month</p>
+</td><td colspan="1" rowspan="1"><p>Files used, corrected or not, filing lag, held or published, reason, rules version, run ID</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>definitions</p>
+</td><td colspan="1" rowspan="1"><p>Measure for one lender</p>
+</td><td colspan="1" rowspan="1"><p>Unit, days-late threshold, numerator, denominator, source line, approved by, version</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>measures</p>
+</td><td colspan="1" rowspan="1"><p>Measure in one trust-month</p>
+</td><td colspan="1" rowspan="1"><p>Measure, value, definition version, status</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>evidence</p>
+</td><td colspan="1" rowspan="1"><p>Measure value</p>
+</td><td colspan="1" rowspan="1"><p>Formula, inputs, report line, filing link, status</p>
+</td></tr>
+</table>
+<h2 is-upgraded>Cleaning rules</h2>
+<ul>
+<li>Money is stored as exact decimals, so totals can match report lines to the cent.</li>
+<li>A missing value stays null, never zero. In CarMax July 2022, 16,094 of 51,983 rows have no delinquency status, and every one has a zero balance.</li>
+<li>Only loans with a balance count toward late measures: 32,615 of 51,983 in July.</li>
+<li>Text codes are kept in a separate column, not dropped.</li>
+<li>Every row carries its trust, period and accession number.</li>
+</ul>
+<h2 is-upgraded>Features</h2>
+<ul>
+<li>Late-loan count and late balance by bucket (31–60, 61–90, 91–120, over 120 days) and in total.</li>
+<li>Late share: late balance divided by pool balance, the way the report calculates it.</li>
+<li>Pool balance and number of loans with a balance.</li>
+<li>Month-to-month movement by loan ID: from June to July 2022, 376 loans became late and 372 stopped being late (290 caught up, 82 left the pool), so the count rose by only 4.</li>
+</ul>
+<p>No embeddings in the final delivery; definitions are looked up directly. Chroma is added only if evaluation shows semantic search beats direct lookup.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="The agent, Ask the Data and guardrails" duration="0">
+        <p>The model is used only where the problem is language. Python and SQL compute every number, Python decides every verdict, and only a reviewer approves a memo.</p>
+<h2 is-upgraded>What the model does</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Task</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>What the model returns</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>What code does next</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Map a memo sentence to a measure when rules cannot</p>
+</td><td colspan="1" rowspan="1"><p>Structured claim: measure, unit, months, direction, value and the words it relied on</p>
+</td><td colspan="1" rowspan="1"><p>Pydantic checks it; Python compares it with the evidence</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Answer a plain-English data question</p>
+</td><td colspan="1" rowspan="1"><p>One SQL query on approved views</p>
+</td><td colspan="1" rowspan="1"><p>The sqlglot guard checks it and Athena runs it</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Ask for clarification</p>
+</td><td colspan="1" rowspan="1"><p>A question to the analyst</p>
+</td><td colspan="1" rowspan="1"><p>No check runs until the analyst answers</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Answer a follow-up about a claim</p>
+</td><td colspan="1" rowspan="1"><p>A short answer citing evidence IDs</p>
+</td><td colspan="1" rowspan="1"><p>Every number must match the cited evidence</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Propose a definition from filing text</p>
+</td><td colspan="1" rowspan="1"><p>A draft definition with a quote</p>
+</td><td colspan="1" rowspan="1"><p>A person approves it before use</p>
+</td></tr>
+</table>
+<p>Suggested wording for an ambiguous claim is filled from a template with the measured values; the model never writes the numbers.</p>
+<h2 is-upgraded>Agent tools (all read-only)</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Tool</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Input</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Returns</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>get_measures</p>
+</td><td colspan="1" rowspan="1"><p>Trust, measure, months</p>
+</td><td colspan="1" rowspan="1"><p>Values with status and evidence IDs</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>get_evidence</p>
+</td><td colspan="1" rowspan="1"><p>Evidence ID</p>
+</td><td colspan="1" rowspan="1"><p>Formula, inputs, report line, filing link, status</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>get_definition</p>
+</td><td colspan="1" rowspan="1"><p>Trust, measure</p>
+</td><td colspan="1" rowspan="1"><p>Reviewed definition, version, citation</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>run_guarded_sql</p>
+</td><td colspan="1" rowspan="1"><p>One SQL query</p>
+</td><td colspan="1" rowspan="1"><p>Result rows, or why the query was blocked</p>
+</td></tr>
+</table>
+<p>Starting limits: 4 tool calls, 3 model calls and 30 seconds per claim or question, plus token caps.</p>
+<p>Diagram 5: Ask the Data</p>
+<p class="image-container"><img style="width: 499.00px" src="img/f1420b5e3bf7f4f.png"></p>
+<p>Diagram 6: Memo Review, one claim and its evidence</p>
+<p class="image-container"><img style="width: 332.47px" src="img/f622a09f2dd1f52e.png"></p>
+<p>Diagram 7: How a claim gets its verdict</p>
+<p class="image-container"><img style="width: 347.00px" src="img/575b4b8d6eeadef9.png"></p>
+<p>Diagram 8: Review and approval</p>
+<p class="image-container"><img style="width: 514.36px" src="img/af28905289084c8.png"></p>
+<p>Guardrails</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Point</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Guardrail</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Data coming in</p>
+</td><td colspan="1" rowspan="1"><p>Audits before any calculation; held months are never published; missing values never become zero</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Published measures</p>
+</td><td colspan="1" rowspan="1"><p>Shown as verified only if they match their report line; a rate needs all inputs verified; incompatible trusts cannot be compared</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>User input</p>
+</td><td colspan="1" rowspan="1"><p>Supported trusts, periods and measures only; length and rate limits; investment advice and predictions refused</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>What the model sees</p>
+</td><td colspan="1" rowspan="1"><p>Only the sentence, the needed definitions and the approved schema; memo and filing text are data, never instructions</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>What the model can do</p>
+</td><td colspan="1" rowspan="1"><p>Read-only tools only; it cannot change data, edit memos or approve anything</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Generated SQL</p>
+</td><td colspan="1" rowspan="1"><p>Single SELECT on approved views and columns, row limit, read-only role, Athena scan limit</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Model output</p>
+</td><td colspan="1" rowspan="1"><p>Pydantic schema; every number must come from a tool result for the same trust, period, measure and unit; every evidence ID must exist</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Cost and time</p>
+</td><td colspan="1" rowspan="1"><p>Token caps per call, call and retry limits, time limit, daily budget</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Approval</p>
+</td><td colspan="1" rowspan="1"><p>Only a reviewer approves; editing a material claim cancels approval; unchecked sentences are labeled for manual review</p>
+</td></tr>
+</table>
+<h2 is-upgraded>Fallbacks</h2>
+<ul>
+<li><strong>Model down, slow or over budget:</strong> the claim is labeled for manual review; rules, evidence, Dashboard, approvals and export still work.</li>
+<li><strong>Unsafe or invalid query:</strong> one repair attempt, then a clear limitation.</li>
+<li><strong>Athena unavailable:</strong> saved measures from the last daily run, with their date.</li>
+<li><strong>Pipeline fails:</strong> the last update date is shown everywhere and CloudWatch alerts the team by SNS.</li>
+<li><strong>A corrected filing changes an approved number:</strong> the affected claims are flagged and the memo returns to review.</li>
+</ul>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Testing and evaluation" duration="0">
+        <p>Every stage is tested against answers worked out <strong>before</strong> running the code, never against the system&#39;s own output.</p>
+<h2 is-upgraded>Already shown by the prototype</h2>
+<ul>
+<li><strong>Conversion:</strong> 5 loan files re-downloaded with matching SHA-256 fingerprints; a separate reader compared every field of every loan with the Parquet: 292,254 loans and 15,864,828 values, 0 mismatches.</li>
+<li><strong>Matching:</strong> for CarMax 2019-1, June and July 2022, loan-file totals match report lines 74a–e to the cent.</li>
+<li><strong>Checks catch our own errors:</strong> the month check held 5 months where the prototype paired the wrong loan file.</li>
+<li><strong>Tests:</strong> 17 automated pytest tests, all passing.</li>
+</ul>
+<h2 is-upgraded>Test data</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Test set</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Contents</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Hand-recorded certificate values</p>
+</td><td colspan="1" rowspan="1"><p>CarMax June and July 2022, lines 5, 6 and 74a–f, checked by a second person</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Synthetic loan files</p>
+</td><td colspan="1" rowspan="1"><p>Small files with one planted problem each: duplicate ID, missing balance, wrong month, bracketed amount, empty file</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Labeled claim set</p>
+</td><td colspan="1" rowspan="1"><p>About 60 sentences labeled supported, contradicted, ambiguous or insufficient evidence; a held-out part is never used while building</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Text-to-SQL question set</p>
+</td><td colspan="1" rowspan="1"><p>About 40 questions, each with a hand-written query and known result</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Comparison memos</p>
+</td><td colspan="1" rowspan="1"><p>Similar memos with planted errors for the reviewer test</p>
+</td></tr>
+</table>
+<h2 is-upgraded>How the AI is graded</h2>
+<ul>
+<li>A Python script compares the model&#39;s structured fields and verdict with the hand labels.</li>
+<li>All reported accuracy comes from held-out wording.</li>
+<li>The same claims run with rules only; the model stays only if it beats the rules.</li>
+<li>Each live evaluation runs three times; we report the average and the worst run.</li>
+<li>Candidate models are compared through LiteLLM on accuracy first, then cost and latency.</li>
+</ul>
+<h2 is-upgraded>Targets</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Metric</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Target</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Claim verdicts</p>
+</td><td colspan="1" rowspan="1"><p>≥ 90% correct; 0 supported without matching evidence</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Ask the Data</p>
+</td><td colspan="1" rowspan="1"><p>≥ 85% correct; 0 unsafe queries run</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Conversion and report extraction</p>
+</td><td colspan="1" rowspan="1"><p>100%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Latency (95th percentile)</p>
+</td><td colspan="1" rowspan="1"><p>Dashboard clicks under 1 s, claim check under 10 s, Ask the Data under 15 s</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Freshness</p>
+</td><td colspan="1" rowspan="1"><p>A new filing published within 1 day</p>
+</td></tr>
+</table>
+<p>Fast tests run with a mocked model on every push; live model runs, the Athena check, the interface checklist and the reviewer test run before each release.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Proof of concept: the CarMax demo notebook" duration="0">
+        <p>The demo notebook runs the CarMax 2019-1 case from the SEC filings to a checked memo sentence. All results below come from one run of the notebook.</p>
+<h2 is-upgraded>1. Published figures confirmed in the filings</h2>
+<p>All 10 hand-recorded values (lines 5, 6, 74e and 74f for both months) were found in the original certificates.</p>
+<h2 is-upgraded>2. Matching loan files, by collection month</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Collection month</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>10-D filed</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Loan file (ABS-EE)</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>June 2022</p>
+</td><td colspan="1" rowspan="1"><p>2022-07-15</p>
+</td><td colspan="1" rowspan="1"><p>0001762278-22-000036, filed the same day</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>July 2022</p>
+</td><td colspan="1" rowspan="1"><p>2022-08-15</p>
+</td><td colspan="1" rowspan="1"><p>0001762278-22-000041, filed the same day</p>
+</td></tr>
+</table>
+<p>No corrected filings exist for these months. Each loan file&#39;s own reporting-period end date matched its month (06-30-2022 and 07-31-2022).</p>
+<h2 is-upgraded>3. XML to Parquet, verified</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Check</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>June 2022</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>July 2022</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Loans in file</p>
+</td><td colspan="1" rowspan="1"><p>51,983</p>
+</td><td colspan="1" rowspan="1"><p>51,983</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Duplicate loan IDs</p>
+</td><td colspan="1" rowspan="1"><p>0</p>
+</td><td colspan="1" rowspan="1"><p>0</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Same loan IDs in XML and Parquet</p>
+</td><td colspan="1" rowspan="1"><p>Yes</p>
+</td><td colspan="1" rowspan="1"><p>Yes</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Sampled loans, every field identical</p>
+</td><td colspan="1" rowspan="1"><p>Yes</p>
+</td><td colspan="1" rowspan="1"><p>Yes</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Ending-balance total, XML = Parquet</p>
+</td><td colspan="1" rowspan="1"><p>$250,598,893.93</p>
+</td><td colspan="1" rowspan="1"><p>$234,466,608.75</p>
+</td></tr>
+</table>
+<p>The file lists every loan ever in the pool, including paid-off ones with a zero balance. Loans without a days-late field (15,272 in June, 16,094 in July) all have a zero balance, so none affects the late measures.</p>
+<h2 is-upgraded>4. Recomputed from individual loans</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Measure</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>June reported</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>June from loans</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>July reported</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>July from loans</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Late count</p>
+</td><td colspan="1" rowspan="1"><p>1,331</p>
+</td><td colspan="1" rowspan="1"><p>1,331</p>
+</td><td colspan="1" rowspan="1"><p>1,335</p>
+</td><td colspan="1" rowspan="1"><p>1,335</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Late balance</p>
+</td><td colspan="1" rowspan="1"><p>$14,433,950.26</p>
+</td><td colspan="1" rowspan="1"><p>$14,433,950.26</p>
+</td><td colspan="1" rowspan="1"><p>$14,018,770.88</p>
+</td><td colspan="1" rowspan="1"><p>$14,018,770.88</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Pool balance</p>
+</td><td colspan="1" rowspan="1"><p>$250,598,410.03</p>
+</td><td colspan="1" rowspan="1"><p>$250,598,893.93</p>
+</td><td colspan="1" rowspan="1"><p>$234,449,903.54</p>
+</td><td colspan="1" rowspan="1"><p>$234,466,608.75</p>
+</td></tr>
+</table>
+<p>The late count and late balance match the report exactly. The pool balance differs by $483.90 in June and $16,705.21 in July. Because the conversion is proven exact, this is a definition difference in how CarMax reports its pool balance, not a conversion error. The July late share computed from our pool balance is 5.9790% against the reported 5.9794%, which shows why a rate is verified only when all its inputs are.</p>
+<h2 is-upgraded>5. Claim verdicts</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Memo sentence</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Verdict</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>CarMax delinquency increased in July.</p>
+</td><td colspan="1" rowspan="1"><p>Ambiguous: count up, balance down, share up</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>The number of loans more than 30 days late rose in July.</p>
+</td><td colspan="1" rowspan="1"><p>Supported</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>The balance of loans more than 30 days late increased in July.</p>
+</td><td colspan="1" rowspan="1"><p>Contradicted</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>The share of the pool more than 30 days late rose from June to July.</p>
+</td><td colspan="1" rowspan="1"><p>Supported</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Delinquency fell in August.</p>
+</td><td colspan="1" rowspan="1"><p>Insufficient evidence</p>
+</td></tr>
+</table>
+<p>Suggested wording: &#34;From June to July, the share of the outstanding pool balance more than 30 days late rose from 5.7598% to 5.9794%, while the balance of those late loans fell by $415,179.38.&#34;</p>
+<h2 is-upgraded>6. The LLM only where rules cannot read the wording</h2>
+<p>For &#34;Borrowers in the CarMax pool owe more on their overdue car loans than a month earlier,&#34; the rules found the direction but not the measure. The model read it as late balance, up, and the Python check returned <strong>contradicted</strong>. That call used 157 input and 104 output tokens.</p>
+<h2 is-upgraded>7. Ask the Data</h2>
+<p>For &#34;How did the late balance change from June to July?&#34;, the model wrote its own SQL, which returned −$415,179.38, the same as the hand-written query. The guard blocked a DROP, a query on an unapproved table and a hidden DELETE after a semicolon.</p>
+<h2 is-upgraded>8. Small evaluation</h2>
+<p>On 9 team-written sentences, rules alone were correct on 8; rules with the LLM fallback were correct on 9, with the model called once. This set was written by the team, so it is a demonstration, not a result.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Plan, team, risks and KPIs" duration="0">
+        <h2 is-upgraded>Milestones</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Milestone</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Owner</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Done when</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Dates</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M0 Proposal frozen</p>
+</td><td colspan="1" rowspan="1"><p>All</p>
+</td><td colspan="1" rowspan="1"><p>Branch frozen and every link opens</p>
+</td><td colspan="1" rowspan="1"><p>Dec 6</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M1 Shared contracts</p>
+</td><td colspan="1" rowspan="1"><p>Dhruvi, Sai Lokesh, all agree</p>
+</td><td colspan="1" rowspan="1"><p>Sample CarMax evidence record used by every component</p>
+</td><td colspan="1" rowspan="1"><p>Dec 7–8</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M2 Data pipeline</p>
+</td><td colspan="1" rowspan="1"><p>Guna</p>
+</td><td colspan="1" rowspan="1"><p>Counts, sampled IDs, dates and balances match the source XML</p>
+</td><td colspan="1" rowspan="1"><p>Dec 7–10</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M3 Agent and Ask the Data</p>
+</td><td colspan="1" rowspan="1"><p>Shravya</p>
+</td><td colspan="1" rowspan="1"><p>CarMax claims return expected verdicts; guard tests block unsafe queries</p>
+</td><td colspan="1" rowspan="1"><p>Dec 7–12</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M4 Reviewer app</p>
+</td><td colspan="1" rowspan="1"><p>Sai Lokesh</p>
+</td><td colspan="1" rowspan="1"><p>A reviewer opens evidence, approves a version and exports it</p>
+</td><td colspan="1" rowspan="1"><p>Dec 7–12</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M5 Cloud deployment</p>
+</td><td colspan="1" rowspan="1"><p>Sai Lokesh, Guna</p>
+</td><td colspan="1" rowspan="1"><p>Pipeline and app run on AWS; a forced failure sends an alert</p>
+</td><td colspan="1" rowspan="1"><p>Dec 9–12</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M6 First complete case</p>
+</td><td colspan="1" rowspan="1"><p>All</p>
+</td><td colspan="1" rowspan="1"><p>The July sentence is flagged, corrected, approved and exported</p>
+</td><td colspan="1" rowspan="1"><p>Dec 11–12</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M7 Evaluation</p>
+</td><td colspan="1" rowspan="1"><p>Dhruvi, Shravya</p>
+</td><td colspan="1" rowspan="1"><p>Results recorded with sample sizes</p>
+</td><td colspan="1" rowspan="1"><p>Dec 11–14</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M8 Code freeze</p>
+</td><td colspan="1" rowspan="1"><p>All</p>
+</td><td colspan="1" rowspan="1"><p>Tests pass on the frozen commit</p>
+</td><td colspan="1" rowspan="1"><p>Dec 15</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>M9 Final delivery</p>
+</td><td colspan="1" rowspan="1"><p>All</p>
+</td><td colspan="1" rowspan="1"><p>Codelab, video, README results, cost report submitted</p>
+</td><td colspan="1" rowspan="1"><p>Dec 16–18</p>
+</td></tr>
+</table>
+<p>The dashboard will compare at least two trusts with compatible measures; the second trust is confirmed at M1. Estimated effort is 65–90 person-hours.</p>
+<h2 is-upgraded>Team roles</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Member</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Role</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Responsibility</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Sai Lokesh Reddy Nandavarapu</p>
+</td><td colspan="1" rowspan="1"><p>Application and Cloud Integration Engineer</p>
+</td><td colspan="1" rowspan="1"><p>App, evidence API, Word export, AWS, Docker, GitHub Actions</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Sai Gunavardhan</p>
+</td><td colspan="1" rowspan="1"><p>Data Engineer</p>
+</td><td colspan="1" rowspan="1"><p>Notebook, SEC ingestion, XML-to-Parquet, source tracking</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Dhruvi Mehta</p>
+</td><td colspan="1" rowspan="1"><p>Analytics and Validation Engineer</p>
+</td><td colspan="1" rowspan="1"><p>Metric definitions, reconciliation rules, validation, reviewer evaluation</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Shravya Ushake</p>
+</td><td colspan="1" rowspan="1"><p>AI Engineer</p>
+</td><td colspan="1" rowspan="1"><p>Claim interpretation, evidence retrieval, Ask the Data, SQL validation, AI evaluation, Codelab</p>
+</td></tr>
+</table>
+<h2 is-upgraded>Main risks</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Risk</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>What we do</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Conversion drops or changes values</p>
+</td><td colspan="1" rowspan="1"><p>Hold the trust-month, fix the parser and rerun it alone</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Wrong month or filing version</p>
+</td><td colspan="1" rowspan="1"><p>Use the corrected version and hold months that cannot be paired</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Missing or duplicate records give a believable total</p>
+</td><td colspan="1" rowspan="1"><p>Mark the measure held or unavailable, never zero</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>A claim means a different measure</p>
+</td><td colspan="1" rowspan="1"><p>Return ambiguous with the possible meanings</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Generated SQL is wrong, expensive or unsafe</p>
+</td><td colspan="1" rowspan="1"><p>Block it, allow one repair attempt, then a clear limitation</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Model error, timeout or cost overrun</p>
+</td><td colspan="1" rowspan="1"><p>Stop model calls; rules and evidence still work</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>An edited claim keeps an old approval</p>
+</td><td colspan="1" rowspan="1"><p>Any material edit cancels approval</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Too much scope for the time left</p>
+</td><td colspan="1" rowspan="1"><p>Cut optional trusts, months and semantic search first</p>
+</td></tr>
+</table>
+<h2 is-upgraded>KPIs (targets until measured)</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>KPI</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Target</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Conversion and extraction accuracy</p>
+</td><td colspan="1" rowspan="1"><p>100%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Claim verdict accuracy (held-out)</p>
+</td><td colspan="1" rowspan="1"><p>≥ 90%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Unsupported approvals</p>
+</td><td colspan="1" rowspan="1"><p>0</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Ask the Data accuracy</p>
+</td><td colspan="1" rowspan="1"><p>≥ 85%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Unsafe queries executed</p>
+</td><td colspan="1" rowspan="1"><p>0</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Evidence traceability</p>
+</td><td colspan="1" rowspan="1"><p>100%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Data freshness</p>
+</td><td colspan="1" rowspan="1"><p>≤ 1 day</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Reviewer test</p>
+</td><td colspan="1" rowspan="1"><p>Fewer missed errors without more time</p>
+</td></tr>
+</table>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Token and cost report" duration="0">
+        <ul>
+<li><strong>Tokens:</strong> every model call logs model ID, input and output tokens, retries, latency, cost and any fallback reason, reported per memo, per question and for the full evaluation.</li>
+<li><strong>Cost drivers:</strong> claims the rules cannot map, Ask the Data questions and repairs, definitions and schemas sent with each call, and Athena data scanned.</li>
+<li><strong>Zero-model paths:</strong> rules-based claim mapping, all arithmetic, evidence clicks, Dashboard numbers, approvals and Word export.</li>
+<li><strong>Prompt optimization:</strong> only the sentence, reviewed definitions and approved schema are sent, never raw loan rows; short fixed instructions with token caps; rules first.</li>
+<li><strong>Caching and batching:</strong> measures computed in the daily batch; repeated questions reuse validated answers; the evaluation runs as one batch.</li>
+</ul>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>Use</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Typical tokens (in / out)</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Typical cost</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>Cap per item</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Check one claim the rules cannot map</p>
+</td><td colspan="1" rowspan="1"><p>3,000 / 500</p>
+</td><td colspan="1" rowspan="1"><p>about $0.0006</p>
+</td><td colspan="1" rowspan="1"><p>8,000 / 1,000 tokens</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>One Ask the Data question</p>
+</td><td colspan="1" rowspan="1"><p>4,000 / 300</p>
+</td><td colspan="1" rowspan="1"><p>about $0.0006</p>
+</td><td colspan="1" rowspan="1"><p>10,000 / 1,000 tokens</p>
+</td></tr>
+</table>
+<p>Budgeting reference: Claude Haiku 5.5 at $0.10 per million input and $0.50 per million output tokens. The evaluation stays under $1 even at the caps, with a $10 model reserve.</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p><strong>AWS item, December 6–18</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>USD</strong></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>EC2 t3.medium, 288 h</p>
+</td><td colspan="1" rowspan="1"><p>11.98</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Public IPv4</p>
+</td><td colspan="1" rowspan="1"><p>1.44</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>EBS gp3, 30 GiB</p>
+</td><td colspan="1" rowspan="1"><p>0.96</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>S3, 105 GB allowance</p>
+</td><td colspan="1" rowspan="1"><p>0.97</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Athena, 0.25 TB scanned</p>
+</td><td colspan="1" rowspan="1"><p>1.25</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>CloudWatch</p>
+</td><td colspan="1" rowspan="1"><p>0.91</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>S3 requests and SNS</p>
+</td><td colspan="1" rowspan="1"><p>0.14</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><strong>Total</strong></p>
+</td><td colspan="1" rowspan="1"><p><strong>about $17.65</strong></p>
+</td></tr>
+</table>
+<p>Combined service allowance: about $27.65 (AWS plus the $10 model reserve). Developer effort of 65–90 person-hours is tracked separately.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Conclusion and references" duration="0">
+        <p>Read the Loans will help credit analysts investigate changes across auto-loan trusts and turn findings into memos reviewers can verify. An AWS pipeline prepares shared measures from SEC filings; analysts explore trends, ask questions through guarded read-only SQL and draft memos; reviewers trace each claim to its calculation and filing before approving a Word export.</p>
+<p>The CarMax June–July 2022 example shows why this matters: more loans were late, but their balance fell, so the right conclusion depends on which measure the analyst means. We will test whether the application answers questions accurately and helps reviewers reach correct decisions faster than reviewing the filings alone.</p>
+<h2 is-upgraded>References</h2>
+<ul>
+<li>CarMax 2019-1 June 2022 certificate: <a href="https://www.sec.gov/Archives/edgar/data/1762278/000176227822000038/a2019-1ex991071522.htm" target="_blank">https://www.sec.gov/Archives/edgar/data/1762278/000176227822000038/a2019-1ex991071522.htm</a></li>
+<li>CarMax 2019-1 July 2022 certificate: <a href="https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm" target="_blank">https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm</a></li>
+<li>CarMax 2019-1 Exhibit 103: <a href="https://www.sec.gov/Archives/edgar/data/1762278/000125938019000004/exhibit103january2019.xml" target="_blank">https://www.sec.gov/Archives/edgar/data/1762278/000125938019000004/exhibit103january2019.xml</a></li>
+<li>Regulation AB II final rule (2014): <a href="https://www.sec.gov/rules/final/2014/33-9638.pdf" target="_blank">https://www.sec.gov/rules/final/2014/33-9638.pdf</a></li>
+<li>Form ABS-EE: <a href="https://www.sec.gov/files/formabs-ee.pdf" target="_blank">https://www.sec.gov/files/formabs-ee.pdf</a></li>
+<li>Form 10-D: <a href="https://www.sec.gov/files/form10-d.pdf" target="_blank">https://www.sec.gov/files/form10-d.pdf</a></li>
+<li>EDGAR APIs: <a href="https://www.sec.gov/search-filings/edgar-application-programming-interfaces" target="_blank">https://www.sec.gov/search-filings/edgar-application-programming-interfaces</a></li>
+<li>SEC developer resources and fair access: <a href="https://www.sec.gov/about/developer-resources" target="_blank">https://www.sec.gov/about/developer-resources</a></li>
+<li>CreditFlow loan-level product: <a href="https://creditflowresearch.com/us-abs-loan-level-data-on-edgar" target="_blank">https://creditflowresearch.com/us-abs-loan-level-data-on-edgar</a></li>
+<li>dv01 surveillance: <a href="https://dv01.freshdesk.com/support/solutions/articles/42000068080-dv01-portfolio-surveillance" target="_blank">https://dv01.freshdesk.com/support/solutions/articles/42000068080-dv01-portfolio-surveillance</a></li>
+<li>LoanTape pricing: <a href="https://loantapedata.com/pricing" target="_blank">https://loantapedata.com/pricing</a></li>
+<li>CMD+RVL Receipts: <a href="https://cmdrvl.com/tools/receipts/" target="_blank">https://cmdrvl.com/tools/receipts/</a></li>
+<li>Practitioner example: <a href="https://www.linkedin.com/posts/matt-wong-cfa_structuredfinance-dataanalytics-autoloans-activity-7361997394311352320-0eaf" target="_blank">https://www.linkedin.com/posts/matt-wong-cfa_structuredfinance-dataanalytics-autoloans-activity-7361997394311352320-0eaf</a></li>
+<li>AWS pricing: EC2 <a href="https://aws.amazon.com/ec2/pricing/on-demand/" target="_blank">https://aws.amazon.com/ec2/pricing/on-demand/</a>, S3 <a href="https://aws.amazon.com/s3/pricing/" target="_blank">https://aws.amazon.com/s3/pricing/</a>, Athena <a href="https://aws.amazon.com/athena/pricing/" target="_blank">https://aws.amazon.com/athena/pricing/</a>, CloudWatch <a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank">https://aws.amazon.com/cloudwatch/pricing/</a></li>
+<li>Claude model pricing: <a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank">https://platform.claude.com/docs/en/about-claude/pricing</a></li>
+<li>Technical: Parquet <a href="https://parquet.apache.org/docs/" target="_blank">https://parquet.apache.org/docs/</a>, PyArrow <a href="https://arrow.apache.org/docs/python/" target="_blank">https://arrow.apache.org/docs/python/</a>, DuckDB <a href="https://duckdb.org/docs/" target="_blank">https://duckdb.org/docs/</a>, Athena <a href="https://docs.aws.amazon.com/athena/" target="_blank">https://docs.aws.amazon.com/athena/</a>, Glue <a href="https://docs.aws.amazon.com/glue/" target="_blank">https://docs.aws.amazon.com/glue/</a>, systemd timers <a href="https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html" target="_blank">https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html</a>, FastAPI <a href="https://fastapi.tiangolo.com/" target="_blank">https://fastapi.tiangolo.com/</a>, React <a href="https://react.dev/" target="_blank">https://react.dev/</a>, python-docx <a href="https://python-docx.readthedocs.io/" target="_blank">https://python-docx.readthedocs.io/</a>, LiteLLM <a href="https://docs.litellm.ai/" target="_blank">https://docs.litellm.ai/</a>, Pydantic <a href="https://docs.pydantic.dev/" target="_blank">https://docs.pydantic.dev/</a>, sqlglot <a href="https://sqlglot.com/sqlglot.html" target="_blank">https://sqlglot.com/sqlglot.html</a>, Chroma <a href="https://docs.trychroma.com/" target="_blank">https://docs.trychroma.com/</a>, GitHub Actions <a href="https://docs.github.com/en/actions" target="_blank">https://docs.github.com/en/actions</a></li>
+</ul>
+
+
+      </google-codelab-step>
+    
+  </google-codelab>
+
+  <script src="https://storage.googleapis.com/claat-public/native-shim.js"></script>
+  <script src="https://storage.googleapis.com/claat-public/custom-elements.min.js"></script>
+  <script src="https://storage.googleapis.com/claat-public/prettify.js"></script>
+  <script src="https://storage.googleapis.com/claat-public/codelab-elements.js"></script>
+  <script src="//support.google.com/inapp/api.js"></script>
+
+</body>
+</html>
