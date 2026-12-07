@@ -353,11 +353,67 @@ stateDiagram-v2
 
 ### 5.5 LLM integration strategy
 
+The model is used only where the problem is language. Memo sentences and analyst questions can be written in many ways, and the same words can mean different measures. For example, "delinquency increased" can mean more late loans, a larger late balance or a larger late share. Code cannot reliably map every wording to the right measure. Everything after that mapping is done by code: Python and SQL compute every number, Python decides every verdict, and only a reviewer approves a memo.
+
+**What the model does, and what code does next**
+
+| Task | Why code alone is not enough | What the model returns | What code does next |
+| --- | --- | --- | --- |
+| Map a memo sentence to a measure, when the rules cannot | Analysts phrase the same claim many ways ("more borrowers fell behind", "delinquency rose") | A structured claim: measure, unit, months, direction, value, and the exact words it relied on | Pydantic checks the structure, then Python compares the claim with the evidence (Diagram 7) |
+| Answer a plain-English data question (Ask the Data) | The question has to be turned into a correct query on our tables | One SQL query on the approved views | The sqlglot guard checks the query, Athena runs it, and the result is shown with the SQL and sources (Diagram 5) |
+| Ask for clarification | Some sentences leave out the trust or the months | A clarifying question to the analyst | No check runs until the analyst answers |
+| Answer a follow-up question about a selected claim | Reviewers ask "why is this ambiguous?" in their own words | A short answer that cites evidence IDs | Every number in the answer must match the cited evidence, or the answer is blocked (5.6) |
+| Propose a definition from filing text | Lenders describe their measures in prose | A draft definition with a quoted citation | A person must approve it before it is used anywhere |
+
+Suggested wording for an ambiguous claim is filled in from a template with the measured values, for example "four more loans were over 30 days late, but their balance fell by $415,179.38". The model never writes the numbers in it.
+
+**Prompt design**
+
+- **Short fixed instructions.** Each task has its own instruction text. It states the task, the list of approved measures, the output format and four rules: never calculate a number, never invent a measure, ask when the sentence is unclear, and return "insufficient evidence" when unsure.
+- **Only the needed context.** A call receives the selected sentence, the trust and months of the memo, the reviewed definitions for the measures involved and, for Ask the Data, the approved view schemas with column descriptions. It never receives raw loan rows.
+- **Structured output.** The model must answer through a tool call whose arguments follow a JSON schema generated from our Pydantic models. Temperature is set to 0.
+- **Examples from the development set only.** A few labeled examples, such as the CarMax July 2022 sentence, are included in the instructions. They come from the development part of the labeled set, never from the held-out test part (5.7).
+- **Versioned prompts.** Each prompt has a version ID, stored with every call, so each evaluation result is tied to the exact prompt that produced it.
+
+**Retrieval (RAG)**
+
+The model answers from retrieved records, not from its own memory. Retrieval in the final delivery is a direct lookup: `get_definition` returns the reviewed definition for one trust and measure, with its source line and version, and `get_evidence` returns the formula, inputs and filing link for one value. This is exact and costs nothing. A vector database (Chroma) is added only if evaluation shows that semantic search finds the right Exhibit 103 passage more often than direct lookup (5.4).
+
+**Agentic workflow**
+
+The agent is a plain Python loop. The model chooses a tool, our code runs it, the result goes back to the model, and the loop ends when the model returns a structured answer or a clarifying question. All four tools are read-only:
+
+| Tool | Input | Returns | Reads from |
+| --- | --- | --- | --- |
+| `get_measures` | Trust, measure, months | Values with their status and evidence IDs | `measures` table |
+| `get_evidence` | Evidence ID | Formula, input values, report line, filing link, status | `evidence` table |
+| `get_definition` | Trust, measure | Reviewed definition, version, citation | `definitions` table |
+| `run_guarded_sql` | One SQL query | Result rows, or the reason the query was blocked | Approved read-only views, through the sqlglot guard and Athena |
+
+An agent is used, rather than one fixed prompt, because the steps differ by case. A sentence about a share needs the definition and two months of measures. A question that leaves out the months needs a clarifying question first. The loop stays short and bounded. Our starting limits are 4 tool calls, 3 model calls and 30 seconds per claim or question, plus the token caps in §10. We will tune these limits during evaluation.
+
+**API usage pattern**
+
+- Only the api container calls the model, through the provider's official Python SDK. The API key is stored as a server secret and never reaches the browser.
+- Rules run first. Only claims the rules cannot map, and Ask the Data questions, reach the model.
+- Each call has a timeout and at most one retry for a temporary error. After that, the fallback in 5.6 applies.
+- Every call is logged with model ID, prompt version, input and output tokens, latency, cost, retries and the reason for any fallback (§10).
+- The same sentence or question, on the same data version and prompt version, reuses the saved validated result instead of calling the model again.
+- LiteLLM is used only in evaluation, to run the same test set against several candidate models. We choose the model with the best accuracy, then compare cost and latency. Claude Haiku 5.5 is our budgeting reference.
+
 ### 5.6 Guardrails and fallbacks
 
 ### 5.7 Evaluation and testing
 
 Every stage is tested against answers we worked out **before** running the code, never against the system's own output. Each check has a fixed pass rule, and a failure stops the release.
+
+**What our prototype has already shown**
+
+- **Conversion.** Our gold check re-downloaded 5 loan files: one month from each of the 4 lenders, plus CarMax July 2022. Each file's SHA-256 fingerprint matched the one recorded at first download. A separate reader went through the original XML and compared every field of every loan with the stored Parquet: **292,254 loans and 15,864,828 values, with 0 mismatches**.
+- **Matching.** For CarMax 2019-1, June and July 2022, our loan-file totals match the servicer report's late-loan lines 74a–e to the cent. For example, July has 835 loans 31 to 60 days late with a balance of $8,500,588.72, the same as the report.
+- **Our checks catch our own errors.** The month check held 5 months where our prototype paired a report with the wrong month's loan file. The bug was ours, and the check found it.
+- **Tests.** The prototype has 17 automated tests (pytest), and all 17 pass. They cover parsing a sample SEC loan file, safe file writing, reading report numbers and labels, the matching rules (including rejecting an equal number found in the wrong place and a wrong-month file), request spacing for SEC limits, and month numbering.
+- **Reproducibility.** Every processed month records the rules version, a fingerprint of the code and the run ID, so any result can be traced to the code that produced it.
 
 **Test data we build first**
 
@@ -384,17 +440,38 @@ Every stage is tested against answers we worked out **before** running the code,
 | 8. Ask the Data | Each test question returns the same result as its hand-written SQL; unsafe queries are blocked | Results compared row by row; guard tests try UPDATE, DROP, two statements, unapproved tables and no row limit | ≥ 85% correct answers; 0 unsafe queries run | Shravya |
 | 9. Model limits | Call, token, time and cost caps stop the model; a timeout or provider error returns a clear limitation | pytest with a mocked model that is slow, fails or returns bad output | Every cap holds; no unchecked answer is shown | Shravya |
 | 10. API | Every endpoint in 5.3 returns the right status and data; editing an approved claim cancels its approval | pytest with the FastAPI test client | All endpoint tests pass | Sai Lokesh |
-| 11. User interface | A reviewer can open a figure's evidence, see a flagged claim, approve a version and export it | Written checklist run by a teammate who did not build the screen, before each release | Every step on the checklist works | Sai Lokesh |
-| 12. Word export | The exported memo is the approved version, every figure is present, and every filing link opens the right SEC page | pytest reads the file back with python-docx and checks each link | Text matches the approved version; all links work | Sai Lokesh |
+| 11. User interface | A reviewer can open the evidence for a loan-performance number, see a flagged claim, approve a version and export it | Written checklist run by a teammate who did not build the screen, before each release | Every step on the checklist works | Sai Lokesh |
+| 12. Word export | The exported memo is the approved version, every loan-performance number is present, and every filing link opens the right SEC page | pytest reads the file back with python-docx and checks each link | Text matches the approved version; all links work | Sai Lokesh |
 | 13. Infrastructure | Containers start from a clean deploy; the daily run completes; a forced failure sends an alert | GitHub Actions deploy, health check endpoint, deliberate failure | App and pipeline healthy; SNS email received | Sai Lokesh, Guna |
 | 14. End to end | One run from filing to Word export on the CarMax case: the July sentence is flagged as ambiguous, corrected, approved and exported | Scripted run of the whole path | Every step gives the expected result | All |
 | 15. Reviewer test | Reviewers check comparable memos by hand and with the tool | Timed sessions with planted errors | We report missed errors, false alarms, minutes per memo and sample size | Dhruvi |
 
+**How the AI is graded**
+
+- **Automatic grader.** The model returns structured fields, so a Python script compares each field (measure, unit, months, direction, value) and the verdict with the hand label. No language model grades another model.
+- **Held-out wording.** About one third of the labeled claims are used while writing prompts. The other two thirds use different wording and are never shown to the prompt writers. All reported accuracy comes from this held-out part.
+- **Rules baseline.** The same held-out claims are run with rules only. The model stays only if it beats the rules on unseen wording.
+- **Repeated runs.** Each live evaluation runs three times, and we report the average and the worst run.
+- **Model choice.** The same sets are run on several candidate models through LiteLLM. We pick on accuracy first, then cost and latency.
+- **Follow-up answers.** Each is scored with a short rubric: it cites evidence, every number matches the evidence, and it makes no unsupported statement.
+- **Attack set for Ask the Data.** Besides the guard tests in stage 8, questions ask the agent to show the database schema, query tables outside the approved views, scan far too much data, or follow instructions hidden in the question. Every one must be blocked.
+
 **When the tests run**
 
 - **On every push** (GitHub Actions): stages 1–6, 8's guard tests, 9 and 10, with a mocked model, so they are fast, free and need no AWS account.
+- **After the tests pass on `main`:** Docker images are built, pushed to Docker Hub and deployed to EC2 through the OIDC role (Diagram 3). Nothing is deployed from a failing commit.
 - **Before each release:** an Athena check, in which a fixed fixture is run through the deployed Athena queries and its counts, balances and shares are compared with the hand-recorded expected values using the stage 5 pass rules, so differences between DuckDB and Athena in SQL behavior, decimal precision or Parquet types are caught; live model runs for stages 7 and 8 on the held-out sets; the interface checklist; the Word export check; and the deploy test.
 - **Before the code freeze (December 15):** the end-to-end run and the reviewer test. Results go into §9 with their sample sizes.
+- **Live model runs** cost money, so a person starts them as a separate GitHub Actions workflow. Results are saved in the repository with the prompt version and model ID.
+
+**Metrics**
+
+| Metric | How we measure it | Target |
+| --- | --- | --- |
+| Accuracy | The pass rules above: verdicts, Ask the Data answers, conversion and report extraction | As in §9.1: at least 90% correct verdicts, at least 85% Ask the Data, 100% conversion and extraction |
+| Latency | Time per request from the API logs, reported as median and 95th percentile | Dashboard clicks under 1 second. A claim check under 10 seconds and an Ask the Data answer under 15 seconds, at the 95th percentile |
+| Cost | Token and cost log per claim, per question and per memo, plus AWS billing | Within the caps in §10 |
+| Throughput | Trust-months converted per hour and loan rows per second in the daily batch on EC2. Claims checked per minute in the evaluation | Measured on AWS and reported. A new filing published within 1 day |
 
 ### 5.8 Proof of concept (data prototyping)
 
