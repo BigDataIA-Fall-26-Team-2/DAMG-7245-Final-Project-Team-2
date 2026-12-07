@@ -64,7 +64,21 @@ CarMax in June and July 2022 is our worked example. Bond pricing, trading recomm
 
 ### 4.1 Current challenges
 
+| Challenge | Example and impact |
+| --- | --- |
+| Finding the right files | The loan records, monthly totals and field explanations are in separate filings. For example, CarMax’s June 2022 activity appears in a report filed in July. Matching on filing month alone can pair the wrong records. The 12-trust sample also includes six amended servicer reports and one amended loan file, so the filing version matters. [June CarMax certificate](https://www.sec.gov/Archives/edgar/data/1762278/000176227822000038/a2019-1ex991071522.htm) |
+| Checking large files | The earlier sample contained 97.2 GB of loan XML. A missing loan row or a blank balance treated as zero can distort a calculated total. Even when a total matches the servicer report, reviewers still need checks on individual loan IDs, dates and amounts to verify the conversion. |
+| Comparing definitions | Similar labels can hide different calculations. For example, CarMax’s line 74f expresses delinquency as a share of the pool’s dollar balance. A percentage of loan accounts answers a different question. Any comparison needs the original definition and denominator. [July CarMax certificate, lines 5 and 74](https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm) |
+| Interpreting memo wording and questions | “Delinquency rose in July” could mean more loans were late, more dollars were late, or a larger share of the pool was late. In the CarMax example, the count rose by four, late dollars fell by $415,179.38, and the share rose from 5.7598% to 5.9794%. A reviewer or AI assistant can reach the wrong conclusion by choosing the wrong measure. [June certificate](https://www.sec.gov/Archives/edgar/data/1762278/000176227822000038/a2019-1ex991071522.htm) · [July certificate](https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm) |
+| Tracing calculations and recognizing missing evidence | The $415,179.38 change comes from subtracting two monthly balances, so a reviewer needs both filing lines to reproduce it. The increase of four late loans is a net change. To establish how many loans newly became late, the analyst would need to follow individual loans across periods. |
+
 ### 4.2 Opportunities
+
+A credit analyst preparing a monthly memo notices that CarMax’s late-balance share rose and wants to know whether late dollars rose too. With the filings alone, the analyst opens the June and July reports, finds the late balance in each, and subtracts the two amounts. The app shows both balances side by side, calculates the $415,179.38 decrease, and lets the analyst add the finding to the memo with both filing references attached.
+
+When the reviewer reads that late balances fell by $415,179.38, they would normally reopen both reports, find the same lines, and redo the subtraction. In the app, they click the figure to see both inputs, the calculation, and the filing links beside the sentence. They can approve the claim or request a correction. The portfolio team receives the approved memo with those references.
+
+The opportunity is to avoid looking up and calculating the same figures twice. The analyst can carry the evidence into the draft, and the reviewer can use it to check the claim. We will compare review time and accuracy with the process of checking the memo against the filings by hand.
 
 ## 5. Methodology
 
