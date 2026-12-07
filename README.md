@@ -259,7 +259,31 @@ flowchart TD
     I --> R
 ```
 
-#### Diagram 7: Review and approval (human in the loop)
+#### Diagram 7: How a claim gets its verdict
+
+Diagram 6 ends in one comparison step. This diagram shows that step in detail, using the July 2022 sentence from the introduction.
+
+```mermaid
+flowchart TD
+    A["Structured claim from Diagram 6<br/>example: Delinquency increased in July 2022, CarMax 2019-1"] --> B{"Published evidence for this trust,<br/>these months and this measure?"}
+    B -->|no| I["Insufficient evidence"]
+    B -->|yes| D{"Does the sentence name one measure?<br/>Python rules on the Pydantic claim"}
+    D -->|"yes, count, balance or share"| E{"Value, unit, months and direction all match<br/>the published measure, within its reviewed tolerance?"}
+    E -->|yes| S["Supported"]
+    E -->|"no, wrong value, unit, month or direction"| X["Contradicted"]
+    D -->|"no, delinquency can mean all three"| F["Fetch all three measures for both months<br/>evidence tools, Amazon Athena on Parquet, report line 74"]
+    F --> G["Late loan count: 1,331 to 1,335, up 4<br/>Late balance: down $415,179.38<br/>Share of pool balance: 5.7598% to 5.9794%, up"]
+    G --> H{"Do all three move the same way?"}
+    H -->|"yes, as the memo says"| S
+    H -->|"yes, against the memo"| X
+    H -->|no| M["Ambiguous<br/>suggested cited wording: four more loans were over 30 days late,<br/>but their balance fell by $415,179.38"]
+    S --> R["Reviewer sees the verdict, the figures and the SEC filing links<br/>React evidence panel"]
+    X --> R
+    M --> R
+    I --> R
+```
+
+#### Diagram 8: Review and approval (human in the loop)
 
 ```mermaid
 stateDiagram-v2
@@ -281,11 +305,11 @@ stateDiagram-v2
 | Cleaning and preprocessing | Diagram 2. Parsers type every field, keep money as exact decimals, keep missing values as null (never zero) and keep text codes such as a credit score of “NONE” in a separate column. Audits check duplicate loan IDs, missing required fields and that the loan file covers the report’s month. A trust-month that fails is held with a reason and can be retried on its own |
 | Parallel big-data transformation | Diagram 2. Each trust-month is independent, so a process pool converts loan files to Parquet in parallel. Athena then calculates the measures as SQL across all Parquet partitions |
 | Embedding and vector pipelines | The pilot uses direct lookup of reviewed definitions. If evaluation shows that semantic search finds the right passage more often, Exhibit 103 passages are embedded once per filing version in the batch job and stored in Chroma with trust and version tags |
-| LLM workflows | Diagrams 5 and 6. The agent turns plain-English questions into read-only SQL on approved views, reads memo wording and maps it to an approved measure, retrieves the lender’s definition when wording matters, asks for clarification and answers follow-up questions about a selected claim. Python and SQL do all arithmetic (5.5) |
+| LLM workflows | Diagrams 5, 6 and 7. The agent turns plain-English questions into read-only SQL on approved views, reads memo wording and maps it to an approved measure, retrieves the lender’s definition when wording matters, asks for clarification and answers follow-up questions about a selected claim. Python and SQL do all arithmetic (5.5) |
 | Guardrail and moderation layers | Between the API and the model: input checks before any model call; schema, evidence and limit checks after it. Generated SQL runs only if it is a single SELECT on approved views and columns, within row and scan limits. A citation is accepted only if trust, period, measure, unit and direction all match (5.6) |
-| HITL decision points | Diagram 7. A reviewer approves or returns every memo version; any edit to a material claim cancels approval. A person approves any definition proposed from filing text before it is used. Sentences the tool cannot check are labelled for manual review, never marked verified |
+| HITL decision points | Diagram 8. A reviewer approves or returns every memo version; any edit to a material claim cancels approval. A person approves any definition proposed from filing text before it is used. Sentences the tool cannot check are labelled for manual review, never marked verified |
 | REST API endpoints | Listed below |
-| Front-end application | Diagrams 4 to 7. React app with three screens: Dashboard (trends, comparisons, evidence), Ask the Data (question, SQL, result, sources) and Memo Review (claims marked by verdict, evidence beside each sentence, follow-up questions, approval and Word export). The date the data was last updated is always shown |
+| Front-end application | Diagrams 4 to 8. React app with three screens: Dashboard (trends, comparisons, evidence), Ask the Data (question, SQL, result, sources) and Memo Review (claims marked by verdict, evidence beside each sentence, follow-up questions, approval and Word export). The date the data was last updated is always shown |
 | Deployment and operations | Diagram 3. GitHub Actions tests the code, publishes versioned images to Docker Hub and deploys them to EC2 through an AWS IAM role. CloudWatch collects logs and raises alarms, with SNS notifications |
 
 **REST API endpoints (FastAPI, planned)**
