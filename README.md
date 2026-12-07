@@ -369,6 +369,13 @@ Code decides; the model only reads language. Every number, verdict and approval 
 | Daily pipeline fails or a filing is late | The date the data was last updated, shown on every screen | All previously published measures; the failed trust-month is retried on its own, and CloudWatch sends an SNS alert |
 | A trust-month fails its audits | That month shows as held with its reason | Every other month |
 | Word export fails | An error message; the approved version stays saved | The export can be retried without re-approval |
+| SEC EDGAR is down or rate-limits our requests | Nothing changes for the user; the last update date stays visible | The downloader waits and retries with growing pauses, stays under 8 requests per second, and resumes from the manifest without downloading files twice |
+| The whole pipeline is down for more than a day | A "data may be out of date" warning with the last update date on every screen | All previously published measures, evidence, claim checks and approvals; CloudWatch alerts the team by SNS; a manual backfill command catches up the missed days once it is fixed |
+| The app or the EC2 host goes down | The app is unavailable until it restarts | Containers restart automatically; if the host fails, the same Docker Hub images are redeployed by GitHub Actions; filings, Parquet and evidence in S3 are not affected |
+| A new release breaks the app | The previous working version, after rollback | Every image is versioned on Docker Hub, so the previous version can be redeployed in one step; tests in §5.7 must pass before any deploy |
+| Amazon S3 is unavailable | Saved figures and evidence cannot load; a clear error instead of empty or zero values | Nothing is published from incomplete data; the pipeline stops and retries the affected trust-months later |
+| The memo store fails | Memos cannot be saved or approved until it is restored; no approval is shown that was not saved | The store is backed up daily to S3, and an approval is confirmed to the reviewer only after it is written |
+| A corrected filing changes a figure after a memo was approved | The affected claims are flagged and the memo returns to review | Measures are republished from the corrected version; the earlier version and its accession ID stay on record |
 
 Each guardrail and fallback is tested in §5.7 (stages 3, 6, 7, 8 and 9), including a slow model, a failing model, an invalid answer, an unsafe query and a correct number from the wrong month.
 
