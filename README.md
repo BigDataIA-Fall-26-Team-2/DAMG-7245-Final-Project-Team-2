@@ -343,6 +343,45 @@ stateDiagram-v2
 
 ### 5.7 Evaluation and testing
 
+Every stage is tested against answers we worked out **before** running the code, never against the system's own output. Each check has a fixed pass rule, and a failure stops the release.
+
+**Test data we build first**
+
+| Test set | What it contains | Used for |
+| --- | --- | --- |
+| Hand-recorded certificate values | CarMax 2019-1 June and July 2022, lines 5, 6 and 74a–f, typed by hand from the two filings and checked by a second person | Report extraction, measures and verdicts |
+| Expected measures | Late count 1,331 → 1,335; late balance $14,433,950.26 → $14,018,770.88 (−$415,179.38); late-balance share 5.7598% → 5.9794% (ending pool balance $250,598,410.03 → $234,449,903.54) | Measure and claim tests |
+| Synthetic loan files | Small hand-made XML files, each with one planted problem: duplicate loan ID, missing balance, missing days late, missing date, wrong month, amount in brackets, empty file | Audit and hold rules ([validation spec](docs/validation_spec.md)) |
+| Labeled claim set | About 60 memo sentences, each labeled by hand as supported, contradicted, ambiguous or insufficient evidence: wrong direction, wrong month, wrong unit, mixed measures, and a correct number from the wrong month. A held-out part is never used while building | Agent and rules evaluation |
+| Text-to-SQL question set | About 40 plain-English questions, each with a hand-written SQL query and its known result, run on a fixed sample database (the CarMax Parquet files plus synthetic rows) | Ask the Data evaluation |
+| Comparison memos | Pairs of similar memos with planted errors and correct sentences | Reviewer test |
+
+**What we test at each stage**
+
+| Stage | What we check | How | Pass rule | Owner |
+| --- | --- | --- | --- | --- |
+| 1. Download | Every file in the manifest exists, has the right size and SHA-256 fingerprint, and comes from the right accession; a rerun downloads nothing twice | pytest on the manifest | All files match; no duplicates | Guna |
+| 2. XML to Parquet | Same number of loans; same unique loan IDs; same count of missing values per field; 50 random loans compared field by field; total balances recalculated from the XML with exact decimals | A separate Python script reads the XML directly and compares it with the Parquet files | Every count, sampled field and total matches exactly | Guna, checked by Dhruvi |
+| 3. Audits | Each synthetic file triggers the right hold: duplicate ID, missing value, wrong month, empty file | pytest with the synthetic files | Every planted problem is held with the right reason; nothing becomes zero | Guna, Dhruvi |
+| 4. Report extraction | Parsed amounts, counts, dates and line numbers equal the hand-recorded certificate values | pytest | 100% match, including signs and cents | Guna, checked by Dhruvi |
+| 5. Measures and matching | Late count, late balance and late-balance share calculated from Parquet equal the expected values; each is then compared with its report line | The same SQL runs in DuckDB on every push and in the deployed Athena before each release | **Count:** equal as whole numbers. **Balance:** equal to the cent, or within $2 only where the report prints whole dollars ([validation spec](docs/validation_spec.md)). **Share:** equal at the filing's printed precision (four decimal places for CarMax, e.g. 5.9794%). A known-match case fails the test if any value differs; a deliberately mismatched case must be held with the expected reason | Dhruvi |
+| 6. Data contracts | Evidence records, API requests and responses, and model outputs have the right fields and types | Pydantic models; pytest sends valid and invalid examples | Valid examples pass; invalid ones are rejected with a clear error | All |
+| 7. Claim verdicts | Each labeled sentence gets the right verdict; the agent is compared with the rules-only baseline | pytest with a mocked model on every push; live model runs on the held-out set as one batch | ≥ 90% correct verdicts; 0 claims marked supported without matching evidence | Shravya, labels by Dhruvi |
+| 8. Ask the Data | Each test question returns the same result as its hand-written SQL; unsafe queries are blocked | Results compared row by row; guard tests try UPDATE, DROP, two statements, unapproved tables and no row limit | ≥ 85% correct answers; 0 unsafe queries run | Shravya |
+| 9. Model limits | Call, token, time and cost caps stop the model; a timeout or provider error returns a clear limitation | pytest with a mocked model that is slow, fails or returns bad output | Every cap holds; no unchecked answer is shown | Shravya |
+| 10. API | Every endpoint in 5.3 returns the right status and data; editing an approved claim cancels its approval | pytest with the FastAPI test client | All endpoint tests pass | Sai Lokesh |
+| 11. User interface | A reviewer can open a figure's evidence, see a flagged claim, approve a version and export it | Written checklist run by a teammate who did not build the screen, before each release | Every step on the checklist works | Sai Lokesh |
+| 12. Word export | The exported memo is the approved version, every figure is present, and every filing link opens the right SEC page | pytest reads the file back with python-docx and checks each link | Text matches the approved version; all links work | Sai Lokesh |
+| 13. Infrastructure | Containers start from a clean deploy; the daily run completes; a forced failure sends an alert | GitHub Actions deploy, health check endpoint, deliberate failure | App and pipeline healthy; SNS email received | Sai Lokesh, Guna |
+| 14. End to end | One run from filing to Word export on the CarMax case: the July sentence is flagged as ambiguous, corrected, approved and exported | Scripted run of the whole path | Every step gives the expected result | All |
+| 15. Reviewer test | Reviewers check comparable memos by hand and with the tool | Timed sessions with planted errors | We report missed errors, false alarms, minutes per memo and sample size | Dhruvi |
+
+**When the tests run**
+
+- **On every push** (GitHub Actions): stages 1–6, 8's guard tests, 9 and 10, with a mocked model, so they are fast, free and need no AWS account.
+- **Before each release:** an Athena check, in which a fixed fixture is run through the deployed Athena queries and its counts, balances and shares are compared with the hand-recorded expected values using the stage 5 pass rules, so differences between DuckDB and Athena in SQL behavior, decimal precision or Parquet types are caught; live model runs for stages 7 and 8 on the held-out sets; the interface checklist; the Word export check; and the deploy test.
+- **Before the code freeze (December 15):** the end-to-end run and the reviewer test. Results go into §9 with their sample sizes.
+
 ### 5.8 Proof of concept (data prototyping)
 
 ## 6. Project plan and timeline
