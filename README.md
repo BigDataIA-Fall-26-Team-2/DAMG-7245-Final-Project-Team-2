@@ -341,6 +341,37 @@ stateDiagram-v2
 
 ### 5.6 Guardrails and fallbacks
 
+Code decides; the model only reads language. Every number, verdict and approval comes from Python, SQL or a person, and each layer has its own check so that one failure cannot pass bad data or an unchecked answer to the reviewer.
+
+**Guardrails at each point**
+
+| Point | Guardrail | If it trips |
+| --- | --- | --- |
+| Data coming in | Audits before any calculation: the loan file covers the report's collection period, no duplicate loan IDs, required fields present, corrected filings used when they exist | The trust-month is held with a reason and never published; missing values stay null, never zero |
+| Published measures | A measure is shown as verified only if it matches its report line under the [validation spec](docs/validation_spec.md); a rate needs all its inputs verified; trusts with different definitions cannot be compared | The value is shown with its status (not reconciled or no comparable evidence) and is never used as a verified figure |
+| User input | Only supported trusts, periods and measures; length limit; requests for investment advice, bond prices or predictions are refused | A clear limitation is returned with no model call |
+| What the model sees | Only the selected sentence, the reviewed definitions it needs and the approved view schema. No raw loan rows, no credentials, no other users' memos. Filing text is passed as evidence and is never followed as instructions | Anything outside these inputs is not sent |
+| What the model can do | Read-only tools only. It cannot write SQL that changes data, edit a memo, change a status or approve anything | An attempt to call any other action is rejected and logged |
+| Generated SQL | sqlglot allows only a single SELECT on approved views and columns, with a row limit; a read-only database role; an Athena workgroup scan limit | The query is blocked; one repair attempt, then a clear limitation |
+| Model output | Pydantic schema for every answer; every number must come from a tool result for the same trust, period, measure and unit; every evidence ID must exist; a citation counts only if trust, period, measure, unit and direction all match | One repair attempt; otherwise the claim is marked insufficient evidence and the rejected answer is not shown |
+| Answer content | Answers stay on the selected claim or question: no investment advice, no fraud allegations, no figures that are not in the evidence; a possible cause is labeled as a hypothesis | The answer is withheld and replaced with a limitation |
+| Cost and time | Token caps per call (8,000 in / 1,000 out per claim, 10,000 in / 1,000 out per question, §10), a limit on model calls and retries, a time limit per request, and a daily model budget; every call is logged with model, tokens, cost and latency | Model calls stop and the rules-based checks continue |
+| Approval | Only a reviewer can approve a memo version; editing a material claim cancels its approval; sentences the tool cannot check are labeled for manual review, never marked verified | Export is allowed only for an approved version |
+
+**Fallbacks when a part fails**
+
+| What fails | What the user sees | What still works |
+| --- | --- | --- |
+| Model is down, slow or over budget | "Explanation unavailable" for the affected claim; the claim is labeled for manual review | Rules-based claim checks, all evidence panels, the Dashboard, approvals and Word export |
+| Model returns an invalid or unsupported answer | Insufficient evidence for that claim, with the reason | Every other claim and screen |
+| Ask the Data cannot produce a safe query | A clear limitation and a link to the Dashboard measures | The Dashboard and Memo Review |
+| Athena is unavailable or hits its scan limit | Saved measures and evidence from the last daily run, with their date | Dashboard figures, evidence clicks and claim checks read prepared records in S3 |
+| Daily pipeline fails or a filing is late | The date the data was last updated, shown on every screen | All previously published measures; the failed trust-month is retried on its own, and CloudWatch sends an SNS alert |
+| A trust-month fails its audits | That month shows as held with its reason | Every other month |
+| Word export fails | An error message; the approved version stays saved | The export can be retried without re-approval |
+
+Each guardrail and fallback is tested in §5.7 (stages 3, 6, 7, 8 and 9), including a slow model, a failing model, an invalid answer, an unsafe query and a correct number from the wrong month.
+
 ### 5.7 Evaluation and testing
 
 Every stage is tested against answers we worked out **before** running the code, never against the system's own output. Each check has a fixed pass rule, and a failure stops the release.
