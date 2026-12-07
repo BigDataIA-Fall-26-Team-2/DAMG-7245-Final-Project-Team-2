@@ -78,7 +78,7 @@ A credit analyst preparing a monthly memo notices that CarMax’s late-balance s
 
 When the reviewer reads that late balances fell by $415,179.38, they would normally reopen both reports, find the same lines, and redo the subtraction. In the app, they click the figure to see both inputs, the calculation, and the filing links beside the sentence. They can approve the claim or request a correction. The portfolio team receives the approved memo with those references.
 
-The opportunity is to avoid looking up and calculating the same figures twice. The analyst can carry the evidence into the draft, and the reviewer can use it to check the claim. We will compare review time and accuracy with the process of checking the memo against the filings by hand.
+The opportunity is to avoid looking up and calculating the same figures twice. The analyst can carry the evidence into the draft, and the reviewer can use it to check the claim. We will compare assisted and manual review using the filings. Our target is fewer missed errors without more review time.
 
 ## 5. Methodology
 
@@ -592,18 +592,18 @@ Every stage is tested against answers we worked out **before** running the code,
 
 | Milestone | What is delivered | Owner | Done when |
 | --- | --- | --- | --- |
-| M0 Proposal frozen | Revised README, notebook and CarMax worked example on the `proposal` branch | All | Branch frozen and every link opens |
+| M0 Proposal frozen | Revised README, notebook and CarMax worked example on the frozen submission branch or commit agreed by the team | All | Branch frozen and every link opens |
 | M1 Shared contracts | Evidence record format (measure, inputs, formula, report line, status); definitions for late count, late balance and late-balance share; matching rule; memo store chosen (SQLite or PostgreSQL) | Dhruvi (definitions), Sai Lokesh (store), all agree | Sample evidence record for CarMax June–July committed and used by every component |
 | M2 Data pipeline for the final delivery | Daily filing check, download with manifest, pairing by collection period, parallel XML-to-Parquet, audits, conversion check against source XML | Guna | Record counts, sampled loan IDs, dates and balances match the source XML; amended filings handled |
 | M3 Agent and Ask the Data | Three evidence tools, guarded text-to-SQL tool, rules-first claim mapping, sqlglot guard, Athena scan limit, Pydantic outputs, model limits | Shravya | CarMax claims return the expected verdicts; guard tests block every non-SELECT or out-of-scope query |
 | M4 Reviewer app | FastAPI endpoints, React Dashboard, Ask the Data and Memo Review screens, versioned approval, Word export | Sai Lokesh | A reviewer opens the evidence for a loan-performance number, approves a memo version and exports it with working filing links |
 | M5 Cloud deployment | S3, Glue, Athena, EC2 with Docker Compose, Docker Hub images, GitHub Actions, CloudWatch and SNS | Sai Lokesh, Guna | Pipeline and app run on AWS from a clean deploy; a forced failure sends an alert |
-| M6 First complete case | Filing → Parquet → measures → claim check → review → Word export | All | The ambiguous July sentence is flagged, corrected, approved and exported |
+| M6 First complete case | Filing → Parquet → measures → claim check → review → Word export | All | The ambiguous July sentence is flagged, corrected, approved and exported. The dashboard and a plain-English question return the same expected measures for a supported cross-trust comparison |
 | M7 Evaluation | Labeled claim set, AI vs rules comparison, text-to-SQL question set, manual vs assisted reviewer test, cost log | Dhruvi, Shravya | Results recorded with sample sizes |
 | M8 Code freeze | Fixes only | All | Tests pass on the frozen commit |
 | M9 Final delivery | Codelab, video, README results, cost report | All | Submitted December 18 |
 
-Optional, only after M6 passes: a second trust so the Dashboard can compare trusts, more months, and semantic search with Chroma if evaluation justifies it.
+The core dashboard will compare at least two trusts using compatible measures. CarMax June–July is the worked example. Confirm the second trust and its reporting periods at M1. Additional trusts, months beyond the agreed coverage, and semantic search are optional after M6.
 
 ### 6.2 Timeline
 
@@ -620,6 +620,8 @@ Optional, only after M6 passes: a second trust so the Dashboard can compare trus
 | M8 Code freeze | | | | | | ■ | |
 | M9 Final delivery | | | | | | | ■ |
 
+The timeline uses December 18, the date listed in the assignment header. The timeline rubric also mentions December 19, so confirm the submission deadline with the professor.
+
 Estimated effort: Guna 15–20 h, Dhruvi 14–19 h, Shravya 14–20 h, Sai Lokesh 15–20 h, shared integration and testing 7–11 h (65–90 person-hours). Each owner logs actual hours, and we re-estimate at M1.
 
 ## 7. Team roles and responsibilities
@@ -629,11 +631,17 @@ Estimated effort: Guna 15–20 h, Dhruvi 14–19 h, Shravya 14–20 h, Sai Lokes
 | Sai Lokesh Reddy Nandavarapu | Application and Cloud Integration Engineer | Analyst and reviewer application, evidence API, Word export, AWS deployment, Docker and GitHub Actions |
 | Sai Gunavardhan | Data Engineer | Proof-of-concept notebook, SEC filing ingestion, XML-to-Parquet processing and source tracking |
 | Dhruvi Mehta | Analytics and Validation Engineer | Metric definitions, reconciliation rules, independent validation and reviewer evaluation |
-| Shravya Ushake | AI Engineer | Claim interpretation, evidence retrieval, AI evaluation and team Codelab assembly |
+| Shravya Ushake | AI Engineer | Claim interpretation, evidence retrieval, Ask the Data, generated SQL validation, AI evaluation and team Codelab assembly |
 
 ## 8. Risks and mitigation
 
-| 8.1 Risk | How we detect it | 8.2 What we do | Owner |
+### 8.1 Potential risks
+
+The main risks are incorrect or stale filing data, unsupported answers, unsafe or expensive queries, stale memo approvals, and delays in delivery or evaluation.
+
+### 8.2 Mitigation strategies
+
+| Risk | How we detect it | What we do | Owner |
 | --- | --- | --- | --- |
 | XML-to-Parquet conversion drops or changes values | Record counts, unique IDs, totals and field-by-field checks on sampled loans against the source XML | Hold the trust-month, fix the parser and rerun it alone | Guna |
 | Wrong month or wrong filing version | Compare collection period, filing date and accession number; check for 10-D/A and ABS-EE/A | Use the corrected version and record which one was used; hold months that cannot be paired | Guna |
@@ -644,8 +652,8 @@ Estimated effort: Guna 15–20 h, Dhruvi 14–19 h, Shravya 14–20 h, Sai Lokes
 | Two trusts compared under different definitions | Definition check before any comparison | Block the comparison and explain why | Dhruvi, Sai Lokesh |
 | Model error, timeout or cost overrun | Per-call log of tokens, cost and latency; caps per claim and per question | Stop model calls and return a limitation; evidence and rules-based checks still work | Shravya |
 | An edited claim keeps an old approval | Approval stored with the memo version | Any edit to a material claim cancels approval | Sai Lokesh |
-| Daily pipeline fails or misses a new filing | Run report per day; CloudWatch alarm with SNS email | Retry the failed trust-month; the app shows when data was last updated | Guna, Sai Lokesh |
-| Too much scope for the time left | Progress checked at M1 and M6 | Cut optional work first (second trust, more months, semantic search) | All |
+| Daily pipeline fails or misses a new filing | Daily run report shows failed jobs and separately identifies expected reporting periods with no matching filing. CloudWatch and SNS alert on failures | Retry the failed trust-month; the app shows when data was last updated | Guna, Sai Lokesh |
+| Too much scope for the time left | Progress checked at M1 and M6 | Cut optional additional trusts, months and semantic search first | All |
 | Reviewer test lacks outside participants | Track sign-ups by M6 | Run with teammates as a feasibility test and say so | Dhruvi |
 
 ## 9. Expected outcomes and metrics
@@ -665,18 +673,18 @@ Every target number in this table is a goal until we measure it, and results wil
 | Evidence traceability | Displayed loan-performance numbers that open their formula and filing line ÷ loan-performance numbers displayed | 100% |
 | Data freshness | Days between a new filing appearing on EDGAR and its measures being published | ≤ 1 day |
 | Reviewer test | Missed errors, false alarms and minutes per correctly reviewed memo, manual vs with the tool | Fewer missed errors without more time |
-| Cost per reviewed memo | Model cost plus share of cloud cost ÷ memos reviewed | Reported in §10 |
+**Cost measurement.** Report model cost and an allocated share of AWS costs per reviewed memo. Report developer effort separately.
 
 ### 9.2 Expected benefits
 
-- **Analyst:** a draft sentence is checked before it reaches the reviewer, with the exact loan-performance numbers it relies on.
+- **Analyst:** compare trusts, ask follow-up questions, and carry the figures and filing references into a draft memo.
 - **Reviewer:** each claim opens its formula, inputs and filing line, so approval does not require redoing the arithmetic with two filings open.
 - **Reader:** the exported memo states which measure it uses and links to the source filings.
 - **What we cannot claim yet:** that analysts would pay for this or that it saves time at scale. The reviewer test is our first evidence either way.
 
 ## 10. Token and cost report
 
-**Total tokens consumed.** Every model call logs model ID, input and output tokens, retries, latency, cost and the reason for any fallback. We report totals per reviewed memo, per Ask the Data question and for the full evaluation.
+**Total tokens consumed.** Every model call logs model ID, input and output tokens, retries, latency, cost and the reason for any fallback. We report totals per reviewed memo, per Ask the Data question and for the full evaluation. Totals and per-item caps include all calls, retries and repair attempts.
 
 **Cost drivers**
 - Number of claims the rules cannot map, which go to the model
@@ -705,6 +713,8 @@ Every target number in this table is a goal until we measure it, and results wil
 
 Even at the caps, the evaluation (about 60 claims and 40 questions, three runs each) stays under $1. We keep a $10 model reserve for tuning and retries.
 
+**Developer effort.** The team estimates 65–90 person-hours across data engineering, AI, application development, deployment, integration and testing (§6.2). Track actual hours by task and owner. If labor needs a dollar estimate, multiply those hours by an agreed hourly rate and report it separately.
+
 **AWS estimate** for December 6–18 (288 hours, us-east-1, list prices; storage, scans and logs are planning allowances, not measurements)
 
 | Item | Assumption | USD |
@@ -718,23 +728,17 @@ Even at the caps, the evaluation (about 60 claims and 40 questions, three runs e
 | S3 requests and SNS | Allowance | 0.14 |
 | **Total** | | **about $17.65** |
 
-If the final pipeline stores only the demo trust (CarMax 2019-1), S3 and Athena costs fall to a few cents. We will replace these estimates with measured usage from AWS billing and the model log, and report both side by side.
+**Combined service allowance.** Set aside $27.65 for the course run, consisting of approximately $17.65 for AWS and a $10 model reserve. Developer hours are tracked separately. The 105 GB S3 allowance is a budgeting scenario. Record actual EC2 uptime, storage retained, Athena bytes scanned and monitoring usage from AWS, and model charges from usage logs. Report pipeline wall-clock time and throughput separately from billed EC2 uptime, so batch time on the same host is counted only once.
 
 ## 11. Conclusion
 
-Monthly auto-loan memos turn public filings into conclusions that portfolio managers and credit teams act on. The weak point is usually not the data but the wording. A single word such as “delinquency” can mean a loan count, a dollar balance or a share of the pool, and these can move in opposite directions in the same month. Today a reviewer catches this only by opening the filings and redoing the arithmetic by hand.
+Read the Loans will help credit analysts investigate changes across supported auto-loan trusts and turn their findings into memos reviewers can verify. An AWS pipeline will prepare shared measures from SEC filings. Analysts will use those measures to explore dashboard trends, ask questions through guarded, read-only SQL, and draft memos. Reviewers will trace claims to their calculations and filings before approving a Word export for the credit team.
 
-The CarMax Auto Owner Trust 2019-1 example shows the problem in one sentence. Between the June and July 2022 collection periods, the number of loans more than 30 days late rose by four, the balance of those loans fell by $415,179.38, and their share of the pool balance rose from 5.7598% to 5.9794% because the pool shrank faster than the late balance. Every servicer-reported number in the filings is correct, yet “CarMax delinquency increased in July” is true by two measures and false by the third. A careful reviewer should not approve it as written.
-
-Read the Loans is built for that review step. It checks each supported claim in a draft memo against the filings and returns one of four verdicts: supported, contradicted, ambiguous or insufficient evidence. For every number, the reviewer sees the calculation and the exact report lines behind it, and an unclear claim comes with suggested wording that cites its sources. Python and SQL compute every loan-performance number; the language model only reads the analyst’s sentence and matches it to a reviewed definition. Only a person can approve a claim, editing an approved claim sends it back for review, and the approved memo is exported to Word with its references. Analysts can also ask questions about the same checked data in plain English: the system turns each question into guarded, read-only SQL over approved views and shows the query, the result and the definitions it used.
-
-By December 18 we will deliver this workflow for one trust and two months, covering the late-loan count, the late balance and the late-balance share, together with guarded text-to-SQL over the same data, deployed on AWS and tested from the data pipeline through the verdict rules, the AI layer and the API. It builds on the earlier notebook, which processed 12 trusts, 599 trust-months and 29.7 million loan-month rows; the claim-checking workflow itself is still to be built. We will measure its value directly: reviewers will check comparable memos with and without the tool, and we will report correct decisions, missed errors, false alarms, time and cost.
-
-This project does not prove that the market needs a new product. Established vendors already offer loan data and analytics, and source-based claim checking already exists for commercial mortgage bonds. What it can show is that a focused, evidence-first review step for auto-loan memos can be built, tested and measured by a four-person team, and that every number in an approved memo leads back to the filing it came from.
+The CarMax June–July 2022 example shows why this matters. More loans were late, but their outstanding balance fell. The right conclusion depends on which measure the analyst means. We will test whether the application answers questions accurately and helps reviewers reach correct decisions faster than reviewing the filings alone.
 
 ## 12. References
 
-All external links were opened on December 6, 2026.
+Use the CarMax certificates below to reproduce the worked example. The practitioner example supports the analyst workflow, and the vendor pages document existing tools.
 
 **SEC filings for the CarMax Auto Owner Trust 2019-1 example:** [June 2022 servicer certificate](https://www.sec.gov/Archives/edgar/data/1762278/000176227822000038/a2019-1ex991071522.htm) · [July 2022 servicer certificate](https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm) · [Exhibit 103 field explanations](https://www.sec.gov/Archives/edgar/data/1762278/000125938019000004/exhibit103january2019.xml)
 
