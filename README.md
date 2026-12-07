@@ -319,7 +319,37 @@ stateDiagram-v2
 
 ### 6.1 Milestones
 
+| Milestone | What is delivered | Owner | Done when |
+| --- | --- | --- | --- |
+| M0 Proposal frozen | Revised README, notebook and CarMax worked example on the `proposal` branch | All | Branch frozen and every link opens |
+| M1 Shared contracts | Evidence record format (measure, inputs, formula, report line, status); definitions for late count, late balance and late-balance share; matching rule; memo store chosen (SQLite or PostgreSQL) | Dhruvi (definitions), Sai Lokesh (store), all agree | Sample evidence record for CarMax June–July committed and used by every component |
+| M2 Data pipeline for the pilot | Daily filing check, download with manifest, pairing by collection period, parallel XML-to-Parquet, audits, conversion check against source XML | Guna | Record counts, sampled loan IDs, dates and balances match the source XML; amended filings handled |
+| M3 Agent and Ask the Data | Three evidence tools, guarded text-to-SQL tool, rules-first claim mapping, sqlglot guard, Athena scan limit, Pydantic outputs, model limits | Shravya | CarMax claims return the expected verdicts; guard tests block every non-SELECT or out-of-scope query |
+| M4 Reviewer app | FastAPI endpoints, React Dashboard, Ask the Data and Memo Review screens, versioned approval, Word export | Sai Lokesh | A reviewer opens a figure's evidence, approves a memo version and exports it with working filing links |
+| M5 Cloud deployment | S3, Glue, Athena, EC2 with Docker Compose, Docker Hub images, GitHub Actions, CloudWatch and SNS | Sai Lokesh, Guna | Pipeline and app run on AWS from a clean deploy; a forced failure sends an alert |
+| M6 First complete case | Filing → Parquet → measures → claim check → review → Word export | All | The ambiguous July sentence is flagged, corrected, approved and exported |
+| M7 Evaluation | Labeled claim set, AI vs rules comparison, text-to-SQL question set, manual vs assisted reviewer test, cost log | Dhruvi, Shravya | Results recorded with sample sizes |
+| M8 Code freeze | Fixes only | All | Tests pass on the frozen commit |
+| M9 Final delivery | Codelab, video, README results, cost report | All | Submitted December 18 |
+
+Optional, only after M6 passes: a second trust so the Dashboard can compare trusts, more months, and semantic search with Chroma if evaluation justifies it.
+
 ### 6.2 Timeline
+
+| Milestone | Dec 6 | Dec 7–8 | Dec 9–10 | Dec 11–12 | Dec 13–14 | Dec 15 | Dec 16–18 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| M0 Proposal frozen | ■ | | | | | | |
+| M1 Shared contracts | | ■ | | | | | |
+| M2 Data pipeline | | ■ | ■ | | | | |
+| M3 Agent and Ask the Data | | ■ | ■ | ■ | | | |
+| M4 Reviewer app | | ■ | ■ | ■ | | | |
+| M5 Cloud deployment | | | ■ | ■ | | | |
+| M6 First complete case | | | | ■ | | | |
+| M7 Evaluation | | | | ■ | ■ | | |
+| M8 Code freeze | | | | | | ■ | |
+| M9 Final delivery | | | | | | | ■ |
+
+Estimated effort: Guna 15–20 h, Dhruvi 14–19 h, Shravya 14–20 h, Sai Lokesh 15–20 h, shared integration and testing 7–11 h (65–90 person-hours). Each owner logs actual hours, and we re-estimate at M1.
 
 ## 7. Team roles and responsibilities
 
@@ -332,17 +362,92 @@ stateDiagram-v2
 
 ## 8. Risks and mitigation
 
-### 8.1 Potential risks
-
-### 8.2 Mitigation strategies
+| 8.1 Risk | How we detect it | 8.2 What we do | Owner |
+| --- | --- | --- | --- |
+| XML-to-Parquet conversion drops or changes values | Record counts, unique IDs, totals and field-by-field checks on sampled loans against the source XML | Hold the trust-month, fix the parser and rerun it alone | Guna |
+| Wrong month or wrong filing version | Compare collection period, filing date and accession number; check for 10-D/A and ABS-EE/A | Use the corrected version and record which one was used; hold months that cannot be paired | Guna |
+| Missing or duplicate loan records produce a believable total | Audit nulls and duplicate IDs before any sum | Mark the measure held or unavailable, never zero | Guna, Dhruvi |
+| A claim means a different measure from the one checked (count, dollars or share) | Rules or the agent map the sentence to one approved measure | Return ambiguous with the possible meanings and suggested wording | Shravya |
+| A correct-looking number belongs to the wrong trust, month or measure | Verdict checks trust, period, measure, unit and direction together | Return contradicted or insufficient evidence | Shravya, Dhruvi |
+| Generated SQL is wrong, too expensive or tries to change data | sqlglot guard (single SELECT, approved views and columns, row limit), read-only role, Athena workgroup scan limit; answers compared with hand-written SQL | Block the query, allow one repair attempt, then return a clear limitation | Shravya |
+| Two trusts compared under different definitions | Definition check before any comparison | Block the comparison and explain why | Dhruvi, Sai Lokesh |
+| Model error, timeout or cost overrun | Per-call log of tokens, cost and latency; caps per claim and per question | Stop model calls and return a limitation; evidence and rules-based checks still work | Shravya |
+| An edited claim keeps an old approval | Approval stored with the memo version | Any edit to a material claim cancels approval | Sai Lokesh |
+| Daily pipeline fails or misses a new filing | Run report per day; CloudWatch alarm with SNS email | Retry the failed trust-month; the app shows when data was last updated | Guna, Sai Lokesh |
+| Too much scope for the time left | Progress checked at M1 and M6 | Cut optional work first (second trust, more months, semantic search) | All |
+| Reviewer test lacks outside participants | Track sign-ups by M6 | Run with teammates as a feasibility test and say so | Dhruvi |
 
 ## 9. Expected outcomes and metrics
 
 ### 9.1 KPIs
 
+All figures are targets until measured, and results will be reported with their sample sizes.
+
+| KPI | Measured as | Target |
+| --- | --- | --- |
+| Conversion accuracy | Sampled loan fields matching the source XML ÷ fields checked | 100% |
+| Report extraction accuracy | Extracted amounts, dates and line numbers matching hand-recorded values ÷ values checked | 100% |
+| Claim verdict accuracy | Correct verdicts ÷ held-out labeled claims, reported separately for the agent and the rules baseline | ≥ 90% |
+| Unsupported approvals | Claims shown as supported without matching evidence | 0 |
+| Ask the Data accuracy | Answers matching hand-written SQL results ÷ test questions | ≥ 85% |
+| Unsafe queries executed | Generated queries that are not a single SELECT on approved views, or exceed limits, and still run | 0 |
+| Evidence traceability | Displayed figures that open their formula and filing line ÷ figures displayed | 100% |
+| Data freshness | Days between a new filing appearing on EDGAR and its measures being published | ≤ 1 day |
+| Reviewer test | Missed errors, false alarms and minutes per correctly reviewed memo, manual vs with the tool | Fewer missed errors without more time |
+| Cost per reviewed memo | Model cost plus share of cloud cost ÷ memos reviewed | Reported in §10 |
+
 ### 9.2 Expected benefits
 
+- **Analyst:** a draft sentence is checked before it reaches the reviewer, with the exact figures it relies on.
+- **Reviewer:** each claim opens its formula, inputs and filing line, so approval does not require redoing the arithmetic with two filings open.
+- **Reader:** the exported memo states which measure it uses and links to the source filings.
+- **What we cannot claim yet:** that analysts would pay for this or that it saves time at scale. The reviewer test is our first evidence either way.
+
 ## 10. Token and cost report
+
+**Total tokens consumed.** Every model call logs model ID, input and output tokens, retries, latency, cost and the reason for any fallback. We report totals per reviewed memo, per Ask the Data question and for the full evaluation.
+
+**Cost drivers**
+- Number of claims the rules cannot map, which go to the model
+- Number of Ask the Data questions and repair attempts
+- Tokens from definitions and view schemas sent with each call
+- Athena data scanned by generated SQL and daily pipeline runs
+
+**Zero-model paths:** rules-based claim mapping, all arithmetic, evidence clicks, Dashboard figures, approvals and Word export.
+
+**Prompt optimization**
+- Send only the selected sentence, the relevant reviewed definitions and the approved view schema, never raw loan rows
+- Short fixed instructions, with input and output token caps per call
+- Rules handle clear claims before any model call
+
+**Caching and batching**
+- Measures and evidence are computed in the daily batch and saved, so routine clicks read prepared records
+- Repeated questions on the same data version reuse the validated answer
+- The evaluation runs as one batch job
+
+**Model estimate** (budgeting reference: Claude Haiku 5.5 at $0.10 per million input tokens and $0.50 per million output tokens; confirm before use)
+
+| Use | Typical tokens (in / out) | Typical cost | Cap per item |
+| --- | --- | --- | --- |
+| Check one claim the rules cannot map | 3,000 / 500 | about $0.0006 | 8,000 / 1,000 tokens, about $0.0013 |
+| One Ask the Data question | 4,000 / 300 | about $0.0006 | 10,000 / 1,000 tokens, about $0.0015 |
+
+Even at the caps, the evaluation (about 60 claims and 40 questions, three runs each) stays under $1. We keep a $10 model reserve for tuning and retries.
+
+**AWS estimate** for December 6–18 (288 hours, us-east-1, list prices; storage, scans and logs are planning allowances, not measurements)
+
+| Item | Assumption | USD |
+| --- | --- | ---: |
+| EC2 t3.medium | 288 h × $0.0416/h | 11.98 |
+| Public IPv4 | 288 h × $0.005/h | 1.44 |
+| EBS gp3 | 30 GiB for 12 days | 0.96 |
+| S3 storage | 105 GB allowance (12-trust originals plus Parquet) for 12 days | 0.97 |
+| Athena | 0.25 TB scanned, with a per-query workgroup scan limit | 1.25 |
+| CloudWatch | 1 GB logs, 2 custom metrics, 4 alarms | 0.91 |
+| S3 requests and SNS | Allowance | 0.14 |
+| **Total** | | **about $17.65** |
+
+If the final pipeline stores only the pilot trust, S3 and Athena costs fall to a few cents. We will replace these estimates with measured usage from AWS billing and the model log, and report both side by side.
 
 ## 11. Conclusion
 
