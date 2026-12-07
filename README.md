@@ -21,7 +21,13 @@
 
 ### 2.1 Background
 
+Credit analysts write monthly memos about how auto loans are performing. Reviewers check whether the filings support each claim.
+
+For example, CarMax Auto Owner Trust 2019-1 had four more loans over 30 days late at the end of July 2022 than at the end of June, yet their total balance fell by $415,179.38. Saying “delinquency increased” leaves the measure unclear. [June filing, line 74](https://www.sec.gov/Archives/edgar/data/1762278/000176227822000038/a2019-1ex991071522.htm) · [July filing, line 74](https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm)
+
 ### 2.2 Objective
+
+Our goal is to reduce the time analysts spend gathering evidence for a monthly credit memo and reviewers spend tracing its figures. The analyst drafts the memo, and the reviewer checks each supported claim against its calculation and filing references. After approval, the analyst exports the memo to Word for the portfolio manager or credit team to use in the monthly portfolio review. Readers can follow the references when a figure raises a question.
 
 ## 3. Project overview
 
