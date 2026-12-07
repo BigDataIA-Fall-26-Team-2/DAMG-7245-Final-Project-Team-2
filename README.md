@@ -2,6 +2,17 @@
 
 ## Team and attestation
 
+**DAMG 7245 · Big Data and Intelligent Analytics · Fall 2026 · Team 2**
+
+| Member | Project role | Primary responsibility |
+| --- | --- | --- |
+| Sai Lokesh Reddy Nandavarapu | Application and Cloud Integration Engineer | Analyst and reviewer application, evidence API, Word export, AWS deployment, Docker and GitHub Actions |
+| Sai Gunavardhan | Data Engineer | Proof-of-concept notebook, SEC filing ingestion, XML-to-Parquet processing and source tracking |
+| Dhruvi Mehta | Analytics and Validation Engineer | Metric definitions, reconciliation rules, independent validation and reviewer evaluation |
+| Shravya Ushake | AI Engineer | Claim interpretation, evidence retrieval, AI evaluation and team Codelab assembly |
+
+**WE ATTEST THAT WE HAVEN'T USED ANY OTHER STUDENTS' WORK IN OUR ASSIGNMENT AND ABIDE BY THE POLICIES LISTED IN THE STUDENT HANDBOOK.**
+
 ## 1. Title
 
 ## 2. Introduction
