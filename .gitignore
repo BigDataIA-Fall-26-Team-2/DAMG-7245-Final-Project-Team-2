@@ -225,3 +225,10 @@ __marimo__/
 # proof-of-concept download cache (large SEC files)
 notebooks/poc_data/
 notebooks/demo_data/
+
+# Read the Loans pipeline: downloaded filings, Parquet and run state stay local (fingerprints are in the manifest)
+data/raw/
+data/curated/
+data/state/
+data/test_v2/
+*.part

@@ -1,0 +1,142 @@
+"""Unit tests for the no-LLM core. Run:  .conda-env/python.exe -m pytest -q tests"""
+import time
+from pathlib import Path
+
+import pyarrow.parquet as pq
+import pytest
+
+from pipeline import certs, config, edgar, parse, reconcile
+
+FIX = Path(__file__).parent / "fixtures"
+
+
+def test_parse_sec_sample(tmp_path):
+    out = tmp_path / "s.parquet"
+    rows, fields = parse.parse_ex102(FIX / "sec_sample_autoloan.xml", out, {"cik": "0", "seq": "1"})
+    t = pq.read_table(out)
+    assert rows == 1 and t.num_rows == 1
+    assert "obligorCreditScore" in t.column_names and str(t.schema.field("obligorCreditScore").type) == "decimal128(20, 8)"
+    assert t.column("cik")[0].as_py() == "0"
+
+
+def test_parse_writes_atomically(tmp_path):
+    out = tmp_path / "s.parquet"
+    parse.parse_ex102(FIX / "sec_sample_autoloan.xml", out)
+    assert out.exists() and not out.with_suffix(".parquet.part").exists()
+
+
+def test_certificate_numbers_and_labels():
+    text = certs.to_text((FIX / "sdart2019-1_m06_ex991.htm").read_text(encoding="utf-8", errors="ignore"))
+    nums = certs.numbers(text)
+    assert 936839342.45 in nums           # end-of-period pool balance
+    assert 47849.0 in nums                # number of receivables
+    lab = certs.labeled(text)
+    assert lab["cnl_pct"] == pytest.approx(0.55)   # cumulative net loss ratio
+    assert lab["dq60_pct"] == pytest.approx(2.91)  # 60+ day delinquency percentage
+
+
+@pytest.mark.parametrize("value,nums,expected", [
+    (936839342.45, [936839342.45], "EXACT"),
+    (284400814.22, [284400813.0], "ROUNDED"),       # AmeriCredit-style whole-dollar certificate
+    (209218824.32, [209222708.43], "CLOSE"),        # CarMax-style small gap: reported, not passed
+    (100.0, [5000.0], "NOT_FOUND"),
+    (0.0, [1.0], "ZERO"),
+])
+def test_classify(value, nums, expected):
+    assert reconcile.classify(value, nums)[0] == expected
+
+
+def test_reconcile_gate_needs_end_balance():
+    totals = {k: 0.0 for k in reconcile.CORE}
+    totals.update(begin_balance=10.0, loans_with_balance=3.0, dq31_60=2.0, end_balance=999999.0)
+    passed, reason, _, _ = reconcile.reconcile(totals, [10.0, 3.0, 2.0])
+    assert not passed and "end balance" in reason
+
+
+def test_reconcile_gate_passes():
+    totals = {k: 0.0 for k in reconcile.CORE}
+    totals.update(end_balance=500000.0, begin_balance=600000.0, loans_with_balance=40.0, dq31_60=1234.56,
+                  dq61_90=789.01)
+    text = "Beginning Pool Balance 600,000.00 Ending Pool Balance 500,000.00 31-60 1,234.56 61-90 789.01 Loans 40"
+    passed, _, items, _ = reconcile.reconcile(totals, certs.number_spans(text), text)
+    assert passed and all(i["status"] in ("EXACT", "ZERO") for i in items)
+    end = next(i for i in items if i["item"] == "end_balance")
+    assert "Ending Pool Balance" in end["evidence"] and end["occurrences"] == 1
+
+
+def test_gate_rejects_coincidental_note_balance():
+    """Codex counterexample: our wrong end balance equals the original note balance printed elsewhere."""
+    totals = {k: 0.0 for k in reconcile.CORE}
+    totals.update(end_balance=1000000.0, begin_balance=1100000.0, dq31_60=5000.0, dq61_90=0.0)
+    text = "Original Note Balance 1,000,000.00 Ending Pool Balance 900,000.00 Beginning 950,000.00 31-60 5,000.00"
+    passed, reason, _, _ = reconcile.reconcile(totals, certs.number_spans(text), text)
+    assert not passed and "beginning" in reason.lower()
+
+
+def test_gate_ignores_zeros_and_counts():
+    """Codex counterexample: many zero totals and small counts must not add up to a pass."""
+    totals = {k: 0.0 for k in reconcile.CORE}
+    totals.update(end_balance=500000.0, begin_balance=600000.0, dq31_60_n=3.0, dq61_90_n=1.0)
+    text = "Beginning 600,000.00 Ending 500,000.00 0 0 0 3 1 0.00"
+    passed, reason, _, _ = reconcile.reconcile(totals, certs.number_spans(text), text)
+    assert not passed and "dollar totals" in reason
+
+
+def test_gate_rejects_wrong_period():
+    totals = {k: 0.0 for k in reconcile.CORE}
+    totals.update(end_balance=500000.0, begin_balance=600000.0, dq31_60=1.5, dq61_90=2.5, period_end="02-28-2019")
+    text = "600,000.00 500,000.00 1.50 2.50"
+    ok = reconcile.period_matches(totals, "2019-03-31")
+    passed, reason, _, _ = reconcile.reconcile(totals, certs.number_spans(text), text, period_ok=ok)
+    assert ok is False and not passed and "period" in reason
+    assert reconcile.period_matches(totals, "2019-02-28") is True
+
+
+def test_rate_limit_spacing():
+    edgar._last[0] = 0.0
+    t0 = time.monotonic()
+    for _ in range(4):
+        edgar._throttle()
+    assert time.monotonic() - t0 >= 3 / config.MAX_REQUESTS_PER_SECOND - 0.01
+
+
+def test_review_api_roundtrip(tmp_path, monkeypatch):
+    import pipeline  # noqa: F401
+    pytest.importorskip("fastapi")
+    main = pytest.importorskip("api.main", reason="the review API (api/) is not in this checkout")
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(main, "REVIEWS", tmp_path / "reviews.jsonl")
+    if not (config.CURATED / "months.parquet").exists():
+        pytest.skip("pipeline outputs not built")
+    m = main._df("months.parquet").dropna(subset=["passed"]).iloc[0]
+    c = TestClient(main.app)
+    r = c.post("/reviews", json={"cik": m.cik, "seq": int(m.seq), "decision": "needs_info", "reviewer": "test", "comment": "x"})
+    assert r.status_code == 201 and r.json()["rules_version"]
+    assert c.post("/reviews", json={"cik": m.cik, "seq": int(m.seq), "decision": "maybe", "reviewer": "t"}).status_code == 422
+    assert len(c.get("/reviews", params={"cik": m.cik}).json()) == 1
+
+
+def test_labeled_rules_read_fixture():
+    from pipeline import labels
+    text = certs.to_text((Path(__file__).parent / "fixtures" / "sdart2019-1_m06_ex991.htm").read_text(encoding="utf-8", errors="ignore"))
+    trust = "Santander Drive Auto Receivables Trust 2019-1"
+    for item in ("end_balance", "begin_balance", "dq31_60", "dq61_90", "charged_off"):
+        v, lab = labels.read(trust, item, text)
+        assert v is not None and v >= 0, item
+    assert labels.read("Unknown Trust", "end_balance", text) == (None, None)
+
+
+def test_months_numbered_by_calendar_not_filing_order():
+    import pandas as pd
+    from pipeline import discover
+    f = pd.DataFrame({
+        "form": ["10-D", "10-D", "10-D", "10-D", "10-D/A"],
+        "accessionNumber": ["a1", "a2", "a4", "a4b", "a2x"],
+        "filingDate": ["2019-03-15", "2019-04-15", "2019-06-15", "2019-06-20", "2019-05-01"],
+        "reportDate": ["2019-02-28", "2019-03-31", "2019-05-31", "2019-05-31", "2019-03-31"],
+        "primaryDocument": [""] * 5})
+    t = discover.monthly_reports(f)
+    assert t.seq.tolist() == [1, 2, 4]                 # April missing: May stays month 4, not month 3
+    assert t[t.seq == 4].accessionNumber.item() == "a4b" and t[t.seq == 4].duplicates.item() == 1
+    assert t[t.seq == 4].gap_before.item() == 1
+    assert bool(t[t.seq == 2].amended.item())
