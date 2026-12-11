@@ -4,13 +4,14 @@ Report reading is tested on real servicer reports (tests/fixtures), one per lend
 made with the real converter (parse.py), so the columns and types are the ones the pipeline writes.
 Run:  .conda-env/python.exe -m pytest -q tests
 """
-import json
 from decimal import Decimal
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from contracts.evidence import EvidenceRecord, Loans, read_parquet, to_table
 from pipeline import certs, config, evidence as E, parse
 
 FIX = Path(__file__).parent / "fixtures"
@@ -150,6 +151,9 @@ LOANS = [
     loan(8, dq=90, bal="0.00", zb="4"),         # charged off (zero-balance code): not in the pool
     loan(9, dq=0, bal="700.00"),                # on time (an EMPTY days-late field holds the month: see below)
 ]
+# The same loans without loan 7: for CarMax, a late loan below $0 holds the month (spec 2.3, tested further down),
+# so the CarMax comparison tests use this file. Late: loans 3, 4, 5, 6 = 4 loans, $3,300.60; pool $11,000.60.
+CM_LOANS = [x for x in LOANS if ("assetNumber", "L7") not in x]
 
 
 def test_measure_counts_late_loans_in_the_pool(tmp_path):
@@ -159,6 +163,8 @@ def test_measure_counts_late_loans_in_the_pool(tmp_path):
     assert n["late_balance"] == Decimal("3288.26")                  # 1000.10 + 2000.20 + 300.30 + 0 - 12.34
     assert (n["n 31-60"], n["n 61-90"], n["n 91-120"], n["n 121+"]) == (3, 1, 0, 1)
     assert n["late_zero_balance_n"] == 2 and n["late_left_pool_n"] == 1
+    assert n["late_below_zero_n"] == 1 and n["late_below_zero_balance"] == Decimal("-12.34")
+    assert n["pool_below_zero_n"] == 1 and n["pool_below_zero_balance"] == Decimal("-12.34")
     assert n["pool_balance_loan_file"] == Decimal("10988.26")       # every loan without a zero-balance code
     assert n["period_end"] == "07-31-2022" and n["loan_rows"] == 9
     assert n["empty_days_late_n"] == 0 and n["empty_balance_n"] == 0 and n["missing_period_n"] == 0
@@ -171,47 +177,53 @@ def month_row(cik="1", seq=1, trust=CARMAX, report_date="2022-07-31"):
 
 
 def fake_carmax(count, balance, share, pool, groups=None):
+    """CarMax report text in the real report's layout and numbering (item 5, item 74 a-f)."""
     g = ""
     if groups:
         g = " ".join(f"{x}. {lab} days past due {n} $ {b}" for x, lab, (n, b) in
-                     zip("abcd", ("31 to 60", "61 to 90", "91 to 120", "121 or more"), groups)) + " e. "
-    return (g + f"Total Past Due (sum a - d) {count} $ {balance} f. Delinquent Loans as a percentage of end of period "
-            f"Pool Balance (Ln 74e / Ln 5) {share} % Pool Balance on the close of the last day of the related "
-            f"Collection Period $ {pool}")
+                     zip("abcd", ("31 to 60", "61 to 90", "91 to 120", "121 or more"), groups)) + " "
+    return (f"5. Pool Balance on the close of the last day of the related Collection Period $ {pool} (Ln1 - Ln2) "
+            f"74. Delinquency Analysis {g}e. Total Past Due (sum a - d) {count} $ {balance} f. Delinquent Loans as a "
+            f"percentage of end of period Pool Balance (Ln 74e / Ln 5) {share} %")
+
+
+CM_REPORT = ("4", "3,300.60", "30.0038", "11,000.60")     # what a CarMax report would print for CM_LOANS
 
 
 def test_evaluate_all_three_reconciled_with_inputs(tmp_path):
-    n = E.measure([loan_file(tmp_path, LOANS)])[("1", 1)]
-    rows = E.evaluate(month_row(), n, fake_carmax("5", "3,288.26", "29.9252", "10,988.26"), {"run_id": "t"})
-    assert [r["status"] for r in rows] == [E.RECONCILED] * 3
+    n = E.measure([loan_file(tmp_path, CM_LOANS)])[("1", 1)]
+    rows = E.evaluate(month_row(), n, fake_carmax(*CM_REPORT), {"run_id": "t"})
+    assert [r.status for r in rows] == [E.RECONCILED] * 3
+    assert all(isinstance(r, EvidenceRecord) and r.is_verified for r in rows)
     share = rows[2]
-    assert share["value"] == Decimal("29.92521109")                 # 3288.26 / 10988.26 * 100
-    inputs = json.loads(share["inputs"])
-    assert inputs["report_pool_balance"] == "10988.26" and inputs["late_balance"] == "3288.26"
-    assert json.loads(rows[0]["inputs"])["late_groups"]["31-60"] == {"loans": 3, "balance": "987.76"}
-    assert all(r["run_id"] == "t" and r["report_url"] == "u" for r in rows)
-    assert [r["reason_code"] for r in rows] == ["EXACT", "EXACT", "ROUNDED"]   # share: within the printed rounding
+    assert share.computed_value == Decimal("30.00381797")                 # 3300.60 / 11000.60 * 100
+    assert share.inputs.report_pool_balance == Decimal("11000.60") and share.inputs.late_balance == Decimal("3300.60")
+    assert rows[0].inputs.late_groups["31-60"] == Loans(loans=2, balance=Decimal("1000.10"))
+    assert all(r.run_id == "t" and r.report_url == "u" and r.rules_version == E.RULES_VERSION for r in rows)
+    assert [r.reason_code for r in rows] == ["EXACT", "EXACT", "ROUNDED"]   # share: within the printed rounding
+    assert [r.report_line for r in rows] == ["74e", "74e", "74f"]            # from the report's own numbering
+    assert rows[0].difference == 0 and rows[0].diagnostics == []
 
 
 def test_evaluate_other_month_is_held(tmp_path):
     n = E.measure([loan_file(tmp_path, LOANS)])[("1", 1)]
     rows = E.evaluate(month_row(report_date="2022-08-31"), n, fake_carmax("5", "3,288.26", "29.9252", "10,988.26"), {})
-    assert {(r["status"], r["reason_code"]) for r in rows} == {(E.HELD, "PERIOD_MISMATCH")}
-    assert "the loan file is for 2022-07, the report is for 2022-08" in rows[0]["reason"]
-    assert all(r["value"] is None for r in rows)                    # a failed gate: no totals are used
+    assert {(r.status, r.reason_code) for r in rows} == {(E.HELD, "PERIOD_MISMATCH")}
+    assert "the loan file is for 2022-07, the report is for 2022-08" in rows[0].reason
+    assert all(r.computed_value is None for r in rows)                    # a failed gate: no totals are used
 
 
 def test_evaluate_empty_pool_in_report_explains(tmp_path):
-    n = E.measure([loan_file(tmp_path, LOANS)])[("1", 1)]
+    n = E.measure([loan_file(tmp_path, CM_LOANS)])[("1", 1)]
     rows = E.evaluate(month_row(), n, fake_carmax("0", "0.00", "0.0000", "0.00"), {})
-    assert rows[0]["status"] == E.NOT_RECONCILED and "empty pool" in rows[0]["reason"]
-    assert rows[2]["status"] == E.NO_EVIDENCE and "pool balance is $0" in rows[2]["reason"]   # nothing to divide by
+    assert rows[0].status == E.NOT_RECONCILED and "empty pool" in rows[0].reason
+    assert rows[2].status == E.NO_EVIDENCE and "pool balance is $0" in rows[2].reason   # nothing to divide by
 
 
 def test_evaluate_without_report_or_loan_file(tmp_path):
     n = E.measure([loan_file(tmp_path, LOANS)])[("1", 1)]
-    assert {(r["status"], r["reason_code"]) for r in E.evaluate(month_row(), n, None, {})} == {(E.NO_EVIDENCE, "FILING_MISSING")}
-    assert {r["status"] for r in E.evaluate(month_row(), None, "text", {})} == {E.NO_EVIDENCE}
+    assert {(r.status, r.reason_code) for r in E.evaluate(month_row(), n, None, {})} == {(E.NO_EVIDENCE, "FILING_MISSING")}
+    assert {r.status for r in E.evaluate(month_row(), None, "text", {})} == {E.NO_EVIDENCE}
 
 
 def test_merge_replaces_only_the_rerun_month(tmp_path):
@@ -238,16 +250,20 @@ def test_carmax_june_july_2022_match_line_74():
     for m in months:
         text = certs.to_text((config.RAW / m["cik"] / m["tend_accession"] / "ex991.htm").read_text(encoding="utf-8", errors="ignore"))
         rows = E.evaluate(m, nums[(m["cik"], m["seq"])], text, {})
-        assert [r["status"] for r in rows] == [E.RECONCILED] * 3
-        got[m["report_date"][:7]] = [r["value"] for r in rows]
+        assert [r.status for r in rows] == [E.RECONCILED] * 3
+        got[m["report_date"][:7]] = [r.computed_value for r in rows]
         if m["seq"] == 43:          # Lokesh's PR #32 example: the share divides by the REPORT's pool (line 5)
             share = rows[2]
-            assert share["value"].quantize(Decimal("0.0001")) == Decimal("5.9794")
-            assert share["denominator_amount"] == Decimal("234449903.54") and share["denominator_basis"] == E.END
-            assert share["report_share_basis"] == E.END and "Pool Balance on the close" in share["denominator_source"]
-            assert share["loan_file_pool_balance"] == Decimal("234466608.75")
-            assert share["pool_check"] == E.NOT_RECONCILED and share["pool_difference"] == Decimal("16705.21")
-            assert json.loads(share["inputs"])["share_with_loan_file_pool"].startswith("5.9790")
+            assert share.computed_value.quantize(Decimal("0.0001")) == Decimal("5.9794")
+            assert share.denominator_amount == Decimal("234449903.54") and share.denominator_basis == E.END
+            assert share.report_share_basis == E.END and "Pool Balance on the close" in share.denominator_source
+            assert share.loan_file_pool_balance == Decimal("234466608.75")
+            assert share.pool_difference == Decimal("16705.21")
+            # 1 loan in the pool owes -$5.16 (not late): the 3 numbers stand, only the pool comparison is held (spec 2.3)
+            assert share.inputs.pool_loans_below_zero == Loans(loans=1, balance=Decimal("-5.16"))
+            assert share.pool_check == E.HELD and share.inputs.late_loans_below_zero.loans == 0
+            assert str(share.inputs.share_with_loan_file_pool).startswith("5.9790")
+            assert [r.report_line for r in rows] == ["74e", "74e", "74f"] and "line 5" in share.denominator_source
     assert got["2022-06"][:2] == [1331, Decimal("14433950.26")]
     assert got["2022-07"][:2] == [1335, Decimal("14018770.88")]
     assert got["2022-06"][1] - got["2022-07"][1] == Decimal("415179.38")     # the README's ambiguous July sentence
@@ -320,14 +336,14 @@ def test_explain_not_found_says_why():
 
 
 def test_evaluate_puts_explanation_only_on_numbers_that_differ(tmp_path):
-    n = E.measure([loan_file(tmp_path, LOANS)])[("1", 1)]
+    n = E.measure([loan_file(tmp_path, CM_LOANS)])[("1", 1)]
     # the report counts one more 61-90 day loan that owes $0; balances and share still match
-    text = fake_carmax("6", "3,288.26", "29.9252", "10,988.26",
-                       groups=[("3", "987.76"), ("2", "2,000.20"), ("0", "0.00"), ("1", "300.30")])
-    rows = {r["measure"]: r for r in E.evaluate(month_row(), n, text, {}, extended={})}
-    assert rows["late_count"]["status"] == E.NOT_RECONCILED
-    assert rows["late_count"]["gap_kind"] == E.ZERO and "CarMax Auto Owner Trust 2019-1 prospectus" in rows["late_count"]["explanation"]
-    assert rows["late_balance"]["status"] == E.RECONCILED and rows["late_balance"]["explanation"] is None
+    text = fake_carmax("5", "3,300.60", "30.0038", "11,000.60",
+                       groups=[("2", "1,000.10"), ("2", "2,000.20"), ("0", "0.00"), ("1", "300.30")])
+    rows = {r.measure: r for r in E.evaluate(month_row(), n, text, {}, extended={})}
+    assert rows["late_count"].status == E.NOT_RECONCILED
+    assert rows["late_count"].gap_kind == E.ZERO and "CarMax Auto Owner Trust 2019-1 prospectus" in rows["late_count"].explanation
+    assert rows["late_balance"].status == E.RECONCILED and rows["late_balance"].explanation is None
 
 
 SEQ44 = [config.CURATED / "loan_month_v2" / "cik=1762278" / f"seq={s:03d}.parquet" for s in (44, 45)]
@@ -339,8 +355,8 @@ def test_carmax_august_2022_gap_is_one_extended_loan():
     text = certs.to_text((config.RAW / m["cik"] / m["tend_accession"] / "ex991.htm").read_text(encoding="utf-8", errors="ignore"))
     rows = E.evaluate(m, E.measure(SEQ44[:1])[("1762278", 44)], text, {}, E.extended_next_month([("1762278", 44)]).get(("1762278", 44)))
     count = rows[0]
-    assert count["status"] == E.NOT_RECONCILED and count["difference"] == 1
-    assert count["gap_kind"] == E.EXT and "iz1YHx6+ZCKPBJgOnY5Flw==" in count["explanation"]
+    assert count.status == E.NOT_RECONCILED and count.difference == 1
+    assert count.gap_kind == E.EXT and "iz1YHx6+ZCKPBJgOnY5Flw==" in count.explanation
 
 
 # ---------------------------------------------------------------- PR #32 review (Lokesh, Dec 11): checks before use
@@ -354,13 +370,14 @@ def test_review_example_a_missing_days_late_holds_all_three(tmp_path):
     # L1 $100, 31 days late; L2 $900, days late missing. The report says 1 late loan, $100, 10.0000% of $1,000.
     n = E.measure([loan_file(tmp_path, [loan(1, dq=31, bal="100.00"), loan(2, bal="900.00")])])[("1", 1)]
     rows = E.evaluate(month_row(), n, lokesh_report(), {})
-    assert [r["status"] for r in rows] == [E.HELD] * 3
-    assert [r["reason_code"] for r in rows] == ["INPUT_INCOMPLETE", "INPUT_INCOMPLETE", "INPUTS_NOT_RECONCILED"]
-    assert E.month_status({r["measure"]: r["status"] for r in rows}) == E.HELD
-    assert "1 loan(s) in the pool have an empty days-late field (they owe $900" in rows[0]["reason"]
-    assert "if none of them is late, our number would match the report" in rows[0]["reason"]
-    assert rows[0]["value"] == 1 and rows[0]["report_value"] == 1 and rows[0]["difference"] == 0   # values still shown
-    assert json.loads(rows[0]["inputs"])["loans_in_pool_with_empty_days_late"]["loans"] == 1
+    assert [r.status for r in rows] == [E.HELD] * 3
+    assert [r.reason_code for r in rows] == ["INPUT_INCOMPLETE", "INPUT_INCOMPLETE", "INPUTS_NOT_RECONCILED"]
+    assert E.month_status({r.measure: r.status for r in rows}) == E.HELD
+    assert "1 loan(s) in the pool have an empty days-late field (they owe $900" in rows[0].reason
+    assert "if none of them is late, our number would match the report" in rows[0].reason
+    assert rows[0].computed_value == 1 and rows[0].reported_value == 1 and rows[0].difference == 0   # values still shown
+    assert rows[0].inputs.loans_in_pool_with_empty_days_late.loans == 1
+    assert not any(r.is_verified for r in rows)
 
 
 def test_review_example_b_two_reporting_periods_hold_the_month(tmp_path):
@@ -368,8 +385,8 @@ def test_review_example_b_two_reporting_periods_hold_the_month(tmp_path):
     n = E.measure([loan_file(tmp_path, loans)])[("1", 1)]
     assert n["period_values"] == 2 and n["period_end"] == "07-31-2022"          # July is still the most common
     rows = E.evaluate(month_row(), n, lokesh_report(), {})
-    assert {(r["status"], r["reason_code"]) for r in rows} == {(E.HELD, "PERIOD_MISMATCH")}
-    assert "states 2 reporting periods" in rows[0]["reason"]
+    assert {(r.status, r.reason_code) for r in rows} == {(E.HELD, "PERIOD_MISMATCH")}
+    assert "states 2 reporting periods" in rows[0].reason
 
 
 def test_empty_balance_in_the_pool_holds_but_not_after_the_loan_left(tmp_path):
@@ -377,22 +394,22 @@ def test_empty_balance_in_the_pool_holds_but_not_after_the_loan_left(tmp_path):
                   ("reportingPeriodEndingDate", "07-31-2022"), ("currentDelinquencyStatus", "0")]
     n = E.measure([loan_file(tmp_path, [loan(1, dq=31, bal="100.00"), no_balance])])[("1", 1)]
     rows = E.evaluate(month_row(), n, lokesh_report(pool="100.00", share="100.0000"), {})
-    assert rows[0]["status"] == E.HELD and "1 loan(s) in the pool have an empty balance" in rows[0]["reason"]
+    assert rows[0].status == E.HELD and "1 loan(s) in the pool have an empty balance" in rows[0].reason
     # Ally leaves the balance empty on loans that have left the pool (zero-balance code): that is not missing data
     left = no_balance + [("zeroBalanceCode", "1")]
     n = E.measure([loan_file(tmp_path, [loan(1, dq=31, bal="100.00"), left], seq=2)])[("1", 2)]
     assert n["empty_balance_n"] == 0
     rows = E.evaluate(month_row(seq=2), n, lokesh_report(pool="100.00", share="100.0000"), {})
-    assert [r["status"] for r in rows] == [E.RECONCILED] * 3
+    assert [r.status for r in rows] == [E.RECONCILED] * 3
 
 
 def test_repeated_loan_number_holds_the_month(tmp_path):
     n = E.measure([loan_file(tmp_path, LOANS + [loan(3, dq=31, bal="1000.10")])])[("1", 1)]
     assert n["duplicate_loan_ids"] == 1
     rows = E.evaluate(month_row(), n, fake_carmax("6", "4,288.36", "39.0254", "10,988.26"), {})
-    assert {(r["status"], r["reason_code"]) for r in rows} == {(E.HELD, "AUDIT_FAILED")}
-    assert "1 repeated and 0 empty loan numbers" in rows[0]["reason"]
-    assert json.loads(rows[0]["inputs"])["repeated_loan_numbers"] == 1
+    assert {(r.status, r.reason_code) for r in rows} == {(E.HELD, "AUDIT_FAILED")}
+    assert "1 repeated and 0 empty loan numbers" in rows[0].reason
+    assert rows[0].inputs.repeated_loan_numbers == 1
 
 
 def test_same_total_different_loans_is_only_a_possible_explanation():
@@ -415,10 +432,112 @@ def test_three_loan_match_is_marked_as_weaker():
 
 
 def test_share_records_what_it_divides_by(tmp_path):
-    n = E.measure([loan_file(tmp_path, LOANS)])[("1", 1)]
-    count, _, share = E.evaluate(month_row(), n, fake_carmax("5", "3,288.26", "29.9252", "10,988.26"), {})
-    assert share["denominator_amount"] == Decimal("10988.26") and share["denominator_basis"] == E.END
-    assert share["report_share_basis"] == E.END and share["denominator_source"].startswith("servicer report (Ex. 99.1)")
-    assert share["loan_file_pool_balance"] == Decimal("10988.26")
-    assert share["pool_check"] == E.RECONCILED and share["pool_difference"] == 0
-    assert all(count[c] is None for c in E.DENOMINATOR_COLUMNS)       # only the share has a denominator
+    n = E.measure([loan_file(tmp_path, CM_LOANS)])[("1", 1)]
+    count, _, share = E.evaluate(month_row(), n, fake_carmax(*CM_REPORT), {})
+    assert share.denominator_amount == Decimal("11000.60") and share.denominator_basis == E.END
+    assert share.report_share_basis == E.END and share.denominator_source.startswith("servicer report (Ex. 99.1")
+    assert share.loan_file_pool_balance == Decimal("11000.60")
+    assert share.pool_check == E.RECONCILED and share.pool_difference == 0
+    assert all(getattr(count, c) is None for c in E.DENOMINATOR_COLUMNS)       # only the share has a denominator
+
+
+# ---------------------------------------------------------------- rules-v2 (Dec 11): late-loan rule and CarMax below $0
+
+# Lokesh's #32 example (Dec 11). A, B and C are each 45 days late; D is on time so the pool is $1,000.
+ABC = [loan("A", dq=45, bal="500.00"),             # owes $500, no zero-balance code: counted
+       loan("B", dq=45, bal="0.00"),               # owes $0, no zero-balance code: still in the pool, counted
+       loan("C", dq=45, bal="0.00", zb="1"),       # owes $0 and has a zero-balance code: left the pool
+       loan("D", dq=0, bal="500.00")]
+
+
+def test_lokesh_abc_example_counts_a_and_b(tmp_path):
+    n = E.measure([loan_file(tmp_path, ABC)])[("1", 1)]
+    assert (n["late_count"], n["late_balance"]) == (2, Decimal("500.00"))
+    count, balance, share = E.evaluate(month_row(), n, fake_carmax("2", "500.00", "50.0000", "1,000.00"), {})
+    assert (count.measure, count.computed_value, count.reported_value, count.difference, count.status) == (
+        "late_count", 2, 2, 0, "reconciled")
+    assert balance.computed_value == Decimal("500.00") and share.computed_value == Decimal("50")
+    assert count.schema_version == "evidence-record-v1" and count.rules_version == E.RULES_VERSION
+
+
+# Lokesh's CarMax example (Dec 11): A owes $500, B owes -$20, both 45 days late; D on time so the pool is $1,000.
+AB = [loan("A", dq=45, bal="500.00"), loan("B", dq=45, bal="-20.00"), loan("D", dq=0, bal="520.00")]
+
+
+def fake_ally(rows, ending):
+    """Ally prints 4 late rows (loans, balance, percent) and no total; the pool is the Ending column."""
+    body = " ".join(f"{lab} {n} {b} {p} %" for lab, (n, b, p) in
+                    zip(("31 - 60 days", "61 - 90 days", "91 - 120 days", "> 120 days"), rows))
+    return f"Delinquent Receivables {body} Aggregate Receivables Principal Balance 2,000.00 1,500.00 {ending}"
+
+
+NONE = ("0", "0.00", "0.0000")
+
+
+def test_carmax_late_loan_below_zero_holds_all_three_even_when_it_would_match(tmp_path):
+    n = E.measure([loan_file(tmp_path, AB)])[("1", 1)]
+    # the report prints exactly what counting B gives: 2 loans, $480, 48% of $1,000. Still not proof.
+    rows = E.evaluate(month_row(), n, fake_carmax("2", "480.00", "48.0000", "1,000.00"), {})
+    assert [(r.status, r.reason_code) for r in rows] == [(E.HELD, "DEFINITION_UNRESOLVED")] * 3
+    assert E.month_status({r.measure: r.status for r in rows}) == E.HELD and not any(r.is_verified for r in rows)
+    count, balance, share = rows
+    assert (count.computed_value, balance.computed_value, share.computed_value) == (2, Decimal("480.00"), Decimal("48"))
+    assert count.difference == 0 and balance.difference == 0          # provisional values kept for audit
+    got = {r.measure: [(d.label, d.computed_value, d.matches_report) for d in r.diagnostics] for r in rows}
+    assert got == {"late_count": [(E.INCLUDED, 2, True), (E.EXCLUDED, 1, False)],
+                   "late_balance": [(E.INCLUDED, Decimal("480.00"), True), (E.EXCLUDED, Decimal("500.00"), False)],
+                   "late_share": [(E.INCLUDED, Decimal("48"), True), (E.EXCLUDED, Decimal("50"), False)]}
+    assert "1 late loan(s) in the pool owe less than $0 (together -$20)" in count.reason
+    assert "Counting them (provisional): 2, would match the report; leaving them out (diagnostic): 1, would differ" \
+           in count.reason and "Neither is an approved answer" in count.reason
+    assert count.inputs.late_loans_below_zero == Loans(loans=1, balance=Decimal("-20.00"))
+    assert share.pool_check == E.HELD                                  # the loan-file pool includes B too
+
+
+def test_carmax_hold_stays_when_leaving_them_out_matches(tmp_path):
+    n = E.measure([loan_file(tmp_path, AB)])[("1", 1)]
+    rows = E.evaluate(month_row(), n, fake_carmax("1", "500.00", "50.0000", "1,000.00"), {})
+    assert {r.status for r in rows} == {E.HELD}
+    assert [[d.matches_report for d in r.diagnostics] for r in rows] == [[False, True]] * 3
+    assert rows[0].difference == 1                                     # counting B: 2 against the report's 1
+
+
+def test_ally_late_loan_below_zero_is_counted_not_held(tmp_path):
+    n = E.measure([loan_file(tmp_path, AB)])[("1", 1)]
+    text = fake_ally([("2", "480.00", "48.0000"), NONE, NONE, NONE], "1,000.00")
+    rows = E.evaluate(month_row(trust=ALLY), n, text, {})
+    assert [r.status for r in rows] == [E.RECONCILED] * 3              # Ally's reports fit this rule (spec 2.3)
+    assert all(r.diagnostics == [] for r in rows) and rows[2].pool_check == E.RECONCILED
+
+
+def test_carmax_pool_loan_below_zero_that_is_not_late_holds_only_the_pool_check(tmp_path):
+    loans = [loan("A", dq=45, bal="500.00"), loan("E", dq=0, bal="-20.00"), loan("D", dq=0, bal="520.00")]
+    n = E.measure([loan_file(tmp_path, loans)])[("1", 1)]
+    rows = E.evaluate(month_row(), n, fake_carmax("1", "500.00", "50.0000", "1,000.00"), {})
+    assert [r.status for r in rows] == [E.RECONCILED] * 3              # the share divides by the REPORT's pool
+    assert rows[2].pool_check == E.HELD and rows[2].inputs.pool_loans_below_zero.loans == 1
+
+
+def test_evidence_records_round_trip_through_parquet(tmp_path):
+    recs = []
+    recs += E.evaluate(month_row(), E.measure([loan_file(tmp_path, CM_LOANS, seq=1)])[("1", 1)],
+                       fake_carmax(*CM_REPORT), {})                                          # reconciled
+    recs += E.evaluate(month_row(seq=2), E.measure([loan_file(tmp_path, CM_LOANS, seq=2)])[("1", 2)],
+                       fake_carmax("0", "0.00", "0.0000", "0.00"), {})                       # not_reconciled, no evidence
+    recs += E.evaluate(month_row(seq=3), E.measure([loan_file(tmp_path, AB, seq=3)])[("1", 3)],
+                       fake_carmax("2", "480.00", "48.0000", "1,000.00"), {})                # held, with diagnostics
+    recs += E.evaluate(month_row(seq=4), None, None, {})                                     # no files at all
+    assert {r.status for r in recs} == {E.RECONCILED, E.NOT_RECONCILED, E.NO_EVIDENCE, E.HELD}
+    path = tmp_path / "e.parquet"
+    pq.write_table(to_table(recs), path)
+    back = read_parquet(path)
+    assert back == recs
+    assert back[2].computed_value == Decimal("30.00381797") and back[8].diagnostics[1].computed_value == Decimal("50")
+
+
+def test_rerun_of_some_months_refuses_a_file_in_the_old_layout(tmp_path, monkeypatch):
+    old = tmp_path / "evidence.parquet"
+    pq.write_table(pa.table({"cik": ["1"], "value": [1]}), old)
+    monkeypatch.setattr(E, "EVIDENCE", old)
+    with pytest.raises(SystemExit, match="older layout"):
+        E.run({("1", 1)})

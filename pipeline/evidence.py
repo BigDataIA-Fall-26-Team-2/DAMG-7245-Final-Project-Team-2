@@ -13,6 +13,7 @@ For every loan file of the cohort trusts (rebuild.plan(): one per trust-month), 
      "In the pool" = the loan has no zero-balance code (it was not paid off, charged off or bought back). A late loan
      whose balance is $0 or below is still counted, because Santander and Ally count it (first run, Dec 10: all 118
      Santander and 5 Ally count differences were exactly these loans); it adds $0 (or a small credit) to the balance.
+     This is rules-v2 (docs/validation_spec.md 2.2; evidence per lender in 2.3), with one exception: CarMax (below).
      Each month is counted again from its own file: nothing is carried over from the month before.
      Checks before any number is used (README "Audit before publishing", docs/validation_spec.md section 5):
        month gates, all 3 numbers held:  the file covers another month or several months; the file is empty or has
@@ -21,6 +22,11 @@ For every loan file of the cohort trusts (rebuild.plan(): one per trust-month), 
                                          cannot tell whether it is late. Our value, the report value and the
                                          difference are still shown. (AmeriCredit leaves days-late empty every month,
                                          2 to 318 loans; Santander 2020-4 for 12,695 loans in July 2024.)
+       rule gate, all 3 numbers held:    CarMax only: a late loan in the pool owes less than $0. CarMax's filings do
+                                         not say whether its report counts such loans, and its reports fit neither
+                                         choice every month (spec 2.3). Our number (counting them) is kept as a
+                                         provisional value, with the number leaving them out as a labelled diagnostic.
+                                         Neither is an approved answer, even when one matches the report.
      A loan with a zero-balance code has left the pool; its empty fields do not matter (Ally leaves its balance empty).
   2. Read the same numbers from the report. Each lender has named lines (the _read_* functions); the code reads only
      those lines, never "any number that happens to be close". Ally prints no total, so its 4 late groups are added.
@@ -28,24 +34,26 @@ For every loan file of the cohort trusts (rebuild.plan(): one per trust-month), 
        reconciled              equal (count: exactly; money: to the cent, or within $2 when the report prints whole
                                dollars and the amount is at least $1,000; percent: within the rounding of the printed
                                digits)                                                     EXACT / ROUNDED
-       not reconciled          both values kept, with the difference                      VALUE_MISMATCH
+       not_reconciled          both values kept, with the difference                      VALUE_MISMATCH
        held                    a check above failed: the number must not be used           PERIOD_MISMATCH /
                                                                                            AUDIT_FAILED /
                                                                                            INPUT_INCOMPLETE /
-                                                                                           INPUTS_NOT_RECONCILED
-       no comparable evidence  no filing, the report has no such line, or the line means
+                                                                                           INPUTS_NOT_RECONCILED /
+                                                                                           DEFINITION_UNRESOLVED
+       no_comparable_evidence  no filing, the report has no such line, or the line means
                                something else                                              FILING_MISSING /
                                                                                            LINE_NOT_FOUND /
                                                                                            NOT_COMPARABLE
      The late share also records what it was divided by: the amount, the report line it came from, whether that is a
      start-of-month or end-of-month balance (and which one the report's own percent uses), and whether the loan
      file's own pool balance agrees with it.
-  4. Save one evidence record per trust-month and number (value, formula, inputs, report value and the report text
-     it came from, filing links, status, reason, rule version, run id), and one row per trust-month:
+  4. Save one evidence record per trust-month and number, in the shared format contracts/evidence.py (computed and
+     reported value, formula, inputs, the report line and text, filing links, status, reason, rule version, run id),
+     and one row per trust-month:
        held                    any number held
        failed                  any number not reconciled
        passed                  late count and late balance reconciled; the share reconciled or not comparable
-       no comparable evidence  otherwise
+       no_comparable_evidence  otherwise
   5. CarMax only: when a number is not reconciled, look for a POSSIBLE explanation group by group (31-60, 61-90,
      91-120, 121+ days) using the report's 4 group lines. It goes in `explanation` and `gap_kind`. These are
      hypotheses that fit the totals, not proven causes: the report lists no loans, so we cannot see which loans it
@@ -60,7 +68,7 @@ For every loan file of the cohort trusts (rebuild.plan(): one per trust-month), 
                                the report counts more late loans with the same balance to the cent. Extra loans owing
                                $0 would fit, but different loans with the same total would look the same.
        not found               anything else.
-     The status stays "not reconciled" (both values kept): an explanation is not a match.
+     The status stays not_reconciled (both values kept): an explanation is not a match.
 
 Outputs: data/curated/evidence/evidence.parquet (one row per trust-month and number),
          data/curated/evidence/evidence_months.parquet (one row per trust-month),
@@ -84,20 +92,24 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from contracts import evidence as contract
+from contracts.evidence import HELD, NOT_RECONCILED, RECONCILED, UNITS, EvidenceRecord
+from contracts.evidence import NO_COMPARABLE_EVIDENCE as NO_EVIDENCE
 from . import certs, config, discover, labels
 from .rebuild import plan as loan_files
 
-RULES_VERSION = "2026-12-11.e5"
+RULES_VERSION = "rules-v2.e6"     # docs/validation_spec.md rules-v2; e6 = sixth revision of this step's code rules
 LOANS = config.CURATED / "loan_month_v2"
 OUT = config.CURATED / "evidence"
 EVIDENCE = OUT / "evidence.parquet"
 MONTHS = OUT / "evidence_months.parquet"
 RUNS = config.STATE / "evidence" / "runs.jsonl"
 
-RECONCILED, NOT_RECONCILED, NO_EVIDENCE, HELD = "reconciled", "not reconciled", "no comparable evidence", "held"
 PASSED, FAILED = "passed", "failed"          # month status; a month can also be HELD or NO_EVIDENCE
 MEASURES = ("late_count", "late_balance", "late_share")
-UNITS = {"late_count": "loans", "late_balance": "USD", "late_share": "percent"}
+Q8 = Decimal("0.00000001")
+# Lenders whose treatment of late loans owing less than $0 is not settled (docs/validation_spec.md 2.3)
+BELOW_ZERO_UNSETTLED = {"CarMax"}
 
 LATE = "currentDelinquencyStatus > 30 and zeroBalanceCode is null"
 DEFINITIONS = {
@@ -137,6 +149,10 @@ def measure(paths):
            coalesce(sum({bal}) filter (where {LATE}), 0) late_balance,
            {", ".join(groups)},
            count(*) filter (where {LATE} and coalesce({bal}, 0) <= 0) late_zero_balance_n,
+           count(*) filter (where {LATE} and {bal} < 0) late_below_zero_n,
+           coalesce(sum({bal}) filter (where {LATE} and {bal} < 0), 0) late_below_zero_balance,
+           count(*) filter (where zeroBalanceCode is null and {bal} < 0) pool_below_zero_n,
+           coalesce(sum({bal}) filter (where zeroBalanceCode is null and {bal} < 0), 0) pool_below_zero_balance,
            count(*) filter (where {left}) late_left_pool_n,
            coalesce(sum({bal}) filter (where {left}), 0) late_left_pool_balance,
            coalesce(sum({bal}) filter (where zeroBalanceCode is null), 0) pool_balance_loan_file,
@@ -183,24 +199,43 @@ def _decimals(s):
     return 0 if s in DASHES or "." not in s else len(s.split(".")[1])
 
 
-def _line(m, g, lines=1, start=None):
-    """One printed report number; text = the report words it came from (from group `start` if given)."""
+def _line(m, g, lines=1, start=None, line=None):
+    """One printed report number; text = the report words it came from (from group `start` if given);
+    line = the report's own number for that line (e.g. 74e), if it prints one."""
     a = m.start(start) if start else m.start()
     return {"value": _num(m.group(g)), "decimals": _decimals(m.group(g)), "lines": lines,
-            "text": m.string[a:m.end()][:300]}
+            "text": m.string[a:m.end()][:300], "line": line}
+
+
+def _braced(s):
+    """Santander / AmeriCredit line number: '{85} Total' -> '85'."""
+    m = re.search(r"\{(\d+)\}", s)
+    return m.group(1) if m else None
+
+
+def _carmax_line(t, words, item=None):
+    """CarMax numbers its items ('74. Delinquency Analysis ... e. Total Past Due'): -> '74e', or '5' for an item."""
+    if item is None:
+        m = re.search(rf"(\d+)\.\s*{words}", t, re.I)
+        return m.group(1) if m else None
+    head, sub = re.search(rf"(\d+)\.\s*{item}", t, re.I), re.search(rf"\b([a-z])\.\s*{words}", t, re.I)
+    return head.group(1) + sub.group(1).lower() if head and sub else None
 
 
 def _read_carmax(t):
     out = {}
     m = re.search(rf"Total Past Due \([^)]*\)\s*{_cnt('n')}\s*{_amt('b')}", t, re.I)
     if m:
-        out["late_count"], out["late_balance"] = _line(m, "n"), _line(m, "b")
+        ln = _carmax_line(t, "Total Past Due", item="Delinquency Analysis")
+        out["late_count"], out["late_balance"] = _line(m, "n", line=ln), _line(m, "b", line=ln)
     m = re.search(rf"Delinquent Loans as a percentage of end of period Pool Balance \([^)]*\)\s*{_pct('p')}", t, re.I)
     if m:
-        out["late_share"] = _line(m, "p")
+        out["late_share"] = _line(m, "p", line=_carmax_line(t, "Delinquent Loans as a percentage",
+                                                            item="Delinquency Analysis"))
     m = re.search(rf"Pool Balance on the close of the last day of the related Collection Period\s*{_amt('b')}", t, re.I)
     if m:
-        out["pool_balance"] = {**_line(m, "b"), "basis": END}
+        out["pool_balance"] = {**_line(m, "b", line=_carmax_line(t, "Pool Balance on the close of the last day of "
+                                                                    "the related")), "basis": END}
     if "late_share" in out:
         out["late_share"]["basis"] = END          # "Delinquent Loans as a percentage of end of period Pool Balance"
     groups = {}
@@ -220,6 +255,7 @@ CARMAX_SOURCE = ("Rule source: CarMax Auto Owner Trust 2019-1 prospectus (424B5,
 CARMAX_OTHER = (" Read for CarMax 2019-1 only; the same servicer (CarMax Auto Finance) runs this trust, "
                 "but this trust's own prospectus has not been read yet.")
 ALLY_ROWS = (r"31 - 60 days", r"61 - 90 days", r"91 - 120 days", r"> 120 days")
+ALLY_LINE = "delinquency rows 31-60, 61-90, 91-120 and > 120 days"
 
 
 def _read_ally(t):
@@ -233,11 +269,15 @@ def _read_ally(t):
     if rows:
         text = " | ".join(m.group(0) for m in rows)
         k = len(rows)
-        out["late_count"] = {"value": sum(_num(m.group("n")) for m in rows), "decimals": 0, "lines": k, "text": text}
+        ln = ALLY_LINE       # Ally numbers no lines: name the 4 rows that are added
+        out["late_count"] = {"value": sum(_num(m.group("n")) for m in rows), "decimals": 0, "lines": k, "text": text,
+                             "line": ln}
         out["late_balance"] = {"value": sum(_num(m.group("b")) for m in rows),
-                               "decimals": max(_decimals(m.group("b")) for m in rows), "lines": k, "text": text}
+                               "decimals": max(_decimals(m.group("b")) for m in rows), "lines": k, "text": text,
+                               "line": ln}
         out["late_share"] = {"value": sum(_num(m.group("p")) for m in rows),
-                             "decimals": max(_decimals(m.group("p")) for m in rows), "lines": k, "text": text}
+                             "decimals": max(_decimals(m.group("p")) for m in rows), "lines": k, "text": text,
+                             "line": ln}
     # table row: Original | Beginning | Ending
     m = re.search(rf"Aggregate Receivables Principal Balance\s*{_amt('o')}\s*{_amt('s')}\s*{_amt('e')}", t, re.I)
     if m:
@@ -252,10 +292,11 @@ def _read_santander(t):
     m = re.search(rf"121\s?\+ days delinquent\s*{N}\s*{_cnt('n0')}\s+{_amt('b0')}\s+{_pct('p0')}\s*(?P<tot>{N}\s*Total)\s*{N}\s*"
                   rf"{_cnt('n')}\s+{_amt('b')}\s+{_pct('p')}", t, re.I)
     if m:
-        out["late_count"], out["late_balance"], out["late_share"] = (_line(m, g, start="tot") for g in "nbp")
+        out["late_count"], out["late_balance"], out["late_share"] = (
+            _line(m, g, start="tot", line=_braced(m.group("tot"))) for g in "nbp")
     m = re.search(rf"End of period aggregate Principal Balance\s*{N}\s*{_amt('b')}", t, re.I)
     if m:
-        out["pool_balance"] = {**_line(m, "b"), "basis": END}
+        out["pool_balance"] = {**_line(m, "b", line=_braced(m.group(0))), "basis": END}
     if "late_share" in out:
         out["late_share"]["basis"] = END          # late balance / end-of-period balance reproduces it (160/160)
     return out
@@ -272,11 +313,12 @@ def _read_americredit(t):
     m = re.search(rf"91-120 days\s*{N}\s*{_cnt('n0')}\s+{_amt('b0')}\s+{_pct('p0')}\s*(?P<tot>{N}\s*Total)\s*{N}\s*"
                   rf"{_cnt('n')}\s+{_amt('b')}\s+{_pct('p')}", t, re.I)
     if m:
-        out["late_count"], out["late_balance"] = _line(m, "n", start="tot"), _line(m, "b", start="tot")
-        out["late_share"] = {**_line(m, "p", start="tot"), "not_comparable": AMERICREDIT_SHARE}
+        ln = _braced(m.group("tot"))
+        out["late_count"], out["late_balance"] = _line(m, "n", start="tot", line=ln), _line(m, "b", start="tot", line=ln)
+        out["late_share"] = {**_line(m, "p", start="tot", line=ln), "not_comparable": AMERICREDIT_SHARE}
     m = re.search(rf"End of period Aggregate Principal Balance\s*{N}\s*{_amt('b')}", t, re.I)
     if m:
-        out["pool_balance"] = {**_line(m, "b"), "basis": END}
+        out["pool_balance"] = {**_line(m, "b", line=_braced(m.group(0))), "basis": END}
     if "late_share" in out:
         out["late_share"]["basis"] = BEGIN        # see AMERICREDIT_SHARE
     return out
@@ -491,56 +533,96 @@ def _incomplete(numbers):
     return " and ".join(bits) + ", so we cannot tell whether they are late"
 
 
-def _denominator(rep, numbers):
-    """What the late share is divided by, and whether the loan file's own pool balance agrees with it."""
+def _denominator(rep, numbers, lender):
+    """What the late share is divided by, and whether the loan file's own pool balance agrees with it.
+    The share divides by the REPORT's pool, so loans below $0 in the loan file do not change it; but for a lender
+    whose below-$0 rule is not settled they do change the loan-file pool, so that comparison is held (spec 2.3)."""
     pool, share = rep.get("pool_balance"), rep.get("late_share")
     out = {"denominator_amount": None, "denominator_source": None, "denominator_basis": None,
            "report_share_basis": share.get("basis") if share else None, "loan_file_pool_balance": None,
            "pool_check": None, "pool_difference": None}
     if pool:
         out.update(denominator_amount=pool["value"], denominator_basis=pool.get("basis"),
-                   denominator_source=f"servicer report (Ex. 99.1): {pool['text']}"
+                   denominator_source=f"servicer report (Ex. 99.1"
+                                      + (f", line {pool['line']}" if pool.get("line") else "") + f"): {pool['text']}"
                                       + (f" [{pool['column']} column]" if pool.get("column") else ""))
     if numbers is not None:
         out["loan_file_pool_balance"] = Decimal(numbers["pool_balance_loan_file"])
         if pool:
             st, _, _, diff = compare("late_balance", out["loan_file_pool_balance"], pool)
+            if lender in BELOW_ZERO_UNSETTLED and numbers["pool_below_zero_n"]:
+                st = HELD
             out["pool_check"], out["pool_difference"] = st, diff
     return out
 
 
+def _fit(k, value, rep):
+    """How a value compares with the report line, in words, using the same tolerance as compare()."""
+    st, reason, _, _ = compare(k, value, rep)
+    return "would match the report" if st == RECONCILED else reason.replace("differs", "would differ", 1)
+
+
+def _diagnostic(label, k, value, rep):
+    """A labelled calculation under another reading of an unsettled rule (contracts.evidence.Diagnostic)."""
+    if value is None or rep is None:
+        return {"label": label, "computed_value": value, "difference": None, "matches_report": None}
+    st, _, _, diff = compare(k, value, rep)
+    return {"label": label, "computed_value": value, "difference": diff, "matches_report": st == RECONCILED}
+
+
+INCLUDED = "late loans below $0 counted (rules-v2 rule; provisional, not approved for this lender)"
+EXCLUDED = "late loans below $0 left out (diagnostic only, not approved)"
+
+
 def evaluate(month, numbers, report_text, stamp, extended=None):
-    """Evidence rows for one trust-month. month: plan row + loan file info; numbers: measure() output or None;
-    extended: this month's part of extended_next_month() (used only to explain a CarMax gap)."""
-    base = {"cik": month["cik"], "trust": month.get("trust"), "lender": labels._lender(month.get("trust")),
+    """Evidence records (contracts.evidence.EvidenceRecord) for one trust-month. month: plan row + loan file info;
+    numbers: measure() output or None; extended: this month's part of extended_next_month() (used only to explain a
+    CarMax gap)."""
+    lender = labels._lender(month.get("trust"))
+    base = {"cik": month["cik"], "trust": month.get("trust"), "lender": lender,
             "seq": month["seq"], "report_month": (month.get("report_date") or "")[:7] or None,
             "report_date": month.get("report_date"), "amended": bool(month.get("amended")),
             "report_url": month.get("cert_url"), "report_accession": month.get("tend_accession"),
-            "loan_url": month.get("loan_url"), "loan_accession": month.get("loan_accession"), **stamp}
+            "loan_url": month.get("loan_url"), "loan_accession": month.get("loan_accession"),
+            "rules_version": RULES_VERSION, **stamp}
     gate = _gate(numbers, report_text, base["report_month"])
     incomplete = _incomplete(numbers) if numbers is not None and gate is None else None
     rep = read_report(month.get("trust"), report_text) if report_text is not None else {}
+    pool = rep.get("pool_balance")
     ours = {}
     if numbers is not None and gate is None:          # a failed gate: no totals are used (validation spec 5.1)
         ours["late_count"] = Decimal(numbers["late_count"])
         ours["late_balance"] = Decimal(numbers["late_balance"])
-        pool = rep.get("pool_balance")
         if pool and pool["value"] > 0:
-            ours["late_share"] = (ours["late_balance"] / pool["value"] * 100).quantize(Decimal("0.00000001"))
+            ours["late_share"] = (ours["late_balance"] / pool["value"] * 100).quantize(Q8)
+    # spec 2.3: a CarMax late loan below $0 leaves the late-loan rule unsettled for this month
+    unsettled = None
+    if ours and lender in BELOW_ZERO_UNSETTLED and numbers["late_below_zero_n"]:
+        n0, b0 = numbers["late_below_zero_n"], Decimal(numbers["late_below_zero_balance"])
+        left_out = {"late_count": ours["late_count"] - n0, "late_balance": ours["late_balance"] - b0}
+        if "late_share" in ours:
+            left_out["late_share"] = (left_out["late_balance"] / pool["value"] * 100).quantize(Q8)
+        unsettled = (f"{n0} late loan(s) in the pool owe less than $0 (together -${_s(-b0)}); CarMax's filings do not "
+                     "say whether its report counts such loans, and its reports fit neither choice every month, so "
+                     "this number is held until the team settles the rule (docs/validation_spec.md 2.3)", left_out)
     groups = {}
     if numbers is not None:
-        groups = {name: {"loans": numbers[f"n {name}"], "balance": _s(numbers[f"b {name}"])} for name, _, _ in GROUPS}
+        groups = {name: {"loans": numbers[f"n {name}"], "balance": numbers[f"b {name}"]} for name, _, _ in GROUPS}
     rows = []
     for k in MEASURES:
         r = rep.get(k)
-        inputs = {"late_groups": groups} if k != "late_share" else {}
+        inputs = {"late_groups": groups} if k != "late_share" and groups else {}
         if numbers is not None:
             inputs.update(loan_rows=numbers["loan_rows"], loan_file_period_end=numbers["period_end"],
                           late_loans_owing_zero_or_less=numbers["late_zero_balance_n"],
+                          late_loans_below_zero={"loans": numbers["late_below_zero_n"],
+                                                 "balance": numbers["late_below_zero_balance"]},
+                          pool_loans_below_zero={"loans": numbers["pool_below_zero_n"],
+                                                 "balance": numbers["pool_below_zero_balance"]},
                           late_status_but_zero_balance_code_not_counted={
-                              "loans": numbers["late_left_pool_n"], "balance": _s(numbers["late_left_pool_balance"])},
+                              "loans": numbers["late_left_pool_n"], "balance": numbers["late_left_pool_balance"]},
                           loans_in_pool_with_empty_days_late={
-                              "loans": numbers["empty_days_late_n"], "balance": _s(numbers["empty_days_late_balance"])},
+                              "loans": numbers["empty_days_late_n"], "balance": numbers["empty_days_late_balance"]},
                           loans_in_pool_with_empty_balance=numbers["empty_balance_n"])
             if numbers["duplicate_loan_ids"] or numbers["missing_loan_ids"]:
                 inputs["repeated_loan_numbers"] = numbers["duplicate_loan_ids"]
@@ -550,29 +632,27 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
                 inputs["loans_without_period"] = numbers["missing_period_n"]
         denominator = {}
         if k == "late_share":
-            denominator = _denominator(rep, numbers if gate is None else None)
-            pool = rep.get("pool_balance")
-            inputs.update(late_balance=_s(ours.get("late_balance")),     # kept here too for readers of `inputs`
-                          report_pool_balance=_s(pool["value"]) if pool else None,
+            denominator = _denominator(rep, numbers if gate is None else None, lender)
+            inputs.update(late_balance=ours.get("late_balance"),     # kept here too for readers of `inputs`
+                          report_pool_balance=pool["value"] if pool else None,
                           report_pool_balance_text=pool["text"] if pool else None,
-                          loan_file_pool_balance=_s(denominator["loan_file_pool_balance"]))
+                          loan_file_pool_balance=denominator["loan_file_pool_balance"])
             if gate is None and numbers is not None and numbers["pool_balance_loan_file"]:
-                inputs["share_with_loan_file_pool"] = _s(
-                    (Decimal(numbers["late_balance"]) / Decimal(numbers["pool_balance_loan_file"]) * 100)
-                    .quantize(Decimal("0.00000001")))
+                inputs["share_with_loan_file_pool"] = (
+                    Decimal(numbers["late_balance"]) / Decimal(numbers["pool_balance_loan_file"]) * 100).quantize(Q8)
+        diagnostics = []
         if gate:
             status, code, reason = gate
             tol = diff = None
         elif k not in ours:
             tol = diff = None
-            if rep.get("pool_balance"):
+            if pool:
                 status, code, reason = NO_EVIDENCE, "NOT_COMPARABLE", "the report's pool balance is $0: nothing to divide by"
             else:
                 status, code, reason = NO_EVIDENCE, "LINE_NOT_FOUND", "the report prints no pool balance to divide by"
         else:
             status, reason, tol, diff = compare(k, ours[k], r)
             code = reason_code(status, r, diff)
-            pool = rep.get("pool_balance")
             if status == NOT_RECONCILED and pool and pool["value"] == 0:
                 reason += ("; the report shows an empty pool (end balance $0, e.g. the seller bought back the remaining "
                            "loans) while the loan file still lists these loans as in the pool")
@@ -582,13 +662,20 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
                 code = "INPUTS_NOT_RECONCILED" if k == "late_share" else "INPUT_INCOMPLETE"
                 reason = (f"{incomplete}; if none of them is late, {was}" if k != "late_share" else
                           f"held because late_balance is held ({incomplete}); {was}")
+            elif unsettled and status != NO_EVIDENCE:  # spec 2.3: provisional value, both readings shown, held
+                why, left_out = unsettled
+                status, code = HELD, "DEFINITION_UNRESOLVED"
+                reason = (f"{why}. Counting them (provisional): {_s(ours[k])}, {_fit(k, ours[k], r)}; leaving them "
+                          f"out (diagnostic): {_s(left_out[k])}, {_fit(k, left_out[k], r)}. Neither is an approved "
+                          "answer")
+                diagnostics = [_diagnostic(INCLUDED, k, ours[k], r), _diagnostic(EXCLUDED, k, left_out[k], r)]
         rows.append({**base, "measure": k, "definition": DEFINITIONS[k], "formula": FORMULAS[k], "unit": UNITS[k],
-                     "value": ours.get(k), "inputs": json.dumps(inputs),
-                     "report_value": r["value"] if r else None,
+                     "computed_value": ours.get(k), "inputs": inputs,
+                     "reported_value": r["value"] if r else None, "report_line": r.get("line") if r else None,
                      "report_method": None if not r else ("one line" if r["lines"] == 1 else f"sum of {r['lines']} lines"),
                      "report_text": r["text"] if r else None,
                      "tolerance": tol, "difference": diff, "status": status, "reason_code": code, "reason": reason,
-                     "explanation": None, "gap_kind": None,
+                     "explanation": None, "gap_kind": None, "diagnostics": diagnostics,
                      **{c: denominator.get(c) for c in DENOMINATOR_COLUMNS}})
     if rep.get("groups") and numbers is not None and gate is None and any(r["status"] == NOT_RECONCILED for r in rows):
         text, kind = explain_groups(rep["groups"], numbers, extended)
@@ -596,7 +683,7 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
         for r in rows:
             if r["status"] == NOT_RECONCILED:
                 r["explanation"], r["gap_kind"] = f"{text}. {source}", kind
-    return rows
+    return [EvidenceRecord(**r) for r in rows]
 
 
 DENOMINATOR_COLUMNS = ("denominator_amount", "denominator_source", "denominator_basis", "report_share_basis",
@@ -605,31 +692,12 @@ DENOMINATOR_COLUMNS = ("denominator_amount", "denominator_source", "denominator_
 
 # ---------------------------------------------------------------- storage
 
-DEC = pa.decimal128(28, 8)
-SCHEMA = pa.schema([
-    ("cik", pa.string()), ("trust", pa.string()), ("lender", pa.string()), ("seq", pa.int32()),
-    ("report_month", pa.string()), ("report_date", pa.string()), ("amended", pa.bool_()),
-    ("measure", pa.string()), ("definition", pa.string()), ("formula", pa.string()), ("unit", pa.string()),
-    ("value", DEC), ("inputs", pa.string()), ("report_value", DEC), ("report_method", pa.string()),
-    ("report_text", pa.string()), ("tolerance", pa.string()), ("difference", DEC),
-    ("status", pa.string()), ("reason_code", pa.string()), ("reason", pa.string()),
-    ("explanation", pa.string()), ("gap_kind", pa.string()),
-    ("denominator_amount", DEC), ("denominator_source", pa.string()), ("denominator_basis", pa.string()),
-    ("report_share_basis", pa.string()), ("loan_file_pool_balance", DEC), ("pool_check", pa.string()),
-    ("pool_difference", DEC),
-    ("report_url", pa.string()), ("report_accession", pa.string()), ("loan_url", pa.string()),
-    ("loan_accession", pa.string()),
-    ("rules_version", pa.string()), ("code_hash", pa.string()), ("run_id", pa.string()), ("checked_at", pa.string()),
-])
+SCHEMA = contract.PARQUET_SCHEMA         # one row = one contracts.evidence.EvidenceRecord (to_row / from_row)
 MONTH_SCHEMA = pa.schema([
     ("cik", pa.string()), ("trust", pa.string()), ("seq", pa.int32()), ("report_month", pa.string()),
     ("status", pa.string()), ("late_count", pa.string()), ("late_balance", pa.string()), ("late_share", pa.string()),
     ("reason", pa.string()), ("gap_kind", pa.string()), ("explanation", pa.string()), ("run_id", pa.string()),
 ])
-
-
-def _q8(d):
-    return None if d is None else Decimal(d).quantize(Decimal("0.00000001"))
 
 
 def _write(table, path):
@@ -666,6 +734,9 @@ def months_to_check(only=None):
 
 def run(only=None):
     t0 = time.time()
+    if only and EVIDENCE.exists() and not pq.read_schema(EVIDENCE).equals(SCHEMA, check_metadata=False):
+        raise SystemExit(f"{EVIDENCE} was saved in an older layout; run every month once first "
+                         "(python -m pipeline.evidence), so old and new rows are not mixed")
     months = months_to_check(only)
     stamp = {"rules_version": RULES_VERSION, "code_hash": config.code_hash(), "run_id": config.RUN_ID,
              "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
@@ -677,25 +748,25 @@ def run(only=None):
         cert = config.RAW / m["cik"] / str(m.get("tend_accession")) / "ex991.htm"
         text = certs.to_text(cert.read_text(encoding="utf-8", errors="ignore")) if cert.exists() else None
         ev = evaluate(m, numbers.get((m["cik"], m["seq"])), text, stamp, extended.get((m["cik"], m["seq"])))
-        rows += [{**r, **{c: _q8(r[c]) for c in ("value", "report_value", "difference", "denominator_amount",
-                                                   "loan_file_pool_balance", "pool_difference")}} for r in ev]
-        st = {r["measure"]: r["status"] for r in ev}
+        rows += [contract.to_row(r) for r in ev]
+        st = {r.measure: r.status for r in ev}
         status = month_status(st)
-        why = [f"{r['measure']}: {r['reason']}" for r in ev if r["status"] != RECONCILED]
-        mrows.append({"cik": m["cik"], "trust": m.get("trust"), "seq": m["seq"], "report_month": ev[0]["report_month"],
+        why = [f"{r.measure}: {r.reason}" for r in ev if r.status != RECONCILED]
+        mrows.append({"cik": m["cik"], "trust": m.get("trust"), "seq": m["seq"], "report_month": ev[0].report_month,
                       "status": status, **st, "reason": "; ".join(why) or "all 3 numbers match the report",
-                      "gap_kind": next((r["gap_kind"] for r in ev if r["gap_kind"]), None),
-                      "explanation": next((r["explanation"] for r in ev if r["explanation"]), None),
+                      "gap_kind": next((r.gap_kind for r in ev if r.gap_kind), None),
+                      "explanation": next((r.explanation for r in ev if r.explanation), None),
                       "run_id": config.RUN_ID})
     keys = {(m["cik"], m["seq"]) for m in months} if only else None
     _write(_merge(rows, EVIDENCE, SCHEMA, keys), EVIDENCE)
     _write(_merge(mrows, MONTHS, MONTH_SCHEMA, keys), MONTHS)
     by = {s: [f"{r['cik']}-{r['seq']:03d}" for r in mrows if r["status"] == s] for s in (PASSED, FAILED, HELD, NO_EVIDENCE)}
-    rec = {"run_id": config.RUN_ID, "rules_version": RULES_VERSION, "code_hash": stamp["code_hash"],
+    rec = {"run_id": config.RUN_ID, "rules_version": RULES_VERSION, "schema_version": contract.SCHEMA_VERSION,
+           "code_hash": stamp["code_hash"],
            "finished_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
            "seconds": round(time.time() - t0, 1), "months": len(mrows), "only": sorted(f"{c}-{s}" for c, s in only or []),
            **{f"{s} months": len(v) for s, v in by.items()}, "failed": by[FAILED], "held": by[HELD],
-           "no comparable evidence": by[NO_EVIDENCE]}
+           NO_EVIDENCE: by[NO_EVIDENCE]}
     RUNS.parent.mkdir(parents=True, exist_ok=True)
     with open(RUNS, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec) + "\n")
@@ -709,7 +780,7 @@ def summary():
     print(con.execute(f"""
       select trust, count(*) n_months, count(*) filter (where status='passed') passed,
              count(*) filter (where status='failed') failed, count(*) filter (where status='held') held,
-             count(*) filter (where status='no comparable evidence') no_evidence
+             count(*) filter (where status='{NO_EVIDENCE}') no_evidence
       from read_parquet('{m}') group by trust order by trust""").fetchdf().to_string(index=False))
     print()
     print(con.execute(f"""
@@ -734,8 +805,8 @@ def main(argv=None):
     if a.cik:
         only = {(a.cik, s) for s in a.seq} if a.seq else {(m["cik"], m["seq"]) for m in loan_files() if m["cik"] == a.cik}
     rec = run(only)
-    print(json.dumps({k: v for k, v in rec.items() if k not in ("failed", "held", "no comparable evidence")}, indent=1))
-    for s in ("failed", "held", "no comparable evidence"):
+    print(json.dumps({k: v for k, v in rec.items() if k not in ("failed", "held", NO_EVIDENCE)}, indent=1))
+    for s in ("failed", "held", NO_EVIDENCE):
         if rec[s]:
             print(f"{s}: {', '.join(rec[s][:40])}{' ...' if len(rec[s]) > 40 else ''}")
 

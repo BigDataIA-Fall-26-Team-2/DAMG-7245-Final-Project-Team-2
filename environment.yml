@@ -4,6 +4,7 @@ dependencies:
   - python=3.12
   - pandas
   - pyarrow
+  - pydantic>=2
   - duckdb
   - scikit-learn
   - statsmodels
