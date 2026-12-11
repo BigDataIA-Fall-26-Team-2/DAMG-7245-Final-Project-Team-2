@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from validation.claims import Verdict   # supported | contradicted | ambiguous | insufficient_evidence
+
 PERIOD = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")   # collection month, YYYY-MM
 
 # The three approved measures (validation/definitions.py), plus "delinquency" for a sentence that
@@ -49,3 +51,25 @@ class StructuredClaim(BaseModel):
     def quotes_appear_in(self, sentence: str) -> bool:
         """README 5.6: quoted words must appear exactly in the memo sentence."""
         return all(q and q in sentence for q in self.quoted_words)
+
+
+class MemoContext(BaseModel):
+    """What the memo itself says: which trust, and which collection month it reports on.
+    A sentence that leaves out the trust or the month is read in this context (README 5.5)."""
+    trust_id: str                      # SEC CIK, the key of the evidence records
+    trust: str                         # short name used in memos and labels, e.g. "CarMax 2019-1"
+    period: str                        # the memo's collection month, YYYY-MM
+
+    @field_validator("period")
+    @classmethod
+    def _month(cls, v):
+        if not PERIOD.match(v):
+            raise ValueError("period must be YYYY-MM")
+        return v
+
+
+class ClaimVerdict(BaseModel):
+    """The verdict Python gives one structured claim, with the evidence it used."""
+    verdict: Verdict
+    reason: str
+    evidence_ids: list[str] = []
