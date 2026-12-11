@@ -21,6 +21,7 @@ from . import prompts, rules
 from .evidence_store import EvidenceStore
 from .model_client import (DEFAULT_CLOCK, MIN_MAX_TOKENS, Budget, CallLog, CallRecord, Clock,
                            ModelClient, ModelError, ModelUnavailable, Reply, cost_usd)
+from .prompts import ModelClaim
 from .schemas import ClaimVerdict, MemoContext, StructuredClaim
 from .verdict import decide
 
@@ -44,10 +45,10 @@ class CheckResult:
 
 def _to_claim(reply: Reply, sentence: str) -> tuple[StructuredClaim | None, str | None]:
     """The model's answer as a validated StructuredClaim, or the problem to send back for repair."""
-    if reply.claim is None:
+    if reply.parsed is None:
         return None, ("the answer was cut off before it was complete" if reply.stop_reason == "max_tokens"
                       else "the answer was not valid JSON for the schema")
-    fields = reply.claim.model_dump()
+    fields = reply.parsed.model_dump()
     if fields["value"] is not None:
         try:
             fields["value"] = Decimal(fields["value"])
@@ -70,9 +71,10 @@ def read_with_model(sentence: str, ctx: MemoContext, model: ModelClient, budget:
     calls = used_in = used_out = 0
     retry = repair = False
     problem = None
-    base = dict(model=model.model, prompt_version=prompts.PROMPT_VERSION,
-                sentence_sha256=hashlib.sha256(sentence.encode()).hexdigest(),
-                memo_trust_id=ctx.trust_id, memo_period=ctx.period, fallback_reason=RULES_UNMAPPED)
+    base = dict(task="claim_fallback", model=model.model, prompt_version=prompts.PROMPT_VERSION,
+                input_sha256=hashlib.sha256(sentence.encode()).hexdigest(),
+                context={"memo_trust_id": ctx.trust_id, "memo_period": ctx.period},
+                fallback_reason=RULES_UNMAPPED)
 
     def record(**kw):
         log.add(CallRecord(timestamp=datetime.now(timezone.utc).isoformat(), **base, **kw))
@@ -99,7 +101,7 @@ def read_with_model(sentence: str, ctx: MemoContext, model: ModelClient, budget:
             return stop("budget_output")
         messages = [{"role": "user", "content": prompts.user_message(sentence, problem)}]
         try:
-            needed = model.count_tokens(system, messages)
+            needed = model.count_tokens(system, messages, ModelClaim)
         except ModelError:
             needed = len(system) + len(messages[0]["content"])   # counting failed: assume 1 token per char
         if used_in + needed > budget.max_input_tokens:
@@ -108,7 +110,7 @@ def read_with_model(sentence: str, ctx: MemoContext, model: ModelClient, budget:
         calls += 1
         t0 = clock()
         try:
-            reply = model.extract(system, messages, max_tokens=max_tokens, timeout=seconds_left)
+            reply = model.extract(system, messages, ModelClaim, max_tokens=max_tokens, timeout=seconds_left)
         except ModelError as e:
             used_in += needed                                     # charged as if billed
             record(event="call", attempt=calls, input_tokens=None, output_tokens=None, cost_usd=None,
