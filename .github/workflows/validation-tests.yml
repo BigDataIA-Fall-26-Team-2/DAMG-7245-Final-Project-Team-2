@@ -16,7 +16,9 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install duckdb pydantic pytest
-      - name: Run rule tests
-        run: python -m pytest -q tests/test_validation.py
+      - name: Run rule and claim-set tests
+        run: python -m pytest -q tests/
       - name: Run CarMax demo
         run: python -m validation.demo
+      - name: Check the labeled claim set
+        run: python -m validation.claims
