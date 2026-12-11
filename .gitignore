@@ -225,3 +225,6 @@ __marimo__/
 # proof-of-concept download cache (large SEC files)
 notebooks/poc_data/
 notebooks/demo_data/
+
+# model call logs (agent/model_client.py); may hold usage data, never committed
+logs/
