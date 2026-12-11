@@ -4,7 +4,8 @@ For each total we report one of:
   EXACT     equal to the cent
   ROUNDED   within $1 of a whole-dollar number in the certificate (some lenders round)
   CLOSE     within CLOSE_TOL_PCT of the nearest certificate number (reported, NOT passed)
-  NOT_FOUND nothing close
+  ZERO      our total is $0 and the certificate number it is compared with is also 0 (a verified zero)
+  NOT_FOUND nothing close (this includes our $0 against a non-zero certificate number: that is a mismatch)
 A month PASSES only when (rule set RULES_VERSION in config):
   - the loan file's own reporting period is the month of the 10-D,
   - BOTH the beginning and the ending pool balance are EXACT/ROUNDED (two different 9-10 digit amounts),
@@ -78,18 +79,20 @@ COUNT_ITEMS = {"loans_with_balance", "dq31_60_n", "dq61_90_n", "dq91_120_n", "ro
 
 
 def classify(value, cert_numbers, money=True):
-    if not value:
-        return "ZERO", None
     best = min(cert_numbers, key=lambda x: abs(x - value)) if cert_numbers else None
     if best is None:
         return "NOT_FOUND", None
     d = abs(best - value)
+    if abs(value) < config.EXACT_TOL:
+        # A zero is only a ZERO when the number it is compared with is zero too (PR #30 review: our $0 against a
+        # certificate line of $5,940,159.20 used to come back as ZERO and count as matched downstream).
+        return ("ZERO", best) if d < config.EXACT_TOL else ("NOT_FOUND", best)
     if d < config.EXACT_TOL:
         return "EXACT", best
     # ROUNDED is only for dollar amounts (some lenders print whole dollars); loan counts must match exactly.
     if money and best == int(best) and d <= config.ROUNDED_TOL and value >= 1000:
         return "ROUNDED", best
-    if d / value * 100 <= config.CLOSE_TOL_PCT:
+    if d / abs(value) * 100 <= config.CLOSE_TOL_PCT:
         return "CLOSE", best
     return "NOT_FOUND", best
 

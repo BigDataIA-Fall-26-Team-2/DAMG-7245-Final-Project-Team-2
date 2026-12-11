@@ -20,6 +20,28 @@ def _size(path: Path):
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
 
 
+GOLD_COLUMNS = ("cik", "seq", "status", "hash_matches", "xml_loans", "parquet_loans", "values_checked", "mismatches")
+
+
+def gold_table(gd):
+    """One row per gold month from reports/gold_check.json, as written by gold.check_month() (strict check, Dec 8).
+    The old columns fields_in_xml / empty_values / non_numeric_in_numeric_fields no longer exist; the strict check
+    reports repeated loan IDs under warnings instead."""
+    rows = [{**{k: m[k] for k in GOLD_COLUMNS},
+             "repeated_loan_ids": (m.get("warnings") or {}).get("duplicate_loan_ids", 0)} for m in gd["months"]]
+    return pd.DataFrame(rows, columns=[*GOLD_COLUMNS, "repeated_loan_ids"])
+
+
+def gold_section(gd):
+    """Markdown for section 6. A file from the old gold check (before 8 Dec 2026, no 'status' per month) is not shown
+    as a result: that check read the XML the same way as the converter, so it could not see lost values."""
+    if any("status" not in m for m in gd["months"]):
+        return (f"reports/gold_check.json was written by the old gold check (rules {gd.get('rules_version')}), which "
+                "could not see values the converter lost. Run the strict check again (`python -m pipeline.run gold`) "
+                "to fill this section.\n")
+    return _md(gold_table(gd))
+
+
 def run():
     C = config.CURATED
     cohort = pd.read_csv(config.STATE / "cohort.csv", dtype={"cik": str})
@@ -118,9 +140,8 @@ def run():
     gp = config.REPORTS / "gold_check.json"
     if gp.exists():
         gd = json.loads(gp.read_text())
-        rows = [{k: m[k] for k in ("cik", "seq", "hash_matches", "xml_loans", "parquet_loans", "fields_in_xml", "values_checked",
-                                   "empty_values", "non_numeric_in_numeric_fields", "mismatches")} for m in gd["months"]]
-        out.append("\n## 6. Gold samples: original XML re-downloaded and compared value by value with our tables\n\n" + _md(pd.DataFrame(rows)))
+        out.append("\n## 6. Gold samples: original XML re-downloaded and compared value by value with our tables\n\n"
+                   + gold_section(gd))
     (config.REPORTS / "RESULTS.md").write_text("\n".join(out), encoding="utf-8")
 
 

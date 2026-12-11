@@ -4,6 +4,8 @@ Only months that passed the check feed a metric, and each metric needs its own t
   bal_ok   month passed (period, both balances, 2+ dollar totals)
   dq_ok    bal_ok and the 61-90 and 91-120 day late dollar totals matched  -> late %, borrower groups, roll rates
   loss_ok  bal_ok and the charged-off total matched                        -> cumulative loss
+"Matched" = EXACT or ROUNDED, or ZERO read from the lender's named line (method 'label'): $0 on both sides. A ZERO
+found by searching the whole certificate for any 0 is not enough, and our $0 against a non-zero line is NOT_FOUND.
 Cumulative loss is reported only while EVERY month from month 1 is loss_ok (a held month breaks the chain:
 later values are left empty, never computed with a missing month treated as zero).
 Roll rates use only consecutive calendar months that are both dq_ok; a loan absent from the next month's file is
@@ -31,6 +33,9 @@ STATE_SQL = """case
   else '91+' end"""
 
 
+MATCHED = "(status in ('EXACT','ROUNDED') or (status = 'ZERO' and method = 'label'))"
+
+
 def con():
     c = duckdb.connect()
     c.execute(f"create or replace view lm as select *, cast(seq as int) s from read_parquet('{LM}', union_by_name=true)")
@@ -38,8 +43,8 @@ def con():
     items = (config.CURATED / "reconciliation_items.parquet").as_posix()
     c.execute(f"""create or replace table elig as
       with i as (select cast(cik as varchar) cik, cast(seq as int) s,
-                   bool_and(status in ('EXACT','ROUNDED','ZERO')) filter (where item in ('dq61_90','dq91_120')) dq_items,
-                   bool_and(status in ('EXACT','ROUNDED','ZERO')) filter (where item = 'charged_off') co_item
+                   bool_and({MATCHED}) filter (where item in ('dq61_90','dq91_120')) dq_items,
+                   bool_and({MATCHED}) filter (where item = 'charged_off') co_item
                  from read_parquet('{items}') group by all)
       select cast(m.cik as varchar) cik, cast(m.seq as int) s, coalesce(m.passed, false) bal_ok,
              coalesce(m.passed, false) and coalesce(i.dq_items, false) dq_ok,
