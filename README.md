@@ -436,7 +436,7 @@ Suggested wording for an ambiguous claim is filled in from a template with the m
 
 - **Short fixed instructions.** Each task has its own instruction text. It states the task, the list of approved measures, the output format and four rules: never calculate a number, never invent a measure, ask when the sentence is unclear, and return "insufficient evidence" when unsure.
 - **Only the needed context.** A call receives the selected sentence, the trust and months of the memo, the reviewed definitions for the measures involved and, for Ask the Data, the approved view schemas with column descriptions. It never receives raw loan rows.
-- **Structured output.** The model must answer through a tool call whose arguments follow a JSON schema generated from our Pydantic models. Temperature is set to 0.
+- **Structured output.** The model's answer must follow a JSON schema generated from our Pydantic models, requested through the SDK's structured-output call (`messages.parse`), and is validated again by Pydantic before any code uses it. No temperature or other sampling setting is sent, because the budgeting reference model, Claude Haiku 5.5, accepts only the default values.
 - **Examples from the development set only.** A few labeled examples, such as the CarMax July 2022 sentence, are included in the instructions. They come from the development part of the labeled set, never from the held-out test part (5.7).
 - **Versioned prompts.** Each prompt has a version ID, stored with every call, so each evaluation result is tied to the exact prompt that produced it.
 
