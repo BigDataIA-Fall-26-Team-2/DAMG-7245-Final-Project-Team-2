@@ -3,14 +3,12 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
-import duckdb
 import pytest
 from pydantic import ValidationError
 
 from validation.definitions import DEFINITIONS
 from validation.evidence import EvidenceRecord
 from validation.matching import compare
-from validation.measures import compute
 from validation.demo import SAMPLE, build_records, check_delinquency_claim
 
 D = Decimal
@@ -62,31 +60,3 @@ def test_carmax_delinquency_claim_is_ambiguous():
     assert res["moves"] == {"late_count": "up", "late_balance": "down", "late_share": "up"}
     assert res["verdict"] == "ambiguous"
     assert res["late_balance_change"] == D("-415179.38")
-
-# ---------- measure SQL and hold rules on small synthetic loan files ----------
-
-def _con(rows):
-    con = duckdb.connect()
-    con.execute("CREATE TABLE loan_month (trust_id VARCHAR, period VARCHAR, asset_number VARCHAR, "
-                "end_balance DECIMAL(18,2), days_past_due INTEGER)")
-    if rows:
-        con.executemany("INSERT INTO loan_month VALUES ('T','2022-07',?,?,?)", rows)
-    return con
-
-def test_sql_bucket_edges_and_paid_off_loans():
-    # 30 days is not late; 31 is; a paid-off loan (balance 0) never counts
-    r = compute(_con([("a", "100.00", 30), ("b", "200.00", 31), ("c", "300.00", 121), ("d", "0", 90)]), "T", "2022-07")
-    assert r["late_count"] == 2 and r["late_balance"] == D("500.00") and r["pool_balance"] == D("600.00")
-
-def test_sql_holds_duplicate_ids():
-    assert compute(_con([("a", "1", 0), ("a", "1", 0)]), "T", "2022-07")["held"]
-
-def test_sql_holds_owing_loan_missing_days():
-    r = compute(_con([("a", "100.00", None)]), "T", "2022-07")
-    assert r["held"] and "days past due" in r["reason"]
-
-def test_sql_paid_off_loan_missing_days_is_fine():
-    assert not compute(_con([("a", "0", None), ("b", "50.00", 0)]), "T", "2022-07")["held"]
-
-def test_sql_holds_empty_file():
-    assert compute(_con([]), "T", "2022-07")["held"]

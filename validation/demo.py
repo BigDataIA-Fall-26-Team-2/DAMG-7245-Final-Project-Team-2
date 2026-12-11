@@ -15,8 +15,8 @@ SAMPLE = Path(__file__).parent / "samples" / "carmax_2019_1_jun_jul_2022.json"
 
 def build_records(sample: dict) -> list[EvidenceRecord]:
     """Recompute the late share from the certificate's own inputs and check it
-    against the printed line 74f. Count and balance are taken as reported until
-    the loan-file run (measures.sql) is wired in."""
+    against the printed line 74f. Count and balance come from the report.
+    This example checks report arithmetic and does not reconcile loan-file data."""
     records = []
     for period, m in sample["months"].items():
         bal, pool = Decimal(m["late_balance_line74"]), Decimal(m["pool_balance_line5"])
@@ -31,12 +31,12 @@ def build_records(sample: dict) -> list[EvidenceRecord]:
                            difference=None, formula="reported line 74",
                            inputs={}, report_line="74a-e",
                            status="reported",
-                           reason="Reported value; loan-file count added when measures.sql runs on Parquet."),
+                           reason="Reported count; this example does not use the loan file."),
             EvidenceRecord(**common, measure="late_balance", unit="USD",
                            computed_value=None, reported_value=bal, difference=None,
                            formula="reported line 74", inputs={}, report_line="74a-e",
                            status="reported",
-                           reason="Reported value; loan-file balance added when measures.sql runs on Parquet."),
+                           reason="Reported balance; this example does not use the loan file."),
             EvidenceRecord(**common, measure="late_share", unit="percent",
                            computed_value=share, reported_value=Decimal(m["late_share_line74f"]),
                            difference=diff, formula="late_balance / pool_balance x 100",
