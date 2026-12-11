@@ -1,0 +1,22 @@
+{
+  "trust_id": "1762278",
+  "trust_name": "CarMax Auto Owner Trust 2019-1",
+  "snapshot_id": "carmax-notebook-2022-06_2022-07",
+  "published_at": null,
+  "months": {
+    "2022-06": {
+      "certificate_accession": "000176227822000038",
+      "certificate_file": "a2019-1ex991071522.htm",
+      "loan_accession": "000176227822000036",
+      "reported": {"pool_balance": "250598410.03", "late_count": "1331", "late_balance": "14433950.26", "late_share_pct": "5.7598"},
+      "calculated": {"pool_balance": "250598893.93", "late_count": "1331", "late_balance": "14433950.26", "late_share_pct": "5.7598"}
+    },
+    "2022-07": {
+      "certificate_accession": "000176227822000043",
+      "certificate_file": "a2019-1ex991081522.htm",
+      "loan_accession": "000176227822000041",
+      "reported": {"pool_balance": "234449903.54", "late_count": "1335", "late_balance": "14018770.88", "late_share_pct": "5.9794"},
+      "calculated": {"pool_balance": "234466608.75", "late_count": "1335", "late_balance": "14018770.88", "late_share_pct": "5.9790"}
+    }
+  }
+}
