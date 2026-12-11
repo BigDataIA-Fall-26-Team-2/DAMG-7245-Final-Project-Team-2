@@ -14,6 +14,12 @@ For every loan file of the cohort trusts (rebuild.plan(): one per trust-month), 
      whose balance is $0 or below is still counted, because Santander and Ally count it (first run, Dec 10: all 118
      Santander and 5 Ally count differences were exactly these loans); it adds $0 (or a small credit) to the balance.
      Each month is counted again from its own file: nothing is carried over from the month before.
+     A loan in the pool whose days-late field is empty is counted as not late. How many there are (and what they owe)
+     is kept in every record's inputs, and added to the reason when a number does not match: AmeriCredit leaves the
+     field empty every month (2 to 318 loans) and Santander 2020-4 for 12,695 loans in July 2024; the report agrees with
+     "not late" in every such month we can compare.
+     If a loan number appears twice, or is empty, a loan could be counted twice: the month gets no comparable evidence
+     (none in the 599 months on Dec 11).
   2. Read the same numbers from the report. Each lender has named lines (the _read_* functions); the code reads only
      those lines, never "any number that happens to be close". Ally prints no total, so its 4 late groups are added.
   3. Compare and give each number a status:
@@ -34,6 +40,8 @@ For every loan file of the cohort trusts (rebuild.plan(): one per trust-month), 
                                counts the extension; the loan file records it a month later.
        report-only $0 loans    the report counts more late loans but the group's balance matches to the cent, so the
                                extra loans owe $0. The loan file has no such loans, so they cannot be named.
+       possible extension timing  the same, but it takes 3 loans to make up the gap: 3 balances can add up to a
+                               gap by chance (4 of 1,600 made-up gaps did, all with 3 loans), so it is weaker evidence.
        not found               anything else.
      The status stays "not reconciled" (both values kept): an explanation is not a match.
 
@@ -62,7 +70,7 @@ import pyarrow.parquet as pq
 from . import certs, config, discover, labels
 from .rebuild import plan as loan_files
 
-RULES_VERSION = "2026-12-10.e3"
+RULES_VERSION = "2026-12-11.e4"
 LOANS = config.CURATED / "loan_month_v2"
 OUT = config.CURATED / "evidence"
 EVIDENCE = OUT / "evidence.parquet"
@@ -115,6 +123,10 @@ def measure(paths):
            count(*) filter (where {left}) late_left_pool_n,
            coalesce(sum({bal}) filter (where {left}), 0) late_left_pool_balance,
            coalesce(sum({bal}) filter (where zeroBalanceCode is null), 0) pool_balance_loan_file,
+           count(*) filter (where zeroBalanceCode is null and {dq} is null) empty_days_late_n,
+           coalesce(sum({bal}) filter (where zeroBalanceCode is null and {dq} is null), 0) empty_days_late_balance,
+           count(assetNumber) - count(distinct assetNumber) duplicate_loan_ids,
+           count(*) - count(assetNumber) missing_loan_ids,
            mode(reportingPeriodEndingDate) period_end,
            count(distinct reportingPeriodEndingDate) period_values
     from read_parquet({_sql_list(paths)}, hive_partitioning = false) group by all"""
@@ -323,6 +335,8 @@ def extended_next_month(keys):
 
 
 MAX_SEARCH = 3   # name at most 3 loans per group; a larger gap is reported as "not found"
+WEAK_MATCH = 3   # a match of this many loans is labelled "possible": made-up gaps (real gap moved by up to
+                 # +-$1,000) found a match 4 times in 1,600 tries, always with 3 loans; 1 or 2 loans: 0 times
 
 
 def _find(cands, k, total):
@@ -366,10 +380,13 @@ def explain_groups(rep_groups, numbers, extended):
             continue
         why = []
         if found:
-            kinds.add("extension timing")
+            weak = len(found) >= WEAK_MATCH
+            kinds.add("possible extension timing" if weak else "extension timing")
             why.append(f"{len(found)} of our late loans ({', '.join(i for i, _ in found)}; together "
                        f"${_s(sum(b for _, b in found))}) show a payment extension in the next month's loan file, "
-                       "which CarMax's report already counts, so the report does not call them late")
+                       "which CarMax's report already counts, so the report does not call them late"
+                       + (" (possible match, weaker evidence: 3 loans can add up to a gap by chance; in our test "
+                          "4 of 1,600 made-up gaps found such a match, all with 3 loans)" if weak else ""))
         if zero_extra:
             kinds.add("report-only $0 loans")
             why.append(f"the report counts {zero_extra} more late loan(s) that owe $0; the loan file has no such loans, "
@@ -408,6 +425,9 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
         reason_all = "no converted loan file for this month"
     elif report_text is None:
         reason_all = "no servicer report on disk for this month"
+    elif numbers["duplicate_loan_ids"] or numbers["missing_loan_ids"]:
+        reason_all = (f"the loan file has {numbers['duplicate_loan_ids']} repeated and {numbers['missing_loan_ids']} "
+                      "empty loan numbers, so a loan could be counted twice; no number is checked for this month")
     elif _period(numbers["period_end"]) != base["report_month"]:
         reason_all = (f"the loan file is for {_period(numbers['period_end'])}, the report is for {base['report_month']}"
                       " (the two filings are not the same month)")
@@ -431,6 +451,12 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
                           late_loans_owing_zero_or_less=numbers["late_zero_balance_n"],
                           late_status_but_zero_balance_code_not_counted={
                               "loans": numbers["late_left_pool_n"], "balance": _s(numbers["late_left_pool_balance"])})
+            inputs["loans_in_pool_with_empty_days_late"] = {
+                "loans": numbers["empty_days_late_n"], "balance": _s(numbers["empty_days_late_balance"]),
+                "counted_as": "not late"}
+            if numbers["duplicate_loan_ids"] or numbers["missing_loan_ids"]:
+                inputs["repeated_loan_numbers"] = numbers["duplicate_loan_ids"]
+                inputs["empty_loan_numbers"] = numbers["missing_loan_ids"]
             if numbers["period_values"] != 1:
                 inputs["loan_file_period_values"] = numbers["period_values"]
         if k == "late_share":
@@ -453,6 +479,10 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
             if status == NOT_RECONCILED and pool and pool["value"] == 0:
                 reason += ("; the report shows an empty pool (end balance $0, e.g. the seller bought back the remaining "
                            "loans) while the loan file still lists these loans as in the pool")
+            if status == NOT_RECONCILED and numbers["empty_days_late_n"]:
+                reason += (f"; {numbers['empty_days_late_n']} loan(s) in the pool have an empty days-late field "
+                           f"(${_s(numbers['empty_days_late_balance'])}) and are counted as not late: if the report "
+                           "counts some of them as late, that is part of the gap")
         rows.append({**base, "measure": k, "definition": DEFINITIONS[k], "formula": FORMULAS[k], "unit": UNITS[k],
                      "value": ours.get(k), "inputs": json.dumps(inputs),
                      "report_value": r["value"] if r else None,

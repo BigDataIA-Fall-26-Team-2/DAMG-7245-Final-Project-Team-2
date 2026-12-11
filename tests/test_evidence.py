@@ -158,6 +158,8 @@ def test_measure_counts_late_loans_in_the_pool(tmp_path):
     assert n["late_zero_balance_n"] == 2 and n["late_left_pool_n"] == 1
     assert n["pool_balance_loan_file"] == Decimal("10988.26")       # every loan without a zero-balance code
     assert n["period_end"] == "07-31-2022" and n["loan_rows"] == 9
+    assert n["empty_days_late_n"] == 1 and n["empty_days_late_balance"] == Decimal("700.00")   # loan 9
+    assert n["duplicate_loan_ids"] == 0 and n["missing_loan_ids"] == 0
 
 
 def month_row(cik="1", seq=1, trust=CARMAX, report_date="2022-07-31"):
@@ -322,3 +324,34 @@ def test_carmax_august_2022_gap_is_one_extended_loan():
     count = rows[0]
     assert count["status"] == E.NOT_RECONCILED and count["difference"] == 1
     assert count["gap_kind"] == "extension timing" and "iz1YHx6+ZCKPBJgOnY5Flw==" in count["explanation"]
+
+
+# ---------------------------------------------------------------- Dec 11 fixes: empty days-late, repeated loan numbers, weak matches
+
+
+def test_empty_days_late_loans_are_kept_in_inputs_and_named_in_the_reason(tmp_path):
+    n = E.measure([loan_file(tmp_path, LOANS)])[("1", 1)]
+    rows = {r["measure"]: r for r in E.evaluate(month_row(), n, fake_carmax("6", "3,288.26", "29.9252", "10,988.26"), {})}
+    kept = json.loads(rows["late_count"]["inputs"])["loans_in_pool_with_empty_days_late"]
+    assert kept["loans"] == 1 and Decimal(kept["balance"]) == Decimal("700") and kept["counted_as"] == "not late"
+    assert rows["late_count"]["status"] == E.NOT_RECONCILED
+    assert "1 loan(s) in the pool have an empty days-late field" in rows["late_count"]["reason"]
+    assert rows["late_balance"]["status"] == E.RECONCILED and "empty days-late" not in rows["late_balance"]["reason"]
+
+
+def test_repeated_loan_number_means_no_number_is_checked(tmp_path):
+    n = E.measure([loan_file(tmp_path, LOANS + [loan(3, dq=31, bal="1000.10")])])[("1", 1)]
+    assert n["duplicate_loan_ids"] == 1
+    rows = E.evaluate(month_row(), n, fake_carmax("6", "4,288.36", "39.0254", "10,988.26"), {})
+    assert [r["status"] for r in rows] == [E.NO_EVIDENCE] * 3
+    assert "1 repeated and 0 empty loan numbers" in rows[0]["reason"]
+    assert json.loads(rows[0]["inputs"])["repeated_loan_numbers"] == 1
+
+
+def test_three_loan_match_is_marked_as_weaker():
+    rep = {**ZERO, "61-90": (10, Decimal("100.00"))}
+    cands = {"61-90": [("A", Decimal("1.00")), ("B", Decimal("2.00")), ("C", Decimal("4.00"))]}
+    text, kind = E.explain_groups(rep, nums(**{"61_90": (13, "107.00")}), cands)    # only A + B + C = 7.00
+    assert kind == "possible extension timing" and "weaker evidence" in text and "A, B, C" in text
+    text, kind = E.explain_groups(rep, nums(**{"61_90": (11, "104.00")}), cands)    # C alone = 4.00
+    assert kind == "extension timing" and "weaker" not in text
