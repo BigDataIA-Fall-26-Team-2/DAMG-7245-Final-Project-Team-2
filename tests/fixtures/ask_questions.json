@@ -1,0 +1,82 @@
+[
+  {
+    "id": "dev-01",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  },
+  {
+    "id": "dev-02",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  },
+  {
+    "id": "dev-03",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  },
+  {
+    "id": "dev-04",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  },
+  {
+    "id": "dev-05",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  },
+  {
+    "id": "dev-06",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  },
+  {
+    "id": "dev-07",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  },
+  {
+    "id": "dev-08",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  },
+  {
+    "id": "dev-09",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  },
+  {
+    "id": "dev-10",
+    "question": "TODO",
+    "reference_sql": "TODO",
+    "expected": "answer",
+    "split": "dev",
+    "note": "TODO: written by Shravya"
+  }
+]

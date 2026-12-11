@@ -232,3 +232,6 @@ data/curated/
 data/state/
 data/test_v2/
 *.part
+
+# model call logs (agent/model_client.py); may hold usage data, never committed
+logs/
