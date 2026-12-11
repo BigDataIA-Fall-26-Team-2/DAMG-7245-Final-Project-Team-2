@@ -15,7 +15,8 @@ from agent.evaluate import CARMAX
 from agent.evidence_store import EvidenceStore
 from agent.fallback import check_sentence, read_with_model
 from agent.model_client import (AnthropicModel, Budget, CallLog, FakeClock, FakeModel, ModelError,
-                                ModelUnavailable, cost_usd)
+                                ModelUnavailable, Reply, cost_usd)
+from agent.prompts import ModelClaim
 
 CTX = CARMAX
 # Two values: the rules leave this to the model (dev #9, expected supported).
@@ -29,8 +30,17 @@ def store():
     return EvidenceStore.from_carmax_sample()
 
 
+def answer(stop_reason="end_turn", input_tokens=1000, output_tokens=100, **fields):
+    """A scripted Reply carrying a ModelClaim; omitted fields are null/defaults."""
+    base = dict(trust="CarMax 2019-1", measure=None, kind="level", period=None, from_period=None,
+                to_period=None, direction=None, value=None, unit=None, change_value="size",
+                bound=None, quoted_words=[])
+    return FakeModel.reply(ModelClaim(**{**base, **fields}), input_tokens=input_tokens,
+                           output_tokens=output_tokens, stop_reason=stop_reason)
+
+
 def good(**kw):
-    return FakeModel.reply(**{**GOOD, **kw})
+    return answer(**{**GOOD, **kw})
 
 
 def test_a_valid_model_answer_becomes_a_claim_and_python_decides(store):
@@ -40,6 +50,7 @@ def test_a_valid_model_answer_becomes_a_claim_and_python_decides(store):
     assert r.verdict.verdict == "supported"
     assert r.verdict.evidence_ids == ["1762278:2022-06:late_share", "1762278:2022-07:late_share"]
     assert [x.outcome for x in r.log.records] == ["ok"]
+    assert fake.calls[0]["output_format"] is ModelClaim
 
 
 def test_model_cannot_set_the_verdict_a_wrong_direction_is_contradicted(store):
@@ -122,8 +133,7 @@ def test_output_cap_and_minimum_max_tokens(store):
 
 
 def test_unparseable_answer_is_charged_the_full_output_allowance(store):
-    from agent.model_client import Reply
-    fake = FakeModel([Reply(claim=None, input_tokens=None, output_tokens=None, stop_reason=None), good()])
+    fake = FakeModel([Reply(parsed=None, input_tokens=None, output_tokens=None, stop_reason=None), good()])
     r = check_sentence(TWO_VALUES, CTX, store, model=fake)
     assert len(fake.calls) == 1 and "budget_output" in r.verdict.reason
 
@@ -144,7 +154,7 @@ def test_timeout_passed_to_the_model_is_the_time_left(store):
 
 
 def test_refusal_gives_insufficient_evidence(store):
-    fake = FakeModel([FakeModel.reply(stop_reason="refusal")])
+    fake = FakeModel([answer(stop_reason="refusal")])
     r = check_sentence(TWO_VALUES, CTX, store, model=fake)
     assert "refusal" in r.verdict.reason and len(fake.calls) == 1
     assert [x.outcome for x in r.log.records] == ["refusal", "refusal"]   # the call, then the stop
@@ -169,9 +179,12 @@ def test_fake_model_and_a_missing_key_never_import_the_sdk():
             "from agent.evidence_store import EvidenceStore\n"
             "from agent.fallback import check_sentence\n"
             "from agent.model_client import AnthropicModel, FakeModel\n"
+            "from agent.prompts import ModelClaim\n"
             "s = EvidenceStore.from_carmax_sample()\n"
             "check_sentence('The late share of the pool rose from 5.7598% to 5.9794%.', CARMAX, s,\n"
-            "    model=FakeModel([FakeModel.reply(measure=None)]))\n"
+            "    model=FakeModel([FakeModel.reply(ModelClaim(trust='CarMax 2019-1', measure=None, kind='level',\n"
+            "        period=None, from_period=None, to_period=None, direction=None, value=None, unit=None,\n"
+            "        change_value='size', bound=None, quoted_words=[]))]))\n"
             "check_sentence('The late share of the pool rose from 5.7598% to 5.9794%.', CARMAX, s,\n"
             "    model=AnthropicModel)\n"
             "assert 'anthropic' not in sys.modules\n")
@@ -188,6 +201,8 @@ def test_log_has_tokens_latency_and_reason_but_no_prompt_or_sentence(store, tmp_
         assert rec["model"] == "fake" and rec["prompt_version"] == prompts.PROMPT_VERSION
         assert rec["input_tokens"] == 1000 and rec["output_tokens"] == 100
         assert rec["latency_ms"] is not None and rec["fallback_reason"] == "rules_unmapped"
+        assert rec["task"] == "claim_fallback" and rec["context"] == {"memo_trust_id": "1762278",
+                                                                      "memo_period": "2022-07"}
         assert rec["cost_usd"] is None                       # no price for the fake model: unknown
         assert "5.7598" not in line and "late share" not in line and "memo_sentence" not in line
 
@@ -211,5 +226,5 @@ def test_sentence_is_data_in_tags_and_oversized_or_tag_breaking_input_is_not_sen
 
 
 def test_model_answer_with_no_measure_is_insufficient(store):
-    r = check_sentence(TWO_VALUES, CTX, store, model=FakeModel([FakeModel.reply(measure=None)]))
+    r = check_sentence(TWO_VALUES, CTX, store, model=FakeModel([answer(measure=None)]))
     assert r.source == "llm" and r.verdict.verdict == "insufficient_evidence"

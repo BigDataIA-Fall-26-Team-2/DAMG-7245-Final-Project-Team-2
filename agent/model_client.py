@@ -1,13 +1,16 @@
-"""Model client for the fallback when the rules cannot read a sentence (README 5.5, 5.6, §10).
+"""Model client for the agent's model calls: claim fallback (#16) and Ask the Data (#15) (README 5.5, 5.6, §10).
 
 AnthropicModel calls Claude through the official Anthropic SDK. The SDK is imported only when an
 AnthropicModel is created, and the API key is read only from the ANTHROPIC_API_KEY environment
 variable; it is never written anywhere. FakeModel replays scripted replies, so tests and CI make no
 real calls and need no key.
 
-The model returns only a ModelClaim (Pydantic). agent/fallback.py turns it into a StructuredClaim
-and Python decides the verdict. Each claim has a Budget; every call is written to a CallLog with
-model, tokens, cost, latency and outcome, but never the prompt or the sentence text.
+The caller passes the Pydantic model the answer must follow (`output_format`); the model returns
+only that, and code checks it again before using it. Each claim or question has a Budget; every
+call is written to a CallLog with model, tokens, cost, latency and outcome, but never the prompt or
+the user's text.
+
+This file is shared by #16 and #15: edit it only on the #16 branch and copy it unchanged to #15.
 """
 import json
 import os
@@ -29,29 +32,10 @@ LOG_PATH = Path("logs/model_calls.jsonl")   # gitignored
 PRICES = {"claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50"))}
 
 
-# What the model returns: StructuredClaim's fields without `source`. Kept simple (strings, enums,
-# nullable fields) so the JSON schema needs no unsupported constraints; the value stays a decimal
-# string so no digits are lost. StructuredClaim validates everything afterwards. The docstring
-# below is sent to the model as the schema description.
-class ModelClaim(BaseModel):
-    """One memo sentence restated as structured fields."""
-    trust: str
-    measure: Literal["late_count", "late_balance", "late_share", "delinquency"] | None
-    kind: Literal["level", "change"]
-    period: str | None
-    from_period: str | None
-    to_period: str | None
-    direction: Literal["up", "down", "flat"] | None
-    value: str | None
-    unit: Literal["count", "USD", "percent", "points"] | None
-    change_value: Literal["size", "new_level"]
-    bound: Literal["above", "at_least", "below", "at_most"] | None
-    quoted_words: list[str]
-
-
 @dataclass(frozen=True)
 class Budget:
-    """Limits per claim, across all calls, retries and repairs (README 5.5, 5.6 "Cost and time")."""
+    """Limits per claim or question, across all calls, retries and repairs (README 5.6 "Cost and time").
+    The defaults are the per-claim caps; Ask the Data uses max_input_tokens=10_000."""
     max_calls: int = 3
     max_input_tokens: int = 8000
     max_output_tokens: int = 1000
@@ -60,7 +44,7 @@ class Budget:
 
 @dataclass
 class Reply:
-    claim: ModelClaim | None           # None if the answer was missing or not valid JSON
+    parsed: BaseModel | None           # the output_format instance; None if missing or not valid JSON
     input_tokens: int | None           # None when the provider's usage was not available
     output_tokens: int | None
     stop_reason: str | None
@@ -74,13 +58,14 @@ class ModelError(Exception):
 
 
 class ModelUnavailable(Exception):
-    """No model can be used (no API key). The claim falls back to insufficient evidence."""
+    """No model can be used (no API key). The caller falls back to its no-model answer."""
 
 
 class ModelClient(Protocol):
     model: str
-    def count_tokens(self, system: str, messages: list[dict]) -> int: ...
-    def extract(self, system: str, messages: list[dict], max_tokens: int, timeout: float) -> Reply: ...
+    def count_tokens(self, system: str, messages: list[dict], output_format: type[BaseModel]) -> int: ...
+    def extract(self, system: str, messages: list[dict], output_format: type[BaseModel],
+                max_tokens: int, timeout: float) -> Reply: ...
 
 
 def cost_usd(model: str, input_tokens: int | None, output_tokens: int | None) -> Decimal | None:
@@ -92,23 +77,23 @@ def cost_usd(model: str, input_tokens: int | None, output_tokens: int | None) ->
 
 @dataclass
 class CallRecord:
-    """One log line. No prompt text and no sentence text: the sentence is identified by its hash."""
+    """One log line. No prompt text and no user text: the sentence or question is identified by its hash."""
     timestamp: str
-    event: Literal["call", "stop"]     # "stop": the fallback ended without a further call
+    task: str                          # claim_fallback | ask_the_data
+    event: Literal["call", "stop"]     # "stop": the task ended without a further call
     model: str
     prompt_version: str
-    sentence_sha256: str
-    memo_trust_id: str
-    memo_period: str
-    attempt: int                       # 1-based call number for this claim; 0 for a stop
+    input_sha256: str                  # SHA-256 of the memo sentence or question
+    context: dict[str, str]            # non-private identifiers, e.g. memo trust ID and month
+    attempt: int                       # 1-based call number for this claim or question; 0 for a stop
     input_tokens: int | None
     output_tokens: int | None
     cost_usd: str | None
     latency_ms: int | None
     outcome: str                       # ok | invalid | truncated | refusal | error:<kind> | <stop reason>
     retry: bool                        # this call repeats one that failed with a temporary error
-    repair: bool                       # this call asks again after an invalid answer
-    fallback_reason: str               # why the model was used: rules_unmapped
+    repair: bool                       # this call asks again after an invalid or blocked answer
+    fallback_reason: str | None        # why the model was used, e.g. rules_unmapped; None if always used
 
 
 @dataclass
@@ -128,7 +113,7 @@ class CallLog:
 class AnthropicModel:
     """Claude through the official SDK. Thinking is off, so thinking tokens cannot use up the
     1,000-token output cap; no temperature or other sampling setting is sent (Haiku 5.5 rejects
-    non-default values). The SDK's own retries are off: fallback.py retries within the budget."""
+    non-default values). The SDK's own retries are off: the caller retries within its budget."""
 
     def __init__(self, model: str = MODEL_ID):
         key = os.environ.get("ANTHROPIC_API_KEY")
@@ -149,26 +134,27 @@ class AnthropicModel:
             return ModelError(f"http_{e.status_code}", e.status_code == 429 or e.status_code >= 500)
         return ModelError(type(e).__name__, False)
 
-    def count_tokens(self, system: str, messages: list[dict]) -> int:
+    def count_tokens(self, system: str, messages: list[dict], output_format: type[BaseModel]) -> int:
         try:
             return self._client.messages.count_tokens(
                 model=self.model, system=system, messages=messages,
-                output_format=ModelClaim, thinking={"type": "disabled"}).input_tokens
+                output_format=output_format, thinking={"type": "disabled"}).input_tokens
         except self._sdk.APIError as e:
             raise self._error(e) from None
 
-    def extract(self, system: str, messages: list[dict], max_tokens: int, timeout: float) -> Reply:
+    def extract(self, system: str, messages: list[dict], output_format: type[BaseModel],
+                max_tokens: int, timeout: float) -> Reply:
         try:
             r = self._client.messages.parse(
                 model=self.model, max_tokens=max_tokens, system=system, messages=messages,
-                output_format=ModelClaim, thinking={"type": "disabled"}, timeout=timeout)
+                output_format=output_format, thinking={"type": "disabled"}, timeout=timeout)
         except ValidationError:
             # parse() validates the JSON after the call; on failure the usage is not returned,
             # so the caller charges the budget conservatively.
-            return Reply(claim=None, input_tokens=None, output_tokens=None, stop_reason=None)
+            return Reply(parsed=None, input_tokens=None, output_tokens=None, stop_reason=None)
         except self._sdk.APIError as e:
             raise self._error(e) from None
-        return Reply(claim=r.parsed_output, input_tokens=r.usage.input_tokens,
+        return Reply(parsed=r.parsed_output, input_tokens=r.usage.input_tokens,
                      output_tokens=r.usage.output_tokens, stop_reason=r.stop_reason)
 
 
@@ -197,21 +183,18 @@ class FakeModel:
         self.calls: list[dict] = []
 
     @staticmethod
-    def reply(input_tokens: int = 1000, output_tokens: int = 100, stop_reason: str = "end_turn",
-              **fields) -> Reply:
-        """A Reply carrying a ModelClaim built from `fields`; omitted fields are null/defaults."""
-        base = dict(trust="CarMax 2019-1", measure=None, kind="level", period=None, from_period=None,
-                    to_period=None, direction=None, value=None, unit=None, change_value="size",
-                    bound=None, quoted_words=[])
-        return Reply(claim=ModelClaim(**{**base, **fields}), input_tokens=input_tokens,
-                     output_tokens=output_tokens, stop_reason=stop_reason)
+    def reply(parsed: BaseModel | None, input_tokens: int = 1000, output_tokens: int = 100,
+              stop_reason: str = "end_turn") -> Reply:
+        return Reply(parsed=parsed, input_tokens=input_tokens, output_tokens=output_tokens,
+                     stop_reason=stop_reason)
 
-    def count_tokens(self, system: str, messages: list[dict]) -> int:
+    def count_tokens(self, system: str, messages: list[dict], output_format: type[BaseModel]) -> int:
         return self.input_tokens
 
-    def extract(self, system: str, messages: list[dict], max_tokens: int, timeout: float) -> Reply:
-        self.calls.append({"system": system, "messages": messages, "max_tokens": max_tokens,
-                           "timeout": timeout})
+    def extract(self, system: str, messages: list[dict], output_format: type[BaseModel],
+                max_tokens: int, timeout: float) -> Reply:
+        self.calls.append({"system": system, "messages": messages, "output_format": output_format,
+                           "max_tokens": max_tokens, "timeout": timeout})
         if self.clock:
             self.clock.advance(self.seconds_per_call)
         if not self.replies:
