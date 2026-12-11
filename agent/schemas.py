@@ -27,8 +27,15 @@ class StructuredClaim(BaseModel):
     from_period: str | None = None     # for a change claim
     to_period: str | None = None
     direction: Literal["up", "down", "flat"] | None = None
-    value: Decimal | None = Field(default=None, ge=0)   # a level, or the size of a change
+    # A level, or for a change claim the size of the change. Kept with the digits the sentence
+    # used ("5.98" stays 5.98, "$14.0 million" is 1.40E+7), since claims are checked at that precision.
+    value: Decimal | None = Field(default=None, ge=0)
     unit: Literal["count", "USD", "percent", "points"] | None = None
+    # For a change claim: "fell by $X" gives the size of the change; "fell to $X" gives the level
+    # reached in to_period ("new_level"), and both the direction and that level are checked.
+    change_value: Literal["size", "new_level"] = "size"
+    # "more than 1,300 loans": the value is a bound, not an exact figure.
+    bound: Literal["above", "at_least", "below", "at_most"] | None = None
     quoted_words: list[str] = []       # exact words of the sentence this reading relied on
     source: Literal["rules", "llm"]
 
@@ -46,6 +53,20 @@ class StructuredClaim(BaseModel):
                 raise ValueError("a level claim has one period and no direction")
         elif self.period:
             raise ValueError("a change claim uses from_period and to_period, not period")
+        # A claim about a measure must say which months it covers, or it cannot be looked up.
+        # Claims with no approved measure (advice, forecasts) are never looked up, so need none.
+        if self.measure is not None:
+            if self.kind == "level" and not self.period:
+                raise ValueError("a level claim needs a period")
+            if self.kind == "change" and not (self.from_period and self.to_period):
+                raise ValueError("a change claim needs from_period and to_period")
+        if self.from_period and self.to_period and self.from_period >= self.to_period:
+            raise ValueError("from_period must be before to_period")
+        if self.bound and self.value is None:
+            raise ValueError("a bound needs a value")
+        if self.change_value == "new_level" and (self.kind != "change" or self.direction is None
+                                                 or self.value is None):
+            raise ValueError("a new level is a change claim with a direction and a value")
         return self
 
     def quotes_appear_in(self, sentence: str) -> bool:
