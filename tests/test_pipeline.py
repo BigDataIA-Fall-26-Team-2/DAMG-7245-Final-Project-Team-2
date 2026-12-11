@@ -40,7 +40,10 @@ def test_certificate_numbers_and_labels():
     (284400814.22, [284400813.0], "ROUNDED"),       # AmeriCredit-style whole-dollar certificate
     (209218824.32, [209222708.43], "CLOSE"),        # CarMax-style small gap: reported, not passed
     (100.0, [5000.0], "NOT_FOUND"),
-    (0.0, [1.0], "ZERO"),
+    (0.0, [0.0], "ZERO"),                           # $0 on both sides: a verified zero
+    (0.0, [1.0], "NOT_FOUND"),                      # our $0 against a non-zero number is a mismatch (PR #30 review)
+    (0.0, [], "NOT_FOUND"),                         # nothing to compare with
+    (-5.0, [5000.0], "NOT_FOUND"),                  # a negative total must not look CLOSE
 ])
 def test_classify(value, nums, expected):
     assert reconcile.classify(value, nums)[0] == expected
@@ -59,7 +62,8 @@ def test_reconcile_gate_passes():
                   dq61_90=789.01)
     text = "Beginning Pool Balance 600,000.00 Ending Pool Balance 500,000.00 31-60 1,234.56 61-90 789.01 Loans 40"
     passed, _, items, _ = reconcile.reconcile(totals, certs.number_spans(text), text)
-    assert passed and all(i["status"] in ("EXACT", "ZERO") for i in items)
+    assert passed and all(i["status"] == "EXACT" for i in items if i["loan_file"])
+    assert all(i["status"] == "NOT_FOUND" for i in items if not i["loan_file"])   # no 0 is printed in this text
     end = next(i for i in items if i["item"] == "end_balance")
     assert "Ending Pool Balance" in end["evidence"] and end["occurrences"] == 1
 
@@ -140,3 +144,77 @@ def test_months_numbered_by_calendar_not_filing_order():
     assert t[t.seq == 4].accessionNumber.item() == "a4b" and t[t.seq == 4].duplicates.item() == 1
     assert t[t.seq == 4].gap_before.item() == 1
     assert bool(t[t.seq == 2].amended.item())
+
+
+# ---------------------------------------------------------------- PR #30 review (Lokesh, Dec 11)
+
+SDART = "Santander Drive Auto Receivables Trust 2019-1"
+
+
+def _sdart_totals(text):
+    from pipeline import labels
+    totals = {k: 0.0 for k in reconcile.CORE}
+    for k in labels.RULES[labels._lender(SDART)]:
+        totals[k] = labels.read(SDART, k, text)[0]
+    return totals
+
+
+def test_zero_against_a_nonzero_report_line_is_a_mismatch():
+    """Review example: every labeled total from the Santander report, except charged_off set to 0."""
+    text = certs.to_text((FIX / "sdart2019-1_m06_ex991.htm").read_text(encoding="utf-8", errors="ignore"))
+    totals = _sdart_totals(text)
+    totals["charged_off"] = 0.0
+    passed, _, items, zero_items = reconcile.reconcile(totals, certs.number_spans(text), text, trust=SDART)
+    co = next(i for i in items if i["item"] == "charged_off")
+    assert co["status"] == "NOT_FOUND" and co["certificate_nearest"] == pytest.approx(5940159.20)
+    assert "charged_off" not in zero_items
+    assert passed      # the month rule (both balances + 2 of 4 dollar totals) still holds; the item itself does not
+
+
+def test_zero_against_a_zero_report_line_stays_a_verified_zero():
+    text = certs.to_text((FIX / "sdart2019-1_m06_ex991.htm").read_text(encoding="utf-8", errors="ignore"))
+    text = text.replace("5,940,159.20", "0.00")
+    totals = _sdart_totals(text)
+    assert totals["charged_off"] == 0.0
+    _, _, items, zero_items = reconcile.reconcile(totals, certs.number_spans(text), text, trust=SDART)
+    co = next(i for i in items if i["item"] == "charged_off")
+    assert co["status"] == "ZERO" and co["method"] == "label" and "charged_off" in zero_items
+
+
+def test_only_verified_matches_feed_downstream_metrics():
+    import duckdb
+    from pipeline import metrics
+    rows = [("EXACT", "label"), ("ROUNDED", "label"), ("ZERO", "label"), ("ZERO", "search"), ("NOT_FOUND", "label"),
+            ("CLOSE", "label"), ("LABEL_MISSING", "label")]
+    got = duckdb.sql(f"select {metrics.MATCHED} from (values {', '.join(map(str, rows))}) t(status, method)").fetchall()
+    assert [g[0] for g in got] == [True, True, True, False, False, False, False]
+
+
+def test_report_reads_what_the_gold_check_writes(tmp_path, monkeypatch):
+    """Producer -> consumer: gold.check_month() output (real strict check on the sample XML) renders in report.py."""
+    import hashlib
+    import shutil
+    from pipeline import gold, report
+    cik, seq = "1", 1
+    url = "https://www.sec.gov/Archives/edgar/data/1/000000000122000001/sample.xml"
+    monkeypatch.setattr(gold, "GOLD", tmp_path / "gold")
+    monkeypatch.setattr(config, "LOAN_MONTH", tmp_path / "loan_month")
+    (tmp_path / "gold").mkdir()
+    xml = tmp_path / "gold" / f"{cik}_{seq:03d}_ex102.xml"
+    shutil.copy(FIX / "sec_sample_autoloan.xml", xml)
+    sha = hashlib.sha256(xml.read_bytes()).hexdigest()
+    monkeypatch.setattr(gold, "_manifest_hash", lambda c, s: (sha, url))
+    out = tmp_path / "loan_month" / f"cik={cik}" / f"seq={seq:03d}.parquet"
+    out.parent.mkdir(parents=True)
+    parse.parse_ex102(xml, out, {"cik": cik, "seq": str(seq), "loan_accession": "0000000001-22-000001"})
+    month = gold.check_month(cik, seq)
+    table = report.gold_table({"months": [month]})
+    assert list(table.columns) == [*report.GOLD_COLUMNS, "repeated_loan_ids"]
+    row = table.iloc[0]
+    assert row["status"] == "PASS" and bool(row["hash_matches"]) and row["mismatches"] == 0
+    assert row["xml_loans"] == row["parquet_loans"] > 0 and row["repeated_loan_ids"] == 0
+    assert "| PASS |" in report._md(table) and "| PASS |" in report.gold_section({"months": [month]})
+    # a file written by the old check (Dec 2) is not shown as a result and does not crash the report
+    old = {"rules_version": "2026-12-02.r5-labels", "months": [{"cik": cik, "seq": seq, "fields_in_xml": 60,
+                                                                 "empty_values": 3, "mismatches": 0}]}
+    assert "old gold check" in report.gold_section(old)
