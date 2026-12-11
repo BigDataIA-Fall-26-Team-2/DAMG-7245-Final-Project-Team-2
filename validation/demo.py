@@ -5,17 +5,18 @@ Run from the repo root:  python -m validation.demo
 What this demo is, and is not:
   - Late count and late balance are the report's own numbers (status `reported`). The demo does not read the loan
     file; pipeline/evidence.py does that.
-  - The late share is recomputed from the report's own lines (74e / 5 x 100) and compared with line 74f using the
-    production comparison (pipeline.evidence.compare). That checks the report's arithmetic. It is NOT loan-verified
-    evidence, and the reason text says so. These records are printed only, never saved to the evidence store.
+  - The late share is also `reported` (line 74f). Its recalculation from the report's own lines (74e / 5 x 100),
+    compared with line 74f using the production comparison (pipeline.evidence.compare), is kept as a labelled
+    diagnostic. That checks the report's arithmetic only, so no demo record is ever verified (is_verified is False).
+    These records are printed only, never saved to the evidence store.
 """
 import json
 import re
 from decimal import Decimal
 from pathlib import Path
 
-from contracts.evidence import REPORTED, EvidenceRecord, Inputs
-from pipeline.evidence import END, Q8, compare, reason_code
+from contracts.evidence import RECONCILED, REPORTED, Diagnostic, EvidenceRecord, Inputs
+from pipeline.evidence import END, Q8, compare
 
 from .definitions import DEFINITIONS, RULES_VERSION
 
@@ -26,6 +27,7 @@ REPORT_DATE = {"2022-06": "2022-06-30", "2022-07": "2022-07-31"}
 DEMO_RULES = f"{RULES_VERSION} (demo: report arithmetic only)"
 NOT_LOAN_VERIFIED = ("recomputed from the report's own lines 74e and 5, not from the loan file: this checks the "
                      "report's arithmetic and is not loan-verified evidence")
+DIAGNOSTIC_LABEL = "share recomputed from report lines 74e / 5 x 100 (report arithmetic check, not loan-verified)"
 POOL_SOURCE = ("servicer report (Ex. 99.1, line 5): Pool Balance on the close of the last day of the related "
                "Collection Period")
 
@@ -65,11 +67,14 @@ def build_records(sample: dict) -> list[EvidenceRecord]:
         status, reason, tol, diff = compare("late_share", share, rep)
         lf_pool = LOAN_FILE_POOL.get(period)
         records.append(EvidenceRecord(
-            **{**common, "tolerance": tol}, measure="late_share", definition=f"late_balance / {d.denominator} x 100",
-            formula="report line 74e balance / report line 5 pool balance x 100", unit=d.unit,
-            computed_value=share, reported_value=rep["value"], report_line=d.report_line, report_method="one line",
-            difference=diff, status=status, reason_code=reason_code(status, rep, diff),
-            reason=f"{reason}; {NOT_LOAN_VERIFIED}",
+            **common, measure="late_share", definition=f"late_balance / {d.denominator} x 100",
+            formula=f"taken from report line {d.report_line}", unit=d.unit,
+            computed_value=None, reported_value=rep["value"], report_line=d.report_line, report_method="one line",
+            difference=None, status=REPORTED, reason_code="REPORTED_ONLY",
+            reason=(f"the report's own number (line {d.report_line}); the diagnostic {NOT_LOAN_VERIFIED} and "
+                    f"{'matches' if status == RECONCILED else 'does not match'} the printed line ({tol})"),
+            diagnostics=[Diagnostic(label=DIAGNOSTIC_LABEL, computed_value=share, difference=diff,
+                                    matches_report=status == RECONCILED)],
             inputs=Inputs(late_balance=bal, report_pool_balance=pool, loan_file_pool_balance=lf_pool,
                           share_with_loan_file_pool=(bal / lf_pool * 100).quantize(Q8) if lf_pool else None),
             denominator_amount=pool, denominator_source=POOL_SOURCE, denominator_basis=END, report_share_basis=END,
@@ -101,10 +106,12 @@ def check_delinquency_claim(sample: dict, claimed: str = "up") -> dict:
 def main():
     sample = json.loads(SAMPLE.read_text())
     print(f"\n{sample['trust_name']}: evidence records (report arithmetic only, not loan-verified)\n")
-    print(f"{'Month':8} {'Measure':13} {'Reported':>16} {'Recomputed':>12}  Status")
+    print(f"{'Month':8} {'Measure':13} {'Reported':>16} {'Recomputed*':>12}  {'Status':9} Verified")
     for r in build_records(sample):
-        comp = f"{r.computed_value:.4f}" if r.computed_value is not None else "-"
-        print(f"{r.report_month:8} {r.measure:13} {str(r.reported_value):>16} {comp:>12}  {r.status}")
+        diag = r.diagnostics[0] if r.diagnostics else None
+        comp = f"{diag.computed_value:.4f}" if diag else "-"
+        print(f"{r.report_month:8} {r.measure:13} {str(r.reported_value):>16} {comp:>12}  {r.status:9} {r.is_verified}")
+    print("* diagnostic only: recomputed from report lines 74e / 5, not from the loan file")
     for period, lf in LOAN_FILE_POOL.items():
         m = sample["months"][period]
         print(f"\n{period} share on the loan file's own pool: "

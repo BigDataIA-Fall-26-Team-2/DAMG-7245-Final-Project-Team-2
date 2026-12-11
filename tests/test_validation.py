@@ -18,7 +18,7 @@ from contracts.evidence import REPORTED, UNITS, EvidenceRecord, read_parquet, to
 from pipeline import certs, config, parse
 from pipeline import evidence as E
 from validation.definitions import DEFINITIONS, RULES_VERSION
-from validation.demo import NOT_LOAN_VERIFIED, SAMPLE, build_records, check_delinquency_claim
+from validation.demo import DIAGNOSTIC_LABEL, NOT_LOAN_VERIFIED, SAMPLE, build_records, check_delinquency_claim
 
 D = Decimal
 R, X = E.RECONCILED, E.NOT_RECONCILED
@@ -108,6 +108,7 @@ def loan(n, dq, bal, zb=None):
 
 
 def measured(tmp_path, loans):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     body = "".join("<assets>" + "".join(f"<{t}>{v}</{t}>" for t, v in x) + "</assets>" for x in loans)
     xml = tmp_path / "m.xml"
     xml.write_bytes(('<?xml version="1.0" encoding="UTF-8"?><assetData xmlns="http://www.sec.gov/edgar/document/'
@@ -149,27 +150,49 @@ def sample():
     return json.loads(SAMPLE.read_text())
 
 
-def test_demo_emits_shared_records_labelled_not_loan_verified(tmp_path):
-    recs = build_records(sample())
-    assert all(isinstance(r, EvidenceRecord) for r in recs) and len(recs) == 6
-    for r in recs:
-        if r.measure == "late_share":
-            assert r.status == R and r.reason_code == "ROUNDED" and r.difference != 0   # raw difference kept
-            assert NOT_LOAN_VERIFIED in r.reason and r.loan_url is None
-            assert r.denominator_basis == E.END and r.report_share_basis == E.END and "line 5" in r.denominator_source
-        else:
-            assert r.status == REPORTED and r.computed_value is None and not r.is_verified
-    path = tmp_path / "demo.parquet"
-    pq.write_table(to_table(recs), path)
-    assert read_parquet(path) == recs
+def test_report_only_demo_records_are_never_verified(tmp_path):
+    records = build_records(sample())
+    assert len(records) == 6 and all(isinstance(r, EvidenceRecord) for r in records)
+    assert all(not r.is_verified for r in records)
+    for r in records:
+        assert r.status == REPORTED and r.reason_code == "REPORTED_ONLY"
+        assert r.computed_value is None and r.difference is None and r.loan_url is None
+    path = tmp_path / "report_only_demo.parquet"
+    pq.write_table(to_table(records), path)
+    restored = read_parquet(path)
+    assert restored == records and all(not r.is_verified for r in restored)
+
+
+def test_share_recalculation_kept_as_labelled_diagnostic():
+    shares = {r.report_month: r for r in build_records(sample()) if r.measure == "late_share"}
+    july = shares["2022-07"]
+    (diag,) = july.diagnostics
+    assert diag.label == DIAGNOSTIC_LABEL and "not loan-verified" in diag.label
+    assert diag.computed_value == D("5.97943129") and diag.difference == D("0.00003129")   # raw difference kept
+    assert diag.matches_report is True and not july.is_verified
+    assert NOT_LOAN_VERIFIED in july.reason
+    assert all(r.diagnostics[0].matches_report for r in shares.values())
+    for r in shares.values():
+        assert r.denominator_basis == E.END and r.report_share_basis == E.END and "line 5" in r.denominator_source
 
 
 def test_demo_keeps_the_loan_file_pool_share_for_july():
     july = [r for r in build_records(sample()) if r.measure == "late_share" and r.report_month == "2022-07"][0]
-    assert july.computed_value == D("5.97943129") and july.reported_value == D("5.9794")      # report basis
+    assert july.reported_value == D("5.9794")                                                 # report basis
     assert july.loan_file_pool_balance == D("234466608.75") and july.pool_difference == D("16705.21")
     assert july.inputs.share_with_loan_file_pool == D("5.97900526")                           # about 5.9790
     assert july.pool_check == E.HELD
+
+
+def test_production_statuses_keep_their_verification_meaning(tmp_path):
+    # a genuinely reconciled loan-derived record is verified; a held one is not
+    n = measured(tmp_path, [loan("A", 45, "500.00"), loan("D", 0, "500.00")])
+    rows = E.evaluate(MONTH, n, carmax_text("1", "500.00", "50.0000", "1,000.00"), {})
+    assert all(r.status == R and r.is_verified for r in rows)
+    held = E.evaluate({**MONTH, "seq": 2}, measured(tmp_path / "b", [loan("A", 45, "500.00"), loan("B", 45, "-20.00"),
+                                                                     loan("D", 0, "520.00")]),
+                      carmax_text("2", "480.00", "48.0000", "1,000.00"), {})
+    assert all(r.status == E.HELD and not r.is_verified for r in held)
 
 
 def test_shared_record_refuses_a_made_up_status():
