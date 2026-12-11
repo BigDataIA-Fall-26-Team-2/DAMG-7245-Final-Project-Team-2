@@ -1,0 +1,226 @@
+"""Model client for the fallback when the rules cannot read a sentence (README 5.5, 5.6, §10).
+
+AnthropicModel calls Claude through the official Anthropic SDK. The SDK is imported only when an
+AnthropicModel is created, and the API key is read only from the ANTHROPIC_API_KEY environment
+variable; it is never written anywhere. FakeModel replays scripted replies, so tests and CI make no
+real calls and need no key.
+
+The model returns only a ModelClaim (Pydantic). agent/fallback.py turns it into a StructuredClaim
+and Python decides the verdict. Each claim has a Budget; every call is written to a CallLog with
+model, tokens, cost, latency and outcome, but never the prompt or the sentence text.
+"""
+import json
+import os
+import time
+from dataclasses import asdict, dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Callable, Literal, Protocol
+
+from pydantic import BaseModel, ValidationError
+
+MODEL_ID = "claude-haiku-5-5"
+MIN_MAX_TOKENS = 500                      # never ask for fewer output tokens than this
+LOG_PATH = Path("logs/model_calls.jsonl")   # gitignored
+
+# USD per 1M tokens (input, output), for prompts up to 100K tokens. Source: the Claude API
+# reference bundled with Claude Code, cached 2026-11-03. Check against Anthropic's pricing page
+# before reporting costs. A model not listed here is logged with cost None (unknown).
+PRICES = {"claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50"))}
+
+
+# What the model returns: StructuredClaim's fields without `source`. Kept simple (strings, enums,
+# nullable fields) so the JSON schema needs no unsupported constraints; the value stays a decimal
+# string so no digits are lost. StructuredClaim validates everything afterwards. The docstring
+# below is sent to the model as the schema description.
+class ModelClaim(BaseModel):
+    """One memo sentence restated as structured fields."""
+    trust: str
+    measure: Literal["late_count", "late_balance", "late_share", "delinquency"] | None
+    kind: Literal["level", "change"]
+    period: str | None
+    from_period: str | None
+    to_period: str | None
+    direction: Literal["up", "down", "flat"] | None
+    value: str | None
+    unit: Literal["count", "USD", "percent", "points"] | None
+    change_value: Literal["size", "new_level"]
+    bound: Literal["above", "at_least", "below", "at_most"] | None
+    quoted_words: list[str]
+
+
+@dataclass(frozen=True)
+class Budget:
+    """Limits per claim, across all calls, retries and repairs (README 5.5, 5.6 "Cost and time")."""
+    max_calls: int = 3
+    max_input_tokens: int = 8000
+    max_output_tokens: int = 1000
+    seconds: float = 30.0
+
+
+@dataclass
+class Reply:
+    claim: ModelClaim | None           # None if the answer was missing or not valid JSON
+    input_tokens: int | None           # None when the provider's usage was not available
+    output_tokens: int | None
+    stop_reason: str | None
+
+
+class ModelError(Exception):
+    """A failed call. `kind` is a short label for the log (never the provider's message text)."""
+    def __init__(self, kind: str, retryable: bool):
+        super().__init__(kind)
+        self.kind, self.retryable = kind, retryable
+
+
+class ModelUnavailable(Exception):
+    """No model can be used (no API key). The claim falls back to insufficient evidence."""
+
+
+class ModelClient(Protocol):
+    model: str
+    def count_tokens(self, system: str, messages: list[dict]) -> int: ...
+    def extract(self, system: str, messages: list[dict], max_tokens: int, timeout: float) -> Reply: ...
+
+
+def cost_usd(model: str, input_tokens: int | None, output_tokens: int | None) -> Decimal | None:
+    if model not in PRICES or input_tokens is None or output_tokens is None:
+        return None
+    price_in, price_out = PRICES[model]
+    return (price_in * input_tokens + price_out * output_tokens) / 1_000_000
+
+
+@dataclass
+class CallRecord:
+    """One log line. No prompt text and no sentence text: the sentence is identified by its hash."""
+    timestamp: str
+    event: Literal["call", "stop"]     # "stop": the fallback ended without a further call
+    model: str
+    prompt_version: str
+    sentence_sha256: str
+    memo_trust_id: str
+    memo_period: str
+    attempt: int                       # 1-based call number for this claim; 0 for a stop
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: str | None
+    latency_ms: int | None
+    outcome: str                       # ok | invalid | truncated | refusal | error:<kind> | <stop reason>
+    retry: bool                        # this call repeats one that failed with a temporary error
+    repair: bool                       # this call asks again after an invalid answer
+    fallback_reason: str               # why the model was used: rules_unmapped
+
+
+@dataclass
+class CallLog:
+    """Records kept in memory; also appended to a JSONL file when a path is given."""
+    path: Path | None = None
+    records: list[CallRecord] = field(default_factory=list)
+
+    def add(self, record: CallRecord) -> None:
+        self.records.append(record)
+        if self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a") as f:
+                f.write(json.dumps(asdict(record)) + "\n")
+
+
+class AnthropicModel:
+    """Claude through the official SDK. Thinking is off, so thinking tokens cannot use up the
+    1,000-token output cap; no temperature or other sampling setting is sent (Haiku 5.5 rejects
+    non-default values). The SDK's own retries are off: fallback.py retries within the budget."""
+
+    def __init__(self, model: str = MODEL_ID):
+        key = os.environ.get("ANTHROPIC_API_KEY")
+        if not key:
+            raise ModelUnavailable("ANTHROPIC_API_KEY is not set")
+        import anthropic                 # imported only when a real model is used
+        self._sdk = anthropic
+        self._client = anthropic.Anthropic(api_key=key, max_retries=0)
+        self.model = model
+
+    def _error(self, e: Exception) -> ModelError:
+        sdk = self._sdk
+        if isinstance(e, sdk.APITimeoutError):
+            return ModelError("timeout", True)
+        if isinstance(e, sdk.APIConnectionError):
+            return ModelError("connection", True)
+        if isinstance(e, sdk.APIStatusError):
+            return ModelError(f"http_{e.status_code}", e.status_code == 429 or e.status_code >= 500)
+        return ModelError(type(e).__name__, False)
+
+    def count_tokens(self, system: str, messages: list[dict]) -> int:
+        try:
+            return self._client.messages.count_tokens(
+                model=self.model, system=system, messages=messages,
+                output_format=ModelClaim, thinking={"type": "disabled"}).input_tokens
+        except self._sdk.APIError as e:
+            raise self._error(e) from None
+
+    def extract(self, system: str, messages: list[dict], max_tokens: int, timeout: float) -> Reply:
+        try:
+            r = self._client.messages.parse(
+                model=self.model, max_tokens=max_tokens, system=system, messages=messages,
+                output_format=ModelClaim, thinking={"type": "disabled"}, timeout=timeout)
+        except ValidationError:
+            # parse() validates the JSON after the call; on failure the usage is not returned,
+            # so the caller charges the budget conservatively.
+            return Reply(claim=None, input_tokens=None, output_tokens=None, stop_reason=None)
+        except self._sdk.APIError as e:
+            raise self._error(e) from None
+        return Reply(claim=r.parsed_output, input_tokens=r.usage.input_tokens,
+                     output_tokens=r.usage.output_tokens, stop_reason=r.stop_reason)
+
+
+class FakeClock:
+    """A clock tests can move forward, so time limits are tested without sleeping."""
+    def __init__(self, start: float = 0.0):
+        self.now = start
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class FakeModel:
+    """Replays scripted replies in order: each item is a Reply or an exception to raise.
+    Records what it was asked, so tests can check max_tokens, timeouts and messages."""
+    model = "fake"
+
+    def __init__(self, replies: list, input_tokens: int = 1000, clock: FakeClock | None = None,
+                 seconds_per_call: float = 0.0):
+        self.replies = list(replies)
+        self.input_tokens = input_tokens
+        self.clock, self.seconds_per_call = clock, seconds_per_call
+        self.calls: list[dict] = []
+
+    @staticmethod
+    def reply(input_tokens: int = 1000, output_tokens: int = 100, stop_reason: str = "end_turn",
+              **fields) -> Reply:
+        """A Reply carrying a ModelClaim built from `fields`; omitted fields are null/defaults."""
+        base = dict(trust="CarMax 2019-1", measure=None, kind="level", period=None, from_period=None,
+                    to_period=None, direction=None, value=None, unit=None, change_value="size",
+                    bound=None, quoted_words=[])
+        return Reply(claim=ModelClaim(**{**base, **fields}), input_tokens=input_tokens,
+                     output_tokens=output_tokens, stop_reason=stop_reason)
+
+    def count_tokens(self, system: str, messages: list[dict]) -> int:
+        return self.input_tokens
+
+    def extract(self, system: str, messages: list[dict], max_tokens: int, timeout: float) -> Reply:
+        self.calls.append({"system": system, "messages": messages, "max_tokens": max_tokens,
+                           "timeout": timeout})
+        if self.clock:
+            self.clock.advance(self.seconds_per_call)
+        if not self.replies:
+            raise AssertionError("FakeModel ran out of scripted replies")
+        item = self.replies.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+Clock = Callable[[], float]
+DEFAULT_CLOCK: Clock = time.monotonic
