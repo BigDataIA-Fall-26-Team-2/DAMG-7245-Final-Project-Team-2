@@ -1,48 +1,80 @@
-"""Demo: CarMax June-July 2022 evidence records and the 'delinquency increased' check.
+"""Demo: CarMax 2019-1, June-July 2022, as shared evidence records, and the 'delinquency increased' check.
 
 Run from the repo root:  python -m validation.demo
+
+What this demo is, and is not:
+  - Late count and late balance are the report's own numbers (status `reported`). The demo does not read the loan
+    file; pipeline/evidence.py does that.
+  - The late share is recomputed from the report's own lines (74e / 5 x 100) and compared with line 74f using the
+    production comparison (pipeline.evidence.compare). That checks the report's arithmetic. It is NOT loan-verified
+    evidence, and the reason text says so. These records are printed only, never saved to the evidence store.
 """
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 
-from .definitions import DEFINITIONS
-from .evidence import EvidenceRecord
-from .matching import compare
+from contracts.evidence import REPORTED, EvidenceRecord, Inputs
+from pipeline.evidence import END, Q8, compare, reason_code
+
+from .definitions import DEFINITIONS, RULES_VERSION
 
 SAMPLE = Path(__file__).parent / "samples" / "carmax_2019_1_jun_jul_2022.json"
 
+SEQ = {"2022-06": 42, "2022-07": 43}                       # the trust's loan-file number for each month
+REPORT_DATE = {"2022-06": "2022-06-30", "2022-07": "2022-07-31"}
+DEMO_RULES = f"{RULES_VERSION} (demo: report arithmetic only)"
+NOT_LOAN_VERIFIED = ("recomputed from the report's own lines 74e and 5, not from the loan file: this checks the "
+                     "report's arithmetic and is not loan-verified evidence")
+POOL_SOURCE = ("servicer report (Ex. 99.1, line 5): Pool Balance on the close of the last day of the related "
+               "Collection Period")
+
+# The loan file's own pool balance, as pipeline/evidence.py found it (tests/test_evidence.py, CarMax seq 43).
+# It differs from the report's line 5 by $16,705.21, so the share on the loan-file pool is about 5.9790%, not the
+# report's 5.9794%. The pool check is held because one loan in the pool owes -$5.16 (CarMax, spec 2.3).
+LOAN_FILE_POOL = {"2022-07": Decimal("234466608.75")}
+
+
+def _accession(url):
+    """https://www.sec.gov/Archives/edgar/data/<cik>/<18 digits>/... -> 0000000000-00-000000, or None."""
+    m = re.search(r"/data/\d+/(\d{18})/", url or "")
+    return f"{m.group(1)[:10]}-{m.group(1)[10:12]}-{m.group(1)[12:]}" if m else None
+
 
 def build_records(sample: dict) -> list[EvidenceRecord]:
-    """Recompute the late share from the certificate's own inputs and check it
-    against the printed line 74f. Count and balance come from the report.
-    This example checks report arithmetic and does not reconcile loan-file data."""
     records = []
     for period, m in sample["months"].items():
+        count = Decimal(m["late_count_line74"])
         bal, pool = Decimal(m["late_balance_line74"]), Decimal(m["pool_balance_line5"])
-        share = bal / pool * 100
-        status, reason, diff = compare("percent", share, Decimal(m["late_share_line74f"]),
-                                       printed_decimals=DEFINITIONS["late_share"].printed_decimals)
-        common = dict(trust_id=sample["trust_id"], trust_name=sample["trust_name"],
-                      period=period, filing_url=m["filing_url"])
-        records += [
-            EvidenceRecord(**common, measure="late_count", unit="count",
-                           computed_value=None, reported_value=Decimal(m["late_count_line74"]),
-                           difference=None, formula="reported line 74",
-                           inputs={}, report_line="74a-e",
-                           status="reported",
-                           reason="Reported count; this example does not use the loan file."),
-            EvidenceRecord(**common, measure="late_balance", unit="USD",
-                           computed_value=None, reported_value=bal, difference=None,
-                           formula="reported line 74", inputs={}, report_line="74a-e",
-                           status="reported",
-                           reason="Reported balance; this example does not use the loan file."),
-            EvidenceRecord(**common, measure="late_share", unit="percent",
-                           computed_value=share, reported_value=Decimal(m["late_share_line74f"]),
-                           difference=diff, formula="late_balance / pool_balance x 100",
-                           inputs={"late_balance": bal, "pool_balance": pool},
-                           report_line="74f", status=status, reason=reason),
-        ]
+        common = dict(cik=str(sample["trust_id"]), trust=sample["trust_name"], lender="CarMax", seq=SEQ[period],
+                      report_month=period, report_date=REPORT_DATE.get(period), report_url=m["filing_url"],
+                      report_accession=_accession(m["filing_url"]), loan_url=None, loan_accession=None,
+                      rules_version=DEMO_RULES, report_text=None, tolerance=None)
+        for name, value in (("late_count", count), ("late_balance", bal)):
+            d = DEFINITIONS[name]
+            records.append(EvidenceRecord(
+                **common, measure=name, definition=d.numerator, formula=f"taken from report line {d.report_line}",
+                unit=d.unit, computed_value=None, inputs=Inputs(), reported_value=value, report_line=d.report_line,
+                report_method="one line", difference=None, status=REPORTED, reason_code="REPORTED_ONLY",
+                reason=f"the report's own number (line {d.report_line}); this demo does not read the loan file"))
+
+        d = DEFINITIONS["late_share"]
+        share = (bal / pool * 100).quantize(Q8)
+        rep = {"value": Decimal(m["late_share_line74f"]), "decimals": d.printed_decimals, "lines": 1,
+               "text": "line 74f", "line": d.report_line}
+        status, reason, tol, diff = compare("late_share", share, rep)
+        lf_pool = LOAN_FILE_POOL.get(period)
+        records.append(EvidenceRecord(
+            **{**common, "tolerance": tol}, measure="late_share", definition=f"late_balance / {d.denominator} x 100",
+            formula="report line 74e balance / report line 5 pool balance x 100", unit=d.unit,
+            computed_value=share, reported_value=rep["value"], report_line=d.report_line, report_method="one line",
+            difference=diff, status=status, reason_code=reason_code(status, rep, diff),
+            reason=f"{reason}; {NOT_LOAN_VERIFIED}",
+            inputs=Inputs(late_balance=bal, report_pool_balance=pool, loan_file_pool_balance=lf_pool,
+                          share_with_loan_file_pool=(bal / lf_pool * 100).quantize(Q8) if lf_pool else None),
+            denominator_amount=pool, denominator_source=POOL_SOURCE, denominator_basis=END, report_share_basis=END,
+            loan_file_pool_balance=lf_pool, pool_check="held" if lf_pool else None,
+            pool_difference=lf_pool - pool if lf_pool else None))
     return records
 
 
@@ -68,11 +100,15 @@ def check_delinquency_claim(sample: dict, claimed: str = "up") -> dict:
 
 def main():
     sample = json.loads(SAMPLE.read_text())
-    print(f"\n{sample['trust_name']}: evidence records\n")
+    print(f"\n{sample['trust_name']}: evidence records (report arithmetic only, not loan-verified)\n")
     print(f"{'Month':8} {'Measure':13} {'Reported':>16} {'Recomputed':>12}  Status")
     for r in build_records(sample):
         comp = f"{r.computed_value:.4f}" if r.computed_value is not None else "-"
-        print(f"{r.period:8} {r.measure:13} {str(r.reported_value):>16} {comp:>12}  {r.status}")
+        print(f"{r.report_month:8} {r.measure:13} {str(r.reported_value):>16} {comp:>12}  {r.status}")
+    for period, lf in LOAN_FILE_POOL.items():
+        m = sample["months"][period]
+        print(f"\n{period} share on the loan file's own pool: "
+              f"{Decimal(m['late_balance_line74']) / lf * 100:.4f}% (report basis: {m['late_share_line74f']}%)")
 
     res = check_delinquency_claim(sample)
     print('\nClaim: "CarMax delinquency increased in July 2022."')

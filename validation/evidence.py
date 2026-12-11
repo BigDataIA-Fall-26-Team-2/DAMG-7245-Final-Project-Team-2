@@ -1,21 +1,29 @@
-"""Evidence record: the shared format every component reads (M1 contract)."""
+"""DEPRECATED: PR #31's first evidence record. Use contracts.evidence.EvidenceRecord in new code.
+
+Kept only so code that still imports it keeps working while it migrates (PR #31 review). The demo and the tests
+already use the shared record. Delete this file once `grep -rn "validation.evidence" --include=*.py .` finds
+nothing.
+
+Old name -> shared record (contracts/evidence.py): trust_id = cik, trust_name = trust, period = report_month,
+definition_version = rules_version, filing_url = report_url. Unit "count" is now "loans".
+"""
 from decimal import Decimal
 from typing import Literal
+
 from pydantic import BaseModel
 
-# reported: the filing's own value, not yet recomputed from the loan file
 Status = Literal["reconciled", "not_reconciled", "no_comparable_evidence", "held", "reported"]
 
 
 class EvidenceRecord(BaseModel):
     trust_id: str
     trust_name: str
-    period: str                       # collection period, YYYY-MM
-    measure: str                      # late_count | late_balance | late_share
+    period: str
+    measure: str
     unit: str
-    computed_value: Decimal | None    # from the loan file (None if held)
-    reported_value: Decimal | None    # from the servicer certificate
-    difference: Decimal | None        # computed - reported
+    computed_value: Decimal | None
+    reported_value: Decimal | None
+    difference: Decimal | None
     formula: str
     inputs: dict[str, Decimal]
     report_line: str
