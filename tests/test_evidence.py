@@ -539,5 +539,58 @@ def test_rerun_of_some_months_refuses_a_file_in_the_old_layout(tmp_path, monkeyp
     old = tmp_path / "evidence.parquet"
     pq.write_table(pa.table({"cik": ["1"], "value": [1]}), old)
     monkeypatch.setattr(E, "EVIDENCE", old)
+    monkeypatch.setattr(E, "loan_files", lambda: FILES)
     with pytest.raises(SystemExit, match="older layout"):
         E.run({("1", 1)})
+
+
+FILES = [{"cik": "1", "seq": 1}, {"cik": "1", "seq": 2}]          # the loan files the manifest lists
+
+
+@pytest.fixture
+def saved(tmp_path, monkeypatch):
+    """Both evidence files and the run log, as an earlier run left them. Returns their bytes."""
+    recs = E.evaluate(month_row(), E.measure([loan_file(tmp_path, CM_LOANS, seq=1)])[("1", 1)],
+                      fake_carmax(*CM_REPORT), {})
+    paths = {"EVIDENCE": tmp_path / "evidence.parquet", "MONTHS": tmp_path / "evidence_months.parquet",
+             "RUNS": tmp_path / "runs.jsonl"}
+    pq.write_table(to_table(recs), paths["EVIDENCE"])
+    pq.write_table(pa.Table.from_pylist([{"cik": "1", "trust": month_row()["trust"], "seq": 1, "report_month": "2022-07",
+                                          "status": E.PASSED, "run_id": "earlier"}], schema=E.MONTH_SCHEMA),
+                   paths["MONTHS"])
+    paths["RUNS"].write_text('{"run_id": "earlier"}\n', encoding="utf-8")
+    for name, path in paths.items():
+        monkeypatch.setattr(E, name, path)
+    monkeypatch.setattr(E, "loan_files", lambda: FILES)
+    return {path: path.read_bytes() for path in paths.values()}
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["--cik", "9999999999"], "no loan files for CIK '9999999999'"),     # unknown trust
+    (["--cik", ""], "no loan files for CIK ''"),                         # e.g. an empty shell variable
+    (["--cik", "1", "--seq", "999"], "no loan file for CIK 1 seq 999"),  # unknown month
+    (["--cik", "1", "--seq", "1", "999"], "no loan file for CIK 1 seq 999"),
+    (["--seq", "1"], "--seq needs --cik"),                               # a month with no trust
+])
+def test_scoped_rerun_that_matches_nothing_changes_nothing(saved, capsys, argv, message):
+    """PR #32 review: a mistyped --cik or --seq stops the run before writing; it never becomes a full rerun."""
+    with pytest.raises(SystemExit) as stop:
+        E.main(argv)
+    assert message in capsys.readouterr().err + str(stop.value.code)
+    assert {path: path.read_bytes() for path in saved} == saved
+
+
+@pytest.mark.parametrize("only", [set(), {("1", 999)}, {("2", 1)}])
+def test_run_with_a_selection_that_matches_nothing_writes_nothing(saved, only):
+    with pytest.raises(SystemExit, match="nothing written"):
+        E.run(only)
+    assert {path: path.read_bytes() for path in saved} == saved
+
+
+def test_cli_tells_a_full_run_from_a_selection(monkeypatch):
+    monkeypatch.setattr(E, "loan_files", lambda: FILES)
+    seen = []
+    monkeypatch.setattr(E, "run", lambda only=None: seen.append(only) or {"failed": [], "held": [], E.NO_EVIDENCE: []})
+    for argv in ([], ["--cik", "1"], ["--cik", "1", "--seq", "2"]):
+        E.main(argv)
+    assert seen == [None, {("1", 1), ("1", 2)}, {("1", 2)}]

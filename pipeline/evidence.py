@@ -76,7 +76,9 @@ Outputs: data/curated/evidence/evidence.parquet (one row per trust-month and num
 
 Usage:  python -m pipeline.evidence                          # every trust-month
         python -m pipeline.evidence --cik 1762278 --seq 43   # one month again (replaces only its rows)
+        python -m pipeline.evidence --cik 1762278            # one trust again
         python -m pipeline.evidence --summary                # counts per trust from the saved files
+        A CIK or sequence with no loan file, or --seq without --cik, stops the run before anything is written.
 """
 import argparse
 import datetime as dt
@@ -719,11 +721,27 @@ def _merge(rows, path, schema, keys):
 # ---------------------------------------------------------------- run
 
 
+def _scope(only):
+    """None means every month. Anything else is exactly these (cik, seq) months, and each must have a loan file.
+    So an empty or mistyped selection stops the run here, before anything is written: it can never turn into a full
+    rerun (PR #32 review)."""
+    if only is None:
+        return None
+    only = set(only)
+    if not only:
+        raise SystemExit("no months selected; nothing written (leave out --cik for every month)")
+    missing = only - {(f["cik"], f["seq"]) for f in loan_files()}
+    if missing:
+        raise SystemExit("no loan file for " + ", ".join(f"CIK {c} seq {s}" for c, s in sorted(missing))
+                         + "; nothing written")
+    return only
+
+
 def months_to_check(only=None):
-    """Loan files (manifest) joined with their report (plan rows), in a stable order."""
+    """Loan files (manifest) joined with their report (plan rows), in a stable order. only=None: every month."""
     plans, out = {}, []
     for f in loan_files():
-        if only and (f["cik"], f["seq"]) not in only:
+        if only is not None and (f["cik"], f["seq"]) not in only:
             continue
         if f["cik"] not in plans:
             plans[f["cik"]] = {r["seq"]: r for r in (discover.load_plan(f["cik"]) or [])}
@@ -734,7 +752,8 @@ def months_to_check(only=None):
 
 def run(only=None):
     t0 = time.time()
-    if only and EVIDENCE.exists() and not pq.read_schema(EVIDENCE).equals(SCHEMA, check_metadata=False):
+    only = _scope(only)
+    if only is not None and EVIDENCE.exists() and not pq.read_schema(EVIDENCE).equals(SCHEMA, check_metadata=False):
         raise SystemExit(f"{EVIDENCE} was saved in an older layout; run every month once first "
                          "(python -m pipeline.evidence), so old and new rows are not mixed")
     months = months_to_check(only)
@@ -757,9 +776,8 @@ def run(only=None):
                       "gap_kind": next((r.gap_kind for r in ev if r.gap_kind), None),
                       "explanation": next((r.explanation for r in ev if r.explanation), None),
                       "run_id": config.RUN_ID})
-    keys = {(m["cik"], m["seq"]) for m in months} if only else None
-    _write(_merge(rows, EVIDENCE, SCHEMA, keys), EVIDENCE)
-    _write(_merge(mrows, MONTHS, MONTH_SCHEMA, keys), MONTHS)
+    _write(_merge(rows, EVIDENCE, SCHEMA, only), EVIDENCE)          # only=None: a full run replaces the files
+    _write(_merge(mrows, MONTHS, MONTH_SCHEMA, only), MONTHS)
     by = {s: [f"{r['cik']}-{r['seq']:03d}" for r in mrows if r["status"] == s] for s in (PASSED, FAILED, HELD, NO_EVIDENCE)}
     rec = {"run_id": config.RUN_ID, "rules_version": RULES_VERSION, "schema_version": contract.SCHEMA_VERSION,
            "code_hash": stamp["code_hash"],
@@ -795,15 +813,20 @@ def summary():
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--cik")
-    ap.add_argument("--seq", type=int, nargs="*")
+    ap.add_argument("--seq", type=int, nargs="+")
     ap.add_argument("--summary", action="store_true")
     a = ap.parse_args(argv)
     if a.summary:
         summary()
         return
-    only = None
-    if a.cik:
-        only = {(a.cik, s) for s in a.seq} if a.seq else {(m["cik"], m["seq"]) for m in loan_files() if m["cik"] == a.cik}
+    if a.seq and a.cik is None:
+        ap.error("--seq needs --cik (which trust?); nothing written")
+    only = None                                       # no --cik: every month
+    if a.cik is not None:                             # --cik "" is a selection too, not a full run
+        trust = {(m["cik"], m["seq"]) for m in loan_files() if m["cik"] == a.cik}
+        if not trust:
+            ap.error(f"no loan files for CIK {a.cik!r}; nothing written")
+        only = {(a.cik, s) for s in a.seq} if a.seq else trust
     rec = run(only)
     print(json.dumps({k: v for k, v in rec.items() if k not in ("failed", "held", NO_EVIDENCE)}, indent=1))
     for s in ("failed", "held", NO_EVIDENCE):
