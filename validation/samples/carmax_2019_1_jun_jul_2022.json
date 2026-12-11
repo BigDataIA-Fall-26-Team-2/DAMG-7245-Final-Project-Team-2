@@ -1,0 +1,21 @@
+{
+  "trust_id": "1762278",
+  "trust_name": "CarMax Auto Owner Trust 2019-1",
+  "source": "Hand-recorded from the servicer certificates, lines 5 and 74. To be checked by a second person.",
+  "months": {
+    "2022-06": {
+      "filing_url": "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000038/a2019-1ex991071522.htm",
+      "pool_balance_line5": "250598410.03",
+      "late_count_line74": "1331",
+      "late_balance_line74": "14433950.26",
+      "late_share_line74f": "5.7598"
+    },
+    "2022-07": {
+      "filing_url": "https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/a2019-1ex991081522.htm",
+      "pool_balance_line5": "234449903.54",
+      "late_count_line74": "1335",
+      "late_balance_line74": "14018770.88",
+      "late_share_line74f": "5.9794"
+    }
+  }
+}
