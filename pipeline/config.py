@@ -32,7 +32,7 @@ KEEP_XML_IF_HELD = True
 # Version of the checking / extraction rules. Bump it whenever reconcile.py or certs.py rules change:
 # every stored result carries the version it was made with, and older results are recomputed from the
 # local files on the next run (no stale answers survive a rule change).
-RULES_VERSION = "2026-12-02.r6-labels-ex103"
+RULES_VERSION = "2026-12-11.r7-verified-zero"
 
 
 def code_hash():

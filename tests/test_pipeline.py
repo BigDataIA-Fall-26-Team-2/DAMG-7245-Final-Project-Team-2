@@ -218,3 +218,43 @@ def test_report_reads_what_the_gold_check_writes(tmp_path, monkeypatch):
     old = {"rules_version": "2026-12-02.r5-labels", "months": [{"cik": cik, "seq": seq, "fields_in_xml": 60,
                                                                  "empty_values": 3, "mismatches": 0}]}
     assert "old gold check" in report.gold_section(old)
+
+
+def test_a_saved_result_from_older_rules_is_recomputed(tmp_path, monkeypatch):
+    """Follow-up review: a month saved before the zero fix (old rules version, charged_off 0 marked ZERO)
+    must be checked again on the next run, not reused."""
+    import json
+    from pipeline import ingest, metrics
+    old_version = "2026-12-02.r6-labels-ex103"
+    assert config.RULES_VERSION != old_version            # the zero fix changed the rules, so the version moved
+    monkeypatch.setattr(config, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(config, "LOAN_MONTH", tmp_path / "loan_month")
+    monkeypatch.setattr(ingest, "RECON_DIR", tmp_path / "recon")
+    (tmp_path / "recon").mkdir()
+    m = {"cik": "1765910", "seq": 6, "trust": SDART, "tend_accession": "0001765910-19-000001",
+         "cert_url": "https://www.sec.gov/x/ex991.htm", "loan_url": "https://www.sec.gov/x/ex102.xml",
+         "n_reports": 1, "filed": "2019-07-15", "report_date": "2019-06-30"}
+    cert, pq_path = ingest.paths(m)
+    cert.parent.mkdir(parents=True)
+    cert.write_bytes((FIX / "sdart2019-1_m06_ex991.htm").read_bytes())
+    pq_path.parent.mkdir(parents=True)
+    pq_path.write_bytes(b"")                               # loan file already converted (totals come from below)
+    text = certs.to_text(cert.read_text(encoding="utf-8", errors="ignore"))
+    totals = _sdart_totals(text)
+    totals.update(charged_off=0.0, rows=1, period_end=None)
+    monkeypatch.setattr(reconcile, "loan_totals", lambda p: dict(totals))
+    stale = {**{k: m[k] for k in ("cik", "seq", "trust", "tend_accession", "n_reports", "filed", "report_date")},
+             "rules_version": old_version, "passed": True,
+             "items": [{"item": "charged_off", "value": 0.0, "status": "ZERO", "method": "label"}]}
+    done = tmp_path / "recon" / "1765910_006.json"
+    done.write_text(json.dumps(stale))
+
+    rec = ingest.ingest_month(m)
+
+    co = next(i for i in rec["items"] if i["item"] == "charged_off")
+    assert co["status"] == "NOT_FOUND" and co["certificate_nearest"] == pytest.approx(5940159.20)
+    assert rec["rules_version"] == config.RULES_VERSION
+    assert json.loads(done.read_text()) == rec             # the corrected result replaced the saved one
+    import duckdb
+    ok = duckdb.sql(f"select {metrics.MATCHED} from (values ('{co['status']}', '{co['method']}')) t(status, method)")
+    assert ok.fetchall() == [(False,)]                     # so it no longer feeds the downstream metrics
