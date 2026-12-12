@@ -1,3 +1,4 @@
 -r requirements.txt
 httpx>=0.28,<1
+httpx2  # FastAPI's TestClient needs it from starlette 1.x (CI error on PR #33)
 pytest>=8,<10
