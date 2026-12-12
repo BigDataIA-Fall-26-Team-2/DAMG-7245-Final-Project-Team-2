@@ -26,8 +26,8 @@ GOOD = dict(measure="late_share", kind="change", from_period="2022-06", to_perio
 
 
 @pytest.fixture(scope="module")
-def store():
-    return EvidenceStore.from_carmax_sample()
+def store(evidence_records):
+    return EvidenceStore(evidence_records)
 
 
 def answer(stop_reason="end_turn", input_tokens=1000, output_tokens=100, **fields):
@@ -175,12 +175,15 @@ def test_missing_api_key_is_model_unavailable(store, monkeypatch):
 
 def test_fake_model_and_a_missing_key_never_import_the_sdk():
     code = ("import os, sys; os.environ.pop('ANTHROPIC_API_KEY', None)\n"
+            "sys.path.insert(0, 'tests')\n"
+            "from conftest import CARMAX as T, make_record\n"
             "from agent.evaluate import CARMAX\n"
             "from agent.evidence_store import EvidenceStore\n"
             "from agent.fallback import check_sentence\n"
             "from agent.model_client import AnthropicModel, FakeModel\n"
             "from agent.prompts import ModelClaim\n"
-            "s = EvidenceStore.from_carmax_sample()\n"
+            "s = EvidenceStore([make_record(T, m, q, 'late_share', v) for m, q, v in\n"
+            "    (('2022-06', 42, '5.7598'), ('2022-07', 43, '5.9794'))])\n"
             "check_sentence('The late share of the pool rose from 5.7598% to 5.9794%.', CARMAX, s,\n"
             "    model=FakeModel([FakeModel.reply(ModelClaim(trust='CarMax 2019-1', measure=None, kind='level',\n"
             "        period=None, from_period=None, to_period=None, direction=None, value=None, unit=None,\n"
@@ -201,7 +204,7 @@ def test_log_has_tokens_latency_and_reason_but_no_prompt_or_sentence(store, tmp_
         assert rec["model"] == "fake" and rec["prompt_version"] == prompts.PROMPT_VERSION
         assert rec["input_tokens"] == 1000 and rec["output_tokens"] == 100
         assert rec["latency_ms"] is not None and rec["fallback_reason"] == "rules_unmapped"
-        assert rec["task"] == "claim_fallback" and rec["context"] == {"memo_trust_id": "1762278",
+        assert rec["task"] == "claim_fallback" and rec["context"] == {"memo_cik": "1762278",
                                                                       "memo_period": "2022-07"}
         assert rec["cost_usd"] is None                       # no price for the fake model: unknown
         assert "5.7598" not in line and "late share" not in line and "memo_sentence" not in line

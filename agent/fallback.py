@@ -43,7 +43,7 @@ class CheckResult:
     log: CallLog = field(default_factory=CallLog)
 
 
-def _to_claim(reply: Reply, sentence: str) -> tuple[StructuredClaim | None, str | None]:
+def _to_claim(reply: Reply, sentence: str, ctx: MemoContext) -> tuple[StructuredClaim | None, str | None]:
     """The model's answer as a validated StructuredClaim, or the problem to send back for repair."""
     if reply.parsed is None:
         return None, ("the answer was cut off before it was complete" if reply.stop_reason == "max_tokens"
@@ -55,7 +55,9 @@ def _to_claim(reply: Reply, sentence: str) -> tuple[StructuredClaim | None, str 
         except InvalidOperation:
             return None, "value must be a plain decimal number such as 1335 or 5.98"
     try:
-        claim = StructuredClaim(**fields, source="llm")
+        # The memo's trust gets the memo's CIK; another named trust is looked up in the evidence later.
+        cik = ctx.cik if fields["trust"] in (ctx.trust, "") or rules.is_memo_trust(fields["trust"], ctx) else None
+        claim = StructuredClaim(**fields, cik=cik, source="llm")
     except ValidationError as e:
         return None, "; ".join(f"{'.'.join(map(str, err['loc'])) or 'claim'}: {err['msg']}"
                                for err in e.errors(include_input=False, include_url=False))
@@ -73,7 +75,7 @@ def read_with_model(sentence: str, ctx: MemoContext, model: ModelClient, budget:
     problem = None
     base = dict(task="claim_fallback", model=model.model, prompt_version=prompts.PROMPT_VERSION,
                 input_sha256=hashlib.sha256(sentence.encode()).hexdigest(),
-                context={"memo_trust_id": ctx.trust_id, "memo_period": ctx.period},
+                context={"memo_cik": ctx.cik, "memo_period": ctx.period},
                 fallback_reason=RULES_UNMAPPED)
 
     def record(**kw):
@@ -125,7 +127,7 @@ def read_with_model(sentence: str, ctx: MemoContext, model: ModelClient, budget:
         in_tok = reply.input_tokens if reply.input_tokens is not None else needed
         out_tok = reply.output_tokens if reply.output_tokens is not None else max_tokens
         used_in, used_out = used_in + in_tok, used_out + out_tok
-        claim, problem = (None, None) if reply.stop_reason == "refusal" else _to_claim(reply, sentence)
+        claim, problem = (None, None) if reply.stop_reason == "refusal" else _to_claim(reply, sentence, ctx)
         outcome = ("refusal" if reply.stop_reason == "refusal" else "ok" if claim
                    else "truncated" if reply.stop_reason == "max_tokens" else "invalid")
         cost = cost_usd(model.model, reply.input_tokens, reply.output_tokens)

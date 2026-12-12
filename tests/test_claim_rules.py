@@ -2,27 +2,31 @@
 
 Rule tests use dev-split, notebook and PR #35 review sentences only; held-out wording stays out
 of the tests.
-Expected values come from the CarMax certificates (validation/samples), not from the code.
+Expected values come from the CarMax certificates (validation/samples), not from the code. The
+evidence is contracts.evidence records built in code (tests/conftest.py): the six CarMax numbers
+reconciled, plus a second trust with reconciled, not_reconciled and held records.
 """
 from decimal import Decimal
 
 import pytest
 
-from agent.evaluate import CARMAX, rules_only
-from agent.evidence_store import EvidenceStore
-from agent.rules import read
 from pydantic import ValidationError
 
+from agent.evaluate import CARMAX, label_fields, rules_only
+from agent.evidence_store import EvidenceStore
+from agent.rules import read
 from agent.schemas import MemoContext, StructuredClaim
 from agent.verdict import decide
+from conftest import CARMAX as CARMAX_TRUST, make_record
+from contracts.evidence import EvidenceRecord
 from validation.claims import grade, load
 
 CTX = CARMAX
 
 
 @pytest.fixture(scope="module")
-def store():
-    return EvidenceStore.from_carmax_sample()
+def store(evidence_records):
+    return EvidenceStore(evidence_records)
 
 
 def verdict(sentence, store):
@@ -34,7 +38,7 @@ def verdict(sentence, store):
 
 def test_reads_a_level_with_month_value_and_unit():
     c = read("Late loans totalled 1,335 at the end of July 2022.", CTX)
-    assert (c.measure, c.kind, c.period, c.value, c.unit) == ("late_count", "level", "2022-07", Decimal(1335), "count")
+    assert (c.measure, c.kind, c.period, c.value, c.unit) == ("late_count", "level", "2022-07", Decimal(1335), "loans")
 
 
 def test_reads_a_change_with_dollar_size_and_default_months():
@@ -63,9 +67,12 @@ def test_notebook_hard_sentence_is_read_as_late_balance_up():
     assert (c.measure, c.direction, c.from_period, c.to_period) == ("late_balance", "up", "2022-06", "2022-07")
 
 
-def test_other_trust_keeps_its_name():
-    assert read("CarMax 2020-1 delinquency rose in July 2022.", CTX).trust == "CarMax 2020-1"
-    assert read("CarMax 2019-1 delinquency rose in July 2022.", CTX).trust == "CarMax 2019-1"
+def test_other_trust_keeps_its_name_and_the_memos_trust_gets_its_cik():
+    c = read("CarMax 2020-1 delinquency rose in July 2022.", CTX)
+    assert (c.trust, c.cik) == ("CarMax 2020-1", None)
+    c = read("CarMax 2019-1 delinquency rose in July 2022.", CTX)
+    assert (c.trust, c.cik) == ("CarMax 2019-1", "1762278")
+    assert read("Late balances declined month over month.", CTX).cik == "1762278"
 
 
 @pytest.mark.parametrize("sentence", [
@@ -116,7 +123,7 @@ def test_rules_baseline_on_dev_split(store):
     assert not [r for r in rows if r["verdict"] == "supported" and r["expected"] != "supported"]
 
 
-# ---------- verdict wrapper: guards around grade() ----------
+# ---------- the verdict: shared evidence records, verified only ----------
 
 def claim(**kw):
     base = dict(trust="CarMax 2019-1", measure="late_count", kind="change", from_period="2022-06",
@@ -124,14 +131,15 @@ def claim(**kw):
     return StructuredClaim(**{**base, **kw})
 
 
-def test_wrapper_agrees_with_the_answer_key_on_every_approved_measure_label(store):
-    """Same structured fields in, same verdict out as validation.claims.grade (the answer key)."""
+def test_verdict_agrees_with_the_answer_key_on_every_approved_measure_label(store):
+    """Cross-check only: from the same structured fields, decide() (on the evidence records) and
+    validation.claims.grade (on its own built-in values) give the same verdict. This checks the
+    labels and the verdict code against each other; the claim checker is scored separately."""
     checked = 0
     for c in load():
         if c.measure in ("late_count", "late_balance", "late_share", "delinquency") and c.trust == CTX.trust:
-            fields = c.model_dump(include={"trust", "measure", "kind", "period", "from_period",
-                                           "to_period", "direction", "value", "unit"})
-            assert decide(StructuredClaim(**fields, source="rules"), CTX, store).verdict == grade(c), c.id
+            claim = StructuredClaim(**label_fields(c), trust=c.trust, source="rules")
+            assert decide(claim, CTX, store).verdict == grade(c), c.id
             checked += 1
     assert checked == 40                      # 42 approved-measure labels, 2 about other trusts
 
@@ -166,21 +174,56 @@ def test_wrong_unit_for_the_measure_is_contradicted(store):
     assert v.verdict == "contradicted" and "not USD" in v.reason
 
 
-def test_held_evidence_is_never_used(store):
-    held = store.get_evidence("1762278:2022-07:late_count").model_copy(
-        update={"status": "held", "reason": "2 duplicate loan IDs."})
-    others = [store.get_evidence("1762278:2022-06:late_count")]
-    v = decide(claim(), CTX, EvidenceStore(others + [held]))
-    assert v.verdict == "insufficient_evidence" and "held" in v.reason
+def test_held_evidence_is_never_used_and_its_value_never_cited():
+    held = make_record(CARMAX_TRUST, "2022-07", 43, "late_count", "1335", status="held",
+                       reason_code="AUDIT_FAILED", reason="2 duplicate loan IDs.")
+    s = EvidenceStore([make_record(CARMAX_TRUST, "2022-06", 42, "late_count", "1331"), held])
+    v = decide(claim(), CTX, s)
+    assert v.verdict == "insufficient_evidence" and "held" in v.reason and "1335" not in v.reason
+    assert v.evidence_ids == ["1762278:2022-06:late_count", "1762278:2022-07:late_count"]
 
 
-def test_evidence_that_differs_from_the_graders_values_is_not_checked(store):
-    """The guard while grade() reads its own LEVELS: never grade against a number we did not serve."""
-    changed = store.get_evidence("1762278:2022-07:late_count").model_copy(
-        update={"reported_value": Decimal(1330)})
-    others = [store.get_evidence("1762278:2022-06:late_count")]
-    v = decide(claim(), CTX, EvidenceStore(others + [changed]))
-    assert v.verdict == "insufficient_evidence" and "differs" in v.reason
+def restated(record, **fields):
+    """The record with some fields changed, validated again by the shared contract."""
+    return EvidenceRecord.model_validate({**record.model_dump(), **fields})
+
+
+def test_reported_number_is_shown_as_the_filings_own_and_gives_no_verdict():
+    reported = restated(make_record(CARMAX_TRUST, "2022-07", 43, "late_count", "1335"), status="reported",
+                        reason_code="REPORTED_ONLY", reason="taken from line 74", computed_value=None,
+                        difference=None)
+    s = EvidenceStore([make_record(CARMAX_TRUST, "2022-06", 42, "late_count", "1331"), reported])
+    v = decide(claim(), CTX, s)
+    assert v.verdict == "insufficient_evidence"
+    assert "1335 loans is the filing's own number" in v.reason and "not verified" in v.reason
+
+
+@pytest.mark.parametrize("status, code", [("not_reconciled", "VALUE_MISMATCH"),
+                                          ("no_comparable_evidence", "NOT_COMPARABLE")])
+def test_other_unverified_statuses_give_no_verdict(status, code):
+    bad = restated(make_record(CARMAX_TRUST, "2022-07", 43, "late_count", "1335", computed="1336"),
+                   status=status, reason_code=code, reason="differs",
+                   difference=None if status == "no_comparable_evidence" else Decimal(1))
+    s = EvidenceStore([make_record(CARMAX_TRUST, "2022-06", 42, "late_count", "1331"), bad])
+    assert decide(claim(), CTX, s).verdict == "insufficient_evidence"
+
+
+def test_another_trust_is_checked_against_its_own_evidence_by_cik(store):
+    c = StructuredClaim(trust="Example 2020-1", measure="late_count", kind="level", period="2022-07",
+                        value=Decimal(500), unit="loans", source="llm")
+    v = decide(c, CTX, store)
+    assert v.verdict == "supported" and v.evidence_ids == ["9999999:2022-07:late_count"]
+    v = decide(c.model_copy(update={"measure": "late_balance", "value": Decimal(2000000), "unit": "USD"}),
+               CTX, store)
+    assert v.verdict == "insufficient_evidence" and "not_reconciled" in v.reason
+
+
+def test_a_santander_memo_matches_santander_by_cik():
+    ctx = MemoContext(cik="1111111", trust="Santander 2019-1", lender="Santander", period="2022-07")
+    c = read("Santander's late share rose in July.", ctx)
+    assert (c.trust, c.cik, c.measure) == ("Santander 2019-1", "1111111", "late_share")
+    assert read("Santander Drive 2019-1 late loans rose in July.", ctx).cik == "1111111"
+    assert read("Santander Drive 2020-3 late loans rose in July.", ctx).cik is None
 
 
 def test_share_level_in_percentage_points_is_contradicted(store):
@@ -271,7 +314,7 @@ def test_day_ranges_and_years_are_not_values():
 
 def test_only_a_year_after_in_of_during_for_is_stripped(store):
     c = read("Late loans rose to 2000 in July 2022.", CTX)
-    assert (c.value, c.unit, c.change_value, c.to_period) == (Decimal(2000), "count", "new_level", "2022-07")
+    assert (c.value, c.unit, c.change_value, c.to_period) == (Decimal(2000), "loans", "new_level", "2022-07")
     assert verdict("Late loans rose to 2000 in July 2022.", store) == "contradicted"   # true: 1,335
     assert read("Late loans rose to 2000", CTX).value == Decimal(2000)
     c = read("Late loans rose in 2022.", CTX)
@@ -285,7 +328,7 @@ def test_since_a_month_runs_to_the_memo_month():
 
 
 def test_month_after_the_memo_month_is_last_year(store):
-    jan = MemoContext(trust_id="1762278", trust="CarMax 2019-1", period="2023-01")
+    jan = MemoContext(cik="1762278", trust="CarMax 2019-1", lender="CarMax", period="2023-01")
     c = read("Late loans rose from December to January.", jan)
     assert (c.from_period, c.to_period) == ("2022-12", "2023-01")
     assert decide(c, jan, store).verdict == "insufficient_evidence"     # no evidence for those months
@@ -293,7 +336,7 @@ def test_month_after_the_memo_month_is_last_year(store):
 
 @pytest.mark.parametrize("kw", [
     {"kind": "level", "from_period": None, "to_period": None, "direction": None,
-     "value": Decimal(1335), "unit": "count"},                          # a level with no period
+     "value": Decimal(1335), "unit": "loans"},                          # a level with no period
     {"from_period": None, "to_period": None},                          # a change with no months
     {"to_period": None},
     {"from_period": "2022-07", "to_period": "2022-06"},                # months in the wrong order
@@ -305,7 +348,7 @@ def test_claims_without_months_fail_validation(kw):
 
 def test_decide_never_raises_on_a_claim_without_months(store):
     """model_construct skips validation, as a careless caller might; decide still must not raise."""
-    for kw in ({"kind": "level", "period": None, "value": Decimal(1335), "unit": "count"},
+    for kw in ({"kind": "level", "period": None, "value": Decimal(1335), "unit": "loans"},
                {"kind": "change", "from_period": None, "to_period": None, "direction": "up"}):
         bad = StructuredClaim.model_construct(trust="CarMax 2019-1", measure="late_count",
                                               source="llm", **kw)

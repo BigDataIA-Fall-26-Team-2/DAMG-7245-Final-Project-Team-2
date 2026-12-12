@@ -75,6 +75,17 @@ def _month(m: re.Match, ctx: MemoContext) -> str:
     return f"{year - 1 if month > memo_month else year}-{month:02d}"
 
 
+def is_memo_trust(name: str, ctx: MemoContext) -> bool:
+    """A trust named in a sentence is the memo's trust when it names the memo's lender and either no
+    series or the memo's series ("Santander's late share" in a Santander 2019-1 memo)."""
+    t = TRUST.search(name or "")
+    if not t:
+        return False
+    memo_series = re.search(r"\d{4}-\d+", ctx.trust)
+    same_lender = t.group(1).split()[0].lower() == ctx.lender.split()[0].lower()
+    return same_lender and t.group(2) in (None, memo_series and memo_series.group(0))
+
+
 def read(sentence: str, ctx: MemoContext) -> StructuredClaim | None:
     try:
         return _read(sentence, ctx)
@@ -92,21 +103,21 @@ def _read(sentence: str, ctx: MemoContext) -> StructuredClaim | None:
             quoted.append(m.group(0))
         return m
 
-    # Trust: a named trust other than the memo's gets no evidence; otherwise the memo's trust.
-    trust = ctx.trust
+    # Trust: the memo's trust (matched by CIK) unless the sentence names another one. Another trust
+    # keeps its name and no CIK here; verdict.py looks its CIK up in the evidence, by lender and series.
+    trust, cik = ctx.trust, ctx.cik
     t = TRUST.search(s)
     if t:
-        named = f"{t.group(1)} {t.group(2) or ''}".strip()
-        if not (t.group(1).lower() == "carmax" and t.group(2) in (None, ctx.trust.split()[-1])):
-            trust = named
+        if not is_memo_trust(t.group(0), ctx):
+            trust, cik = f"{t.group(1)} {t.group(2) or ''}".strip(), None
         quoted.append(t.group(0))
 
     # Measure, checked from most to least specific.
     if hit(OUT_OF_SCOPE) or hit(NOT_APPROVED) or hit(BUCKET):
-        return StructuredClaim(trust=trust, measure=None, kind="level", quoted_words=quoted, source="rules")
+        return StructuredClaim(trust=trust, cik=cik, measure=None, kind="level", quoted_words=quoted, source="rules")
     if POOL.search(s) and not LATE.search(s):
         quoted.append(POOL.search(s).group(0))
-        return StructuredClaim(trust=trust, measure=None, kind="level", quoted_words=quoted, source="rules")
+        return StructuredClaim(trust=trust, cik=cik, measure=None, kind="level", quoted_words=quoted, source="rules")
     if not LATE.search(s):
         return None                              # every approved measure is about late loans
     # "of the pool" or "share" names the share. Otherwise a balance word wins over "%":
@@ -157,14 +168,14 @@ def _read(sentence: str, ctx: MemoContext) -> StructuredClaim | None:
         v = values[0]
         quoted.append(v.group(0).strip())
         if v.group("word"):
-            value, unit = Decimal(WORD_NUMBERS[v.group("word").lower()]), "count"
+            value, unit = Decimal(WORD_NUMBERS[v.group("word").lower()]), "loans"
         else:
             scale = (v.group("scale") or v.group("abbr") or "").lower()
             value = Decimal(v.group("num").replace(",", "")).scaleb(SCALE.get(scale, 0))
             suffix = (v.group("pct") or "").lower()
             unit = ("USD" if v.group("usd") else "points" if "point" in suffix
-                    else "percent" if suffix else "count")
-        if measure == "delinquency" or (unit == "count" and measure != "late_count"):
+                    else "percent" if suffix else "loans")
+        if measure == "delinquency" or (unit == "loans" and measure != "late_count"):
             return None                          # a number without a clear measure or unit
         to_level = bool(TO_LEVEL.search(rest))
     if bound and value is None:
@@ -180,14 +191,14 @@ def _read(sentence: str, ctx: MemoContext) -> StructuredClaim | None:
         else:
             to = months[0] if months else ctx.period
             frm = _shift(to, -1)
-        return StructuredClaim(trust=trust, measure=measure, kind="change", from_period=frm, to_period=to,
+        return StructuredClaim(trust=trust, cik=cik, measure=measure, kind="change", from_period=frm, to_period=to,
                                direction=direction, value=value, unit=unit, bound=bound,
                                change_value="new_level" if to_level else "size",
                                quoted_words=quoted, source="rules")
     if value is not None:
         if len(months) > 1:
             return None
-        return StructuredClaim(trust=trust, measure=measure, kind="level",
+        return StructuredClaim(trust=trust, cik=cik, measure=measure, kind="level",
                                period=months[0] if months else ctx.period, bound=bound,
                                value=value, unit=unit, quoted_words=quoted, source="rules")
     return None

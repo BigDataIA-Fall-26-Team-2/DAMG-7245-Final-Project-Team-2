@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from .schemas import MemoContext
 
-PROMPT_VERSION = "claim-extract-v1"
+PROMPT_VERSION = "claim-extract-v2"     # v2: unit "loans" (shared record), was "count"
 MAX_SENTENCE_CHARS = 1000
 
 _SYSTEM = """You read one sentence from an analyst memo about an auto-loan trust and restate the \
@@ -34,7 +34,7 @@ sentence makes no claim about these measures (opinions, forecasts, advice, other
 - value: the number the sentence states, as a plain decimal string with no commas, $ or % \
 ("1335", "14018770.88", "5.98"). Write it with the digits the sentence uses. "$14.0 million" is \
 "14000000". Null if the sentence states no number.
-- unit: "count", "USD", "percent" or "points" (percentage points); null if there is no value.
+- unit: "loans" (a number of loans), "USD", "percent" or "points" (percentage points); null if there is no value.
 - change_value: for a change with a value, "size" if the value is the amount of the change \
 ("fell by $415,179.38") or "new_level" if it is the level reached ("fell to $14,018,770.88"). \
 Use "size" otherwise.
@@ -59,7 +59,7 @@ class ModelClaim(BaseModel):
     to_period: str | None
     direction: Literal["up", "down", "flat"] | None
     value: str | None
-    unit: Literal["count", "USD", "percent", "points"] | None
+    unit: Literal["loans", "USD", "percent", "points"] | None
     change_value: Literal["size", "new_level"]
     bound: Literal["above", "at_least", "below", "at_most"] | None
     quoted_words: list[str]

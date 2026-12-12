@@ -2,25 +2,31 @@
 
 A StructuredClaim is what the rules or the model read out of one memo sentence. It holds no
 verdict: Python decides the verdict from the evidence afterwards. Field names match
-validation.claims.LabeledClaim, so the same grading code reads both.
+validation.claims.LabeledClaim, so the same grading code reads both; measure and unit names follow
+the shared evidence record (contracts.evidence: Measure, UNITS), so late_count is in "loans".
 """
 import re
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from validation.claims import Verdict   # supported | contradicted | ambiguous | insufficient_evidence
+from contracts.evidence import Measure
+
+Verdict = Literal["supported", "contradicted", "ambiguous", "insufficient_evidence"]
 
 PERIOD = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")   # collection month, YYYY-MM
 
-# The three approved measures (validation/definitions.py), plus "delinquency" for a sentence that
+# The three approved measures (contracts.evidence.Measure), plus "delinquency" for a sentence that
 # names no single measure, so all three must be checked. None means no approved measure applies.
-ClaimMeasure = Literal["late_count", "late_balance", "late_share", "delinquency"]
+ClaimMeasure = Literal[(*get_args(Measure), "delinquency")]
+# contracts.evidence.UNITS (loans, USD, percent), plus percentage points for a change in a share.
+ClaimUnit = Literal["loans", "USD", "percent", "points"]
 
 
 class StructuredClaim(BaseModel):
-    trust: str
+    trust: str                         # the trust as the sentence or memo names it
+    cik: str | None = None             # its SEC CIK when known; evidence is matched by CIK, not by name
     measure: ClaimMeasure | None
     kind: Literal["level", "change"]
     period: str | None = None          # for a level claim
@@ -30,7 +36,7 @@ class StructuredClaim(BaseModel):
     # A level, or for a change claim the size of the change. Kept with the digits the sentence
     # used ("5.98" stays 5.98, "$14.0 million" is 1.40E+7), since claims are checked at that precision.
     value: Decimal | None = Field(default=None, ge=0)
-    unit: Literal["count", "USD", "percent", "points"] | None = None
+    unit: ClaimUnit | None = None
     # For a change claim: "fell by $X" gives the size of the change; "fell to $X" gives the level
     # reached in to_period ("new_level"), and both the direction and that level are checked.
     change_value: Literal["size", "new_level"] = "size"
@@ -77,8 +83,10 @@ class StructuredClaim(BaseModel):
 class MemoContext(BaseModel):
     """What the memo itself says: which trust, and which collection month it reports on.
     A sentence that leaves out the trust or the month is read in this context (README 5.5)."""
-    trust_id: str                      # SEC CIK, the key of the evidence records
+    cik: str                           # SEC CIK of the memo's trust, the key of the evidence records
     trust: str                         # short name used in memos and labels, e.g. "CarMax 2019-1"
+    lender: str                        # e.g. "CarMax"; a sentence naming this lender and no other
+                                       # series is about the memo's trust
     period: str                        # the memo's collection month, YYYY-MM
 
     @field_validator("period")
