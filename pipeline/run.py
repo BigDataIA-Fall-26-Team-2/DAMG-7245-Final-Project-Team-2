@@ -1,5 +1,6 @@
 """Command-line runner (the same steps the Airflow DAG calls).
 
+  python -m pipeline.run trusts          # search SEC again for car-loan trusts (only when asked; not part of all)
   python -m pipeline.run cohort          # pick the cohort trusts
   python -m pipeline.run plan            # build month-by-month plans for cohort trusts
   python -m pipeline.run ingest          # download + parse + reconcile every cohort trust-month
@@ -21,6 +22,17 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
                     handlers=[logging.FileHandler(config.STATE / "run.log", encoding="utf-8"), logging.StreamHandler(sys.stdout)])
 log = logging.getLogger("run")
 COHORT = config.STATE / "cohort.csv"
+
+
+def step_trusts():
+    """Search SEC again and show how the answer differs from the reference list. The reference list changes only
+    when a person replaces it, because it decides which trusts the cohort and the loss test use."""
+    found = discover.find_trusts()
+    out = config.STATE / "trusts_found.csv"
+    found.to_csv(out, index=False)
+    ref, new = set(discover.load_trusts().cik), set(found.cik.str.lstrip("0"))
+    log.info("%d car-loan trusts found, written to %s; reference list has %d. Not in the reference list: %s. "
+             "In the reference list but not found: %s", len(new), out, len(ref), sorted(new - ref), sorted(ref - new))
 
 
 def step_cohort():
@@ -169,7 +181,7 @@ def step_report():
 STEPS = {"cohort": step_cohort, "plan": step_plan, "ingest": step_ingest, "loss-plan": step_loss_plan,
          "loss-ingest": step_loss_ingest, "rereconcile": step_rereconcile, "collect": step_collect,
          "metrics": step_metrics, "loss-test": step_loss_test, "report": step_report}
-EXTRA = {"relabel": step_relabel, "gold": step_gold}
+EXTRA = {"trusts": step_trusts, "relabel": step_relabel, "gold": step_gold}
 
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "all"

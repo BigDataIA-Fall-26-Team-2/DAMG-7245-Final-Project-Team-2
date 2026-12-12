@@ -1,15 +1,85 @@
 """Find trusts and build a month-by-month plan of which files to fetch.
 
+Three steps, each narrowing the last:
+  1. find_trusts(): every car-loan trust that has filed loan-level data (ABS-EE) with the SEC. The saved answer is
+     the reference list config.TRUSTS_CSV (501 trusts, searched on 2 Dec 2026); a new search goes to a separate
+     file, and a person decides whether it replaces the reference list.
+  2. select_cohort(): the trusts we process, picked from that list by fixed rules in config.
+  3. plan_trust(): for each picked trust, which filing holds each month's documents.
+
 For each monthly 10-D we need two documents:
   - EX-102 loan-level XML (sometimes inside the 10-D, usually in a separate ABS-EE filed the same day)
   - EX-99.1 servicer certificate (inside the 10-D)
 """
+import datetime as dt
 import json
 import re
+from urllib.parse import quote
 
 import pandas as pd
 
 from . import config, edgar
+
+SEARCH_URL = "https://efts.sec.gov/LATEST/search-index"      # SEC full-text search
+# Words that must appear somewhere in the ABS-EE filing. Not yet checked against SEC's full list of ABS-EE filers.
+SEARCH_WORDS = '"receivables" OR "auto" OR "automobile"'
+FIRST_ABS_EE = dt.date(2016, 11, 1)                          # loan-level filing (Regulation AB II) began Nov 2016
+TRUST_COLUMNS = ["cik", "trust", "first_abs_ee", "last_abs_ee", "abs_ee_filings", "status"]
+_VEHICLE = re.compile(r"\b(auto|automobile|vehicle|motorcycle|carmax)\b", re.I)
+_LEASE = re.compile(r"\bleas(e|ing)\b", re.I)
+
+
+def is_auto_loan_trust(name):
+    """Car-loan trust, judged by its SEC name: a trust, with a vehicle word, and not a lease trust.
+
+    Leases are left out because their loan files follow a different SEC layout. Lender companies (LLCs) that file
+    alongside the trust are left out because they are not trusts."""
+    return bool(re.search(r"\btrust\b", name, re.I) and _VEHICLE.search(name) and not _LEASE.search(name))
+
+
+def _months(start, end):
+    """(first day, last day) of each calendar month from start's month up to the day before end."""
+    d = start.replace(day=1)
+    while d < end:
+        nxt = (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        yield d, min(nxt, end) - dt.timedelta(days=1)
+        d = nxt
+
+
+def find_trusts(start=FIRST_ABS_EE, end=None):
+    """Every car-loan trust that filed loan-level data (ABS-EE) from start up to the day before end.
+
+    SEC full-text search returns at most 10,000 results per search, so we search one month at a time, 100 results
+    per page. A failed request, or a month whose results cannot all be paged through, stops the run with an error:
+    a gap in SEC's answers must never quietly drop a trust from the list."""
+    end = end or dt.date.today()
+    seen = {}
+    for lo, hi in _months(start, end):
+        done = 0
+        while True:
+            r = edgar.get_json(f"{SEARCH_URL}?q={quote(SEARCH_WORDS)}&forms=ABS-EE&dateRange=custom"
+                               f"&startdt={lo}&enddt={hi}&from={done}")
+            total, hits = r["hits"]["total"], r["hits"]["hits"]
+            if total.get("relation", "eq") != "eq":
+                raise RuntimeError(f"{lo:%Y-%m}: more ABS-EE results than one search can page through")
+            for h in hits:
+                s = h["_source"]
+                for cik, name in zip(s.get("ciks", []), s.get("display_names", [])):
+                    if not is_auto_loan_trust(name):
+                        continue
+                    t = seen.setdefault(cik, {"cik": cik, "trust": name, "first_abs_ee": s["file_date"],
+                                              "last_abs_ee": s["file_date"], "abs_ee_filings": 0})
+                    t["first_abs_ee"] = min(t["first_abs_ee"], s["file_date"])
+                    t["last_abs_ee"] = max(t["last_abs_ee"], s["file_date"])
+                    t["abs_ee_filings"] += 1
+            done += len(hits)
+            if done >= total["value"]:
+                break
+            if not hits:
+                raise RuntimeError(f"{lo:%Y-%m}: SEC stopped after {done} of {total['value']} results")
+    t = pd.DataFrame(list(seen.values()), columns=TRUST_COLUMNS[:-1])
+    t["status"] = ["finished" if last < config.FINISHED_BEFORE else "active" for last in t.last_abs_ee]
+    return t.sort_values("cik", ignore_index=True)
 
 
 def load_trusts():
