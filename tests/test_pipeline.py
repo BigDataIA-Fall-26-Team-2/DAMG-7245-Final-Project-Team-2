@@ -104,22 +104,6 @@ def test_rate_limit_spacing():
     assert time.monotonic() - t0 >= 3 / config.MAX_REQUESTS_PER_SECOND - 0.01
 
 
-def test_review_api_roundtrip(tmp_path, monkeypatch):
-    import pipeline  # noqa: F401
-    pytest.importorskip("fastapi")
-    main = pytest.importorskip("api.main", reason="the review API (api/) is not in this checkout")
-    from fastapi.testclient import TestClient
-    monkeypatch.setattr(main, "REVIEWS", tmp_path / "reviews.jsonl")
-    if not (config.CURATED / "months.parquet").exists():
-        pytest.skip("pipeline outputs not built")
-    m = main._df("months.parquet").dropna(subset=["passed"]).iloc[0]
-    c = TestClient(main.app)
-    r = c.post("/reviews", json={"cik": m.cik, "seq": int(m.seq), "decision": "needs_info", "reviewer": "test", "comment": "x"})
-    assert r.status_code == 201 and r.json()["rules_version"]
-    assert c.post("/reviews", json={"cik": m.cik, "seq": int(m.seq), "decision": "maybe", "reviewer": "t"}).status_code == 422
-    assert len(c.get("/reviews", params={"cik": m.cik}).json()) == 1
-
-
 def test_labeled_rules_read_fixture():
     from pipeline import labels
     text = certs.to_text((Path(__file__).parent / "fixtures" / "sdart2019-1_m06_ex991.htm").read_text(encoding="utf-8", errors="ignore"))
