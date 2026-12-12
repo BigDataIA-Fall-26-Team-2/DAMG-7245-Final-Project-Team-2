@@ -218,7 +218,7 @@ def test_fake_model_and_missing_key_never_import_the_sdk():
 
 # ---------- evaluation harness ----------
 
-def test_question_file_has_ten_dev_placeholders_with_the_right_fields():
+def test_question_file_has_at_least_ten_questions_with_the_right_fields():
     rows = json.loads(QUESTIONS.read_text())
     assert len(rows) >= 10
     for q in rows:
@@ -241,6 +241,35 @@ def test_grading_compares_rows_not_column_names(sql_store):
     wrong = GOOD_SQL.replace("late_balance", "late_count")
     assert grade(q, ask(Q, sql_store, FakeModel([sql(wrong)])), sql_store)[0] is False
     assert grade({**q, "expected": "clarify"}, AskResult(status="clarify", message="m"), sql_store)[0]
+
+
+DEV01 = ("SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' "
+         "AND measure = 'late_balance' AND report_month = '2022-07'")
+WHERE01 = "FROM verified_measures WHERE cik = '1762278' AND measure = 'late_balance' AND report_month = '2022-07'"
+
+
+@pytest.mark.parametrize("answer_sql, ok", [
+    (DEV01, True),
+    (f"SELECT report_month, value, evidence_id {WHERE01}", True),     # an extra column
+    (f"SELECT evidence_id, value {WHERE01}", True),                   # columns in another order
+    (f"SELECT evidence_id, trust, value, unit {WHERE01}", True),      # both
+    (f"SELECT value {WHERE01}", False),                               # the source (evidence_id) is missing
+    (DEV01.replace("2022-07", "2022-06"), False),                     # the wrong month
+    ("SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' AND measure = 'late_balance'",
+     False),                                                          # extra rows
+])
+def test_grading_ignores_extra_columns_and_column_order(sql_store, answer_sql, ok):
+    q = {"id": "t", "question": Q, "expected": "answer", "split": "dev", "note": "", "reference_sql": DEV01}
+    r = ask(Q, sql_store, FakeModel([sql(answer_sql)]))
+    assert grade(q, r, sql_store)[0] is ok
+
+
+def test_row_matching_keeps_values_of_one_row_together():
+    want = [["a", 1], ["b", 2]]
+    assert same_rows([[2, "b", "x"], [1, "a", "y"]], want, ordered=False)     # columns swapped, extra column
+    assert not same_rows([["a", 2], ["b", 1]], want, ordered=False)           # same column values, rows mixed up
+    assert not same_rows([["b", 2], ["a", 1]], want, ordered=True)            # order counts with ORDER BY
+    assert same_rows([], [], ordered=False) and not same_rows([["a", 1]], [], ordered=False)
 
 
 def test_row_comparison_ignores_order_only_without_order_by():

@@ -1,9 +1,12 @@
 """Grade Ask the Data against hand-written reference SQL (README 5.7 stage 8: >= 85% correct, 0 unsafe run).
 
 For each question in tests/fixtures/ask_questions.json, the reference SQL is run through the same
-guard and store, and the agent's rows are compared with the reference rows: same values in the same
-column order, ignoring column names; ignoring row order unless the reference query has a top-level
-ORDER BY. Clarify and limitation questions pass when the agent returns that status.
+guard and store, and the agent's rows are compared with the reference rows (same_rows): the same
+number of rows, and each reference column matched to a different result column so that the result,
+read through those columns, gives exactly the reference rows. Extra result columns, column names and
+column order are ignored; row order counts only if the reference query has a top-level ORDER BY.
+So a reference that selects evidence_id requires it in the answer (README 5.6: answers cite their
+sources). Clarify and limitation questions pass when the agent returns that status.
 
 A live run calls the real model and costs money, so it needs --live and ANTHROPIC_API_KEY:
     python -m agent.evaluate_ask --evidence data/curated/evidence/evidence.parquet --live
@@ -36,8 +39,31 @@ def _ordered(sql: str) -> bool:
 
 
 def same_rows(got: list[list], want: list[list], ordered: bool) -> bool:
-    got_t, want_t = [tuple(r) for r in got], [tuple(r) for r in want]
-    return got_t == want_t if ordered else Counter(got_t) == Counter(want_t)
+    """True when every reference column's values appear, row by row, in a distinct result column."""
+    if len(got) != len(want):
+        return False
+    if not want:
+        return True                                   # both empty
+    n_ref, n_got = len(want[0]), len(got[0])
+    want_t = [tuple(r) for r in want]
+
+    def column(rows, i):
+        values = [r[i] for r in rows]
+        return values if ordered else Counter(values)
+
+    # result columns whose values could be each reference column (same values, same order if ordered)
+    options = [[c for c in range(n_got) if column(got, c) == column(want, j)] for j in range(n_ref)]
+
+    def fits(mapping):
+        rows = [tuple(r[c] for c in mapping) for r in got]
+        return rows == want_t if ordered else Counter(rows) == Counter(want_t)
+
+    def search(j, used):
+        if j == n_ref:
+            return fits(used)
+        return any(search(j + 1, used + (c,)) for c in options[j] if c not in used)
+
+    return search(0, ())
 
 
 def grade(q: dict, result: AskResult, store: SqlStore) -> tuple[bool, str]:
