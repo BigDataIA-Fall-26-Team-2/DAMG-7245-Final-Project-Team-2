@@ -1,0 +1,29 @@
+name: Tests
+
+on:
+  push:
+    paths: ["validation/**", "contracts/**", "pipeline/**", "tests/**", "environment.yml",
+            ".github/workflows/validation-tests.yml"]
+  pull_request:
+    paths: ["validation/**", "contracts/**", "pipeline/**", "tests/**", "environment.yml",
+            ".github/workflows/validation-tests.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install (the same packages as environment.yml)
+        run: >
+          pip install pandas pyarrow "pydantic>=2" duckdb scikit-learn statsmodels scipy pytest
+          fastapi uvicorn streamlit requests
+      - name: Run all tests (contracts, pipeline, validation, claims)
+        run: python -m pytest -q tests/
+      - name: Run CarMax demo
+        run: python -m validation.demo
+      - name: Check the labeled claim set
+        run: python -m validation.claims

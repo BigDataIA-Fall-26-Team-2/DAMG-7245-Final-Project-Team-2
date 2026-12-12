@@ -1,0 +1,17 @@
+name: read-the-loans
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - pandas
+  - pyarrow
+  - pydantic>=2
+  - duckdb
+  - scikit-learn
+  - statsmodels
+  - scipy
+  - pytest
+  - fastapi
+  - uvicorn
+  - streamlit
+  - requests
+# create inside the project:  conda env create -p ./.conda-env -f environment.yml
