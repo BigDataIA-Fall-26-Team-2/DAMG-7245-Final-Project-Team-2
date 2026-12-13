@@ -40,6 +40,7 @@ class Budget:
     max_input_tokens: int = 8000
     max_output_tokens: int = 1000
     seconds: float = 30.0
+    max_tool_calls: int = 4            # read-only tool calls the model may ask for (README 5.5)
 
 
 @dataclass
@@ -94,6 +95,7 @@ class CallRecord:
     retry: bool                        # this call repeats one that failed with a temporary error
     repair: bool                       # this call asks again after an invalid or blocked answer
     fallback_reason: str | None        # why the model was used, e.g. rules_unmapped; None if always used
+    tools: list[str] = field(default_factory=list)   # tool names this call asked for (no arguments)
 
 
 @dataclass
