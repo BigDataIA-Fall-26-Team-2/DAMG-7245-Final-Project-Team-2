@@ -14,7 +14,7 @@ CURATED = DATA / "curated"
 LOAN_MONTH = CURATED / "loan_month"
 STATE = DATA / "state"
 REPORTS = ROOT / "reports"
-TRUSTS_CSV = ROOT / "poc" / "trusts_auto_loan.csv"
+TRUSTS_CSV = DATA / "reference" / "trusts_auto_loan.csv"   # every car-loan trust with ABS-EE filings (discover.py)
 
 # SEC fair-access rules: declare a User-Agent and stay under 10 requests/second.
 USER_AGENT = "ReadTheLoans-course-project research@example.com"
