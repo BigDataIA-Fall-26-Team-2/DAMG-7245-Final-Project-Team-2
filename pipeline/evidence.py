@@ -20,8 +20,14 @@ For every loan file of the cohort trusts (rebuild.plan(): one per trust-month), 
                                          no reporting period; a loan number repeats or is empty
        input gate, all 3 numbers held:   a loan in the pool has an empty days-late field or an empty balance, so we
                                          cannot tell whether it is late. Our value, the report value and the
-                                         difference are still shown. (AmeriCredit leaves days-late empty every month,
-                                         2 to 318 loans; Santander 2020-4 for 12,695 loans in July 2024.)
+                                         difference are still shown. (Santander 2020-4 leaves days-late empty for
+                                         12,695 loans in July 2024; its notes do not say why.)
+                                         Exception, from the lender's own notes (pipeline/lender_notes.py): AmeriCredit's
+                                         Ex. 103 item 3(f)(25) says the field is empty when the car was repossessed, so
+                                         an empty field on a loan marked repossessed is known, not missing: it is not
+                                         counted as late (its report's delinquency table has no repossessed line) and
+                                         the reason says how many such loans there were. In all 161 AmeriCredit months
+                                         every empty field (2 to 318 loans a month, 19,006 in all) is on such a loan.
        rule gate, all 3 numbers held:    CarMax only: a late loan in the pool owes less than $0. CarMax's filings do
                                          not say whether its report counts such loans, and its reports fit neither
                                          choice every month (spec 2.3). Our number (counting them) is kept as a
@@ -97,10 +103,10 @@ import pyarrow.parquet as pq
 from contracts import evidence as contract
 from contracts.evidence import HELD, NOT_RECONCILED, RECONCILED, UNITS, EvidenceRecord
 from contracts.evidence import NO_COMPARABLE_EVIDENCE as NO_EVIDENCE
-from . import certs, config, discover, labels
+from . import certs, config, discover, labels, lender_notes
 from .rebuild import plan as loan_files
 
-RULES_VERSION = "rules-v2.e6"     # docs/validation_spec.md rules-v2; e6 = sixth revision of this step's code rules
+RULES_VERSION = "rules-v2.e7"     # docs/validation_spec.md rules-v2; e7 = seventh revision of this step's code rules
 LOANS = config.CURATED / "loan_month_v2"
 OUT = config.CURATED / "evidence"
 EVIDENCE = OUT / "evidence.parquet"
@@ -145,6 +151,7 @@ def measure(paths):
         groups.append(f"count(*) filter (where {cond}) \"n {name}\", "
                       f"coalesce(sum({bal}) filter (where {cond}), 0) \"b {name}\"")
     left = f"{dq} > 30 and zeroBalanceCode is not null"
+    repo = "lower(cast(repossessedIndicator as varchar)) = 'true'"
     q = f"""
     select cik, cast(seq as int) seq, count(*) loan_rows,
            count(*) filter (where {LATE}) late_count,
@@ -159,6 +166,9 @@ def measure(paths):
            coalesce(sum({bal}) filter (where {left}), 0) late_left_pool_balance,
            coalesce(sum({bal}) filter (where zeroBalanceCode is null), 0) pool_balance_loan_file,
            count(*) filter (where zeroBalanceCode is null and {dq} is null) empty_days_late_n,
+           count(*) filter (where zeroBalanceCode is null and {dq} is null and {repo}) empty_days_late_repossessed_n,
+           coalesce(sum({bal}) filter (where zeroBalanceCode is null and {dq} is null and {repo}), 0)
+               empty_days_late_repossessed_balance,
            count(*) filter (where zeroBalanceCode is null and {bal} is null) empty_balance_n,
            count(*) filter (where reportingPeriodEndingDate is null) missing_period_n,
            coalesce(sum({bal}) filter (where zeroBalanceCode is null and {dq} is null), 0) empty_days_late_balance,
@@ -522,12 +532,25 @@ def _gate(numbers, report_text, report_month):
     return None
 
 
-def _incomplete(numbers):
-    """Input check (docs/validation_spec.md 5.2): loans in the pool whose late status cannot be known -> reason or None."""
+def _repossessed_blanks(numbers, lender):
+    """(loans, balance, note) for in-pool loans with an empty days-late field that the lender's own notes explain as
+    repossessed cars, or None when the notes say nothing about it (see lender_notes.blank_days_late_is_repossessed)."""
+    note = lender_notes.blank_days_late_is_repossessed(lender)
+    if not note or not numbers["empty_days_late_repossessed_n"]:
+        return None
+    return numbers["empty_days_late_repossessed_n"], Decimal(numbers["empty_days_late_repossessed_balance"]), note
+
+
+def _incomplete(numbers, lender=None):
+    """Input check (docs/validation_spec.md 5.2): loans in the pool whose late status cannot be known -> reason or None.
+    An empty days-late field that the lender's notes explain (repossessed car) is known, so it does not count here."""
     bits = []
-    if numbers["empty_days_late_n"]:
-        bits.append(f"{numbers['empty_days_late_n']} loan(s) in the pool have an empty days-late field "
-                    f"(they owe ${_s(numbers['empty_days_late_balance'])})")
+    unknown_n, unknown_bal = numbers["empty_days_late_n"], Decimal(numbers["empty_days_late_balance"])
+    known = _repossessed_blanks(numbers, lender)
+    if known:
+        unknown_n, unknown_bal = unknown_n - known[0], unknown_bal - known[1]
+    if unknown_n:
+        bits.append(f"{unknown_n} loan(s) in the pool have an empty days-late field (they owe ${_s(unknown_bal)})")
     if numbers["empty_balance_n"]:
         bits.append(f"{numbers['empty_balance_n']} loan(s) in the pool have an empty balance")
     if not bits:
@@ -588,7 +611,8 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
             "loan_url": month.get("loan_url"), "loan_accession": month.get("loan_accession"),
             "rules_version": RULES_VERSION, **stamp}
     gate = _gate(numbers, report_text, base["report_month"])
-    incomplete = _incomplete(numbers) if numbers is not None and gate is None else None
+    incomplete = _incomplete(numbers, lender) if numbers is not None and gate is None else None
+    known_blanks = _repossessed_blanks(numbers, lender) if numbers is not None and gate is None else None
     rep = read_report(month.get("trust"), report_text) if report_text is not None else {}
     pool = rep.get("pool_balance")
     ours = {}
@@ -655,6 +679,12 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
         else:
             status, reason, tol, diff = compare(k, ours[k], r)
             code = reason_code(status, r, diff)
+            if known_blanks and k != "late_share":
+                n_rep, b_rep, note = known_blanks
+                reason += (f"; {n_rep} loan(s) in the pool (owing ${_s(b_rep)}) have an empty days-late field and are "
+                           f"marked repossessed: {lender}'s own notes ({note['source'].split(' in ')[0]}, item "
+                           f"{note['item']}) say the field is empty when the car was repossessed, so they are known and "
+                           "not counted as late")
             if status == NOT_RECONCILED and pool and pool["value"] == 0:
                 reason += ("; the report shows an empty pool (end balance $0, e.g. the seller bought back the remaining "
                            "loans) while the loan file still lists these loans as in the pool")

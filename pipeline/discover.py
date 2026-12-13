@@ -7,9 +7,12 @@ Three steps, each narrowing the last:
   2. select_cohort(): the trusts we process, picked from that list by fixed rules in config.
   3. plan_trust(): for each picked trust, which filing holds each month's documents.
 
-For each monthly 10-D we need two documents:
-  - EX-102 loan-level XML (sometimes inside the 10-D, usually in a separate ABS-EE filed the same day)
-  - EX-99.1 servicer certificate (inside the 10-D)
+For each monthly 10-D we need two documents for the SAME month:
+  - EX-99.1 servicer certificate (inside the 10-D; from its correction, the 10-D/A, when that has one)
+  - EX-102 loan-level XML (inside the 10-D for Santander; otherwise the ABS-EE that SEC lists for that month)
+SEC's list of a trust's filings (submissions) says which month each filing covers (reportDate). Files are matched by
+that month, never by filing date alone: in a trust's first month two ABS-EE are often filed on the same day, and the
+monthly ABS-EE can arrive weeks after the 10-D.
 """
 import datetime as dt
 import json
@@ -119,8 +122,8 @@ def monthly_reports(f):
 
     seq = months since the trust's first reporting period + 1, so a missing month leaves a hole instead of
     shifting every later month. If two 10-Ds cover the same period, the later filing is used and the row is
-    flagged; if a 10-D/A amendment exists for the period it is flagged for review (the original is still used,
-    because amendments often add a single exhibit rather than restating the certificate)."""
+    flagged; if a 10-D/A correction exists for the period the row is flagged (amended) and plan_trust uses the
+    correction's certificate when the correction has one (corrected_report_for)."""
     t = f[f.form == "10-D"].copy()
     t["period"] = pd.to_datetime(t.reportDate).dt.to_period("M")
     t = t.sort_values(["period", "filingDate"])
@@ -142,6 +145,38 @@ def _pick(items, pattern, exclude=None):
     return None
 
 
+LOAN_FORMS = ("ABS-EE", "ABS-EE/A")
+
+
+def _covers(f, period):
+    """Filings whose SEC reportDate falls in this month ('YYYY-MM')."""
+    return f.reportDate.astype(str).str[:7] == str(period)
+
+
+def loan_filing_for(f, period):
+    """The loan-level filing SEC lists as covering this month: an ABS-EE, or its correction ABS-EE/A, whose
+    reportDate falls in the month -> that filing's row, or None when SEC lists none.
+
+    The filing date cannot tell which month a file covers. In a trust's first month two ABS-EE are often filed on the
+    same day: one for the pool before the trust started, one for the first month (Ally 2019-1, 27 Mar 2019:
+    0001763799-19-000016 is January, 0001763799-19-000017 is February). And a monthly ABS-EE can arrive more than 10
+    days after its 10-D (AmeriCredit 2019-3 and 2020-3, October 2023). If several cover the month, the last filed is
+    used, so a correction (filed later) replaces its original."""
+    ee = f[f.form.isin(LOAN_FORMS) & _covers(f, period)]
+    return ee.sort_values(["filingDate", "form", "accessionNumber"]).iloc[-1] if len(ee) else None
+
+
+def corrected_report_for(f, period):
+    """The last 10-D/A (corrected monthly report) that SEC lists for this month, or None."""
+    a = f[(f.form == "10-D/A") & _covers(f, period)]
+    return a.sort_values(["filingDate", "accessionNumber"]).iloc[-1] if len(a) else None
+
+
+def _certificate(items):
+    cert = _pick(items, r"ex.?99|exx99|ex99", exclude=r"index")
+    return cert if cert and cert.lower().endswith((".htm", ".html", ".txt")) else None
+
+
 def plan_trust(cik, need_loan_files=True, months=None):
     """Return a list of monthly rows: seq, 10-D accession/date, certificate URL, loan-file URL.
 
@@ -149,7 +184,6 @@ def plan_trust(cik, need_loan_files=True, months=None):
     """
     name, f = _filings(cik)
     tend = monthly_reports(f)
-    absee = f[f.form == "ABS-EE"].sort_values("filingDate")
     rows = []
     n = int(tend.seq.max())
     for _, r in tend.iterrows():
@@ -160,31 +194,38 @@ def plan_trust(cik, need_loan_files=True, months=None):
                 "gap_before": int(r.gap_before)}
         try:
             items = edgar.filing_index(cik, r.accessionNumber)["directory"]["item"]
-        except Exception as e:  # SEC sometimes returns 504 for one index; record and move on
-            rows.append({"cik": str(cik), "trust": name, "seq": seq, "n_reports": n, "tend_accession": r.accessionNumber,
-                         "filed": r.filingDate, "report_date": r.reportDate, "cert_url": None, "loan_accession": None,
-                         "loan_url": None, "error": f"index: {e}", **meta})
-            continue
-        cert = _pick(items, r"ex.?99|exx99|ex99", exclude=r"index")
-        if cert and not cert.lower().endswith((".htm", ".html", ".txt")):
-            cert = None
-        loan_acc, loan = r.accessionNumber, _pick(items, r"\.xml$", exclude=r"103")
-        if need_loan_files and not loan:
-            # same-day (or closest earlier, within 10 days) ABS-EE filing
-            cand = absee[(absee.filingDate <= r.filingDate)]
-            cand = cand[pd.to_datetime(r.filingDate) - pd.to_datetime(cand.filingDate) <= pd.Timedelta(days=10)]
-            if len(cand):
-                loan_acc = cand.iloc[-1].accessionNumber
-                try:
+            # the report: the 10-D's certificate, or its correction's when SEC lists a 10-D/A with one for this month
+            tend_acc, filed, cert = r.accessionNumber, r.filingDate, _certificate(items)
+            report_from, original = "10-D", None
+            fix = corrected_report_for(f, r.period) if r.amended else None
+            if fix is not None:
+                fixed_cert = _certificate(edgar.filing_index(cik, fix.accessionNumber)["directory"]["item"])
+                if fixed_cert:                 # a 10-D/A without a report of its own keeps the original report
+                    original, tend_acc, filed, cert, report_from = r.accessionNumber, fix.accessionNumber, \
+                        fix.filingDate, fixed_cert, "10-D/A"
+            # the loan file: attached to the 10-D itself (Santander), else the ABS-EE that SEC lists for the same month
+            loan_acc, loan = r.accessionNumber, _pick(items, r"\.xml$", exclude=r"103")
+            loan_rule = "attached to the 10-D" if loan else None
+            if need_loan_files and not loan:
+                ee = loan_filing_for(f, r.period)
+                if ee is not None:
+                    loan_acc = ee.accessionNumber
                     loan = _pick(edgar.filing_index(cik, loan_acc)["directory"]["item"], r"\.xml$", exclude=r"103")
-                except Exception:
-                    loan = None
+                    loan_rule = f"{ee.form} for the same month" if loan else None
+                if not loan:
+                    loan_rule = "SEC lists no loan file for this month"
+        except Exception as e:  # SEC sometimes fails for one index (HTTP 502/504): record it; run.py replan keeps
+            rows.append({"cik": str(cik), "trust": name, "seq": seq, "n_reports": n,   # the month's old plan row
+                         "tend_accession": r.accessionNumber, "filed": r.filingDate, "report_date": r.reportDate,
+                         "cert_url": None, "loan_accession": None, "loan_url": None, "error": f"index: {e}", **meta})
+            continue
         rows.append({
             "cik": str(cik), "trust": name, "seq": seq, "n_reports": n,
-            "tend_accession": r.accessionNumber, "filed": r.filingDate, "report_date": r.reportDate,
-            "cert_url": edgar.archive_url(cik, r.accessionNumber, cert) if cert else None,
+            "tend_accession": tend_acc, "filed": filed, "report_date": r.reportDate,
+            "cert_url": edgar.archive_url(cik, tend_acc, cert) if cert else None,
             "loan_accession": loan_acc if loan else None,
             "loan_url": edgar.archive_url(cik, loan_acc, loan) if (need_loan_files and loan) else None,
+            "report_from": report_from, "original_tend_accession": original, "loan_rule": loan_rule,
             **meta,
         })
     return rows

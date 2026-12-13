@@ -60,6 +60,9 @@ COHORT_FIRST_YEARS = ("2019", "2020")  # finished deals with full, recent histor
 # A trust is "finished" if it stopped filing loan-level data before this date.
 FINISHED_BEFORE = "2026-06-01"
 
+# What each lender's own field notes (Ex. 103) say about the fields our numbers use (pipeline/lender_notes.py).
+LENDER_NOTES = DATA / "reference" / "lender_field_notes.csv"
+
 # Reconciliation tolerances
 EXACT_TOL = 0.005      # dollars: equal to the cent
 ROUNDED_TOL = 2.0      # dollars: certificate prints whole dollars; observed gaps up to $1.22 (AmeriCredit 2023-1)
