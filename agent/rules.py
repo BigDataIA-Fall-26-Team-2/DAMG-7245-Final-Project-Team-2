@@ -75,6 +75,20 @@ def _month(m: re.Match, ctx: MemoContext) -> str:
     return f"{year - 1 if month > memo_month else year}-{month:02d}"
 
 
+def _number(m: re.Match) -> Decimal:
+    """The value of one NUMBER match, with million/thousand/billion applied."""
+    if m.group("word"):
+        return Decimal(WORD_NUMBERS[m.group("word").lower()])
+    scale = (m.group("scale") or m.group("abbr") or "").lower()
+    return Decimal(m.group("num").replace(",", "")).scaleb(SCALE.get(scale, 0))
+
+
+def sentence_numbers(sentence: str) -> set[Decimal]:
+    """Every number the sentence states, as written ("$14.0 million" -> 14000000). A model's claim
+    may only use these: a number copied from a tool result is never accepted (README 5.6)."""
+    return {_number(m) for m in NUMBER.finditer(sentence)}
+
+
 def is_memo_trust(name: str, ctx: MemoContext) -> bool:
     """A trust named in a sentence is the memo's trust when it names the memo's lender and either no
     series or the memo's series ("Santander's late share" in a Santander 2019-1 memo)."""
@@ -167,11 +181,10 @@ def _read(sentence: str, ctx: MemoContext) -> StructuredClaim | None:
     if values:
         v = values[0]
         quoted.append(v.group(0).strip())
+        value = _number(v)
         if v.group("word"):
-            value, unit = Decimal(WORD_NUMBERS[v.group("word").lower()]), "loans"
+            unit = "loans"
         else:
-            scale = (v.group("scale") or v.group("abbr") or "").lower()
-            value = Decimal(v.group("num").replace(",", "")).scaleb(SCALE.get(scale, 0))
             suffix = (v.group("pct") or "").lower()
             unit = ("USD" if v.group("usd") else "points" if "point" in suffix
                     else "percent" if suffix else "loans")
