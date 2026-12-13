@@ -123,7 +123,7 @@ def monthly_reports(f):
     seq = months since the trust's first reporting period + 1, so a missing month leaves a hole instead of
     shifting every later month. If two 10-Ds cover the same period, the later filing is used and the row is
     flagged; if a 10-D/A correction exists for the period the row is flagged (amended) and plan_trust uses the
-    correction's certificate when the correction has one (corrected_report_for)."""
+    newest correction that has a certificate of its own (corrected_reports_for)."""
     t = f[f.form == "10-D"].copy()
     t["period"] = pd.to_datetime(t.reportDate).dt.to_period("M")
     t = t.sort_values(["period", "filingDate"])
@@ -166,10 +166,12 @@ def loan_filing_for(f, period):
     return ee.sort_values(["filingDate", "form", "accessionNumber"]).iloc[-1] if len(ee) else None
 
 
-def corrected_report_for(f, period):
-    """The last 10-D/A (corrected monthly report) that SEC lists for this month, or None."""
+def corrected_reports_for(f, period):
+    """Every 10-D/A (corrected monthly report) that SEC lists for this month, newest first; empty if none.
+    plan_trust uses the newest one that has a report of its own: a later 10-D/A that only replaces, say, the cover
+    page does not undo an earlier correction's report."""
     a = f[(f.form == "10-D/A") & _covers(f, period)]
-    return a.sort_values(["filingDate", "accessionNumber"]).iloc[-1] if len(a) else None
+    return [r for _, r in a.sort_values(["filingDate", "accessionNumber"], ascending=False).iterrows()]
 
 
 def _certificate(items):
@@ -197,12 +199,12 @@ def plan_trust(cik, need_loan_files=True, months=None):
             # the report: the 10-D's certificate, or its correction's when SEC lists a 10-D/A with one for this month
             tend_acc, filed, cert = r.accessionNumber, r.filingDate, _certificate(items)
             report_from, original = "10-D", None
-            fix = corrected_report_for(f, r.period) if r.amended else None
-            if fix is not None:
+            for fix in corrected_reports_for(f, r.period) if r.amended else []:     # newest first
                 fixed_cert = _certificate(edgar.filing_index(cik, fix.accessionNumber)["directory"]["item"])
-                if fixed_cert:                 # a 10-D/A without a report of its own keeps the original report
+                if fixed_cert:                 # a 10-D/A without a report of its own is skipped, not used to undo
                     original, tend_acc, filed, cert, report_from = r.accessionNumber, fix.accessionNumber, \
                         fix.filingDate, fixed_cert, "10-D/A"
+                    break
             # the loan file: attached to the 10-D itself (Santander), else the ABS-EE that SEC lists for the same month
             loan_acc, loan = r.accessionNumber, _pick(items, r"\.xml$", exclude=r"103")
             loan_rule = "attached to the 10-D" if loan else None

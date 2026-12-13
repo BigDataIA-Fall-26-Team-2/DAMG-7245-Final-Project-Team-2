@@ -53,9 +53,9 @@ def test_a_loan_file_filed_weeks_after_the_report_is_still_found():
     assert discover.loan_filing_for(amcar, "2023-10").accessionNumber == "0001784564-23-000036"
 
 
-def test_corrected_report_for_the_month():
-    assert discover.corrected_report_for(ALLY, "2019-02").accessionNumber == "0001763799-19-000026"
-    assert discover.corrected_report_for(ALLY, "2019-03") is None
+def test_corrected_reports_for_the_month():
+    assert [r.accessionNumber for r in discover.corrected_reports_for(ALLY, "2019-02")] == ["0001763799-19-000026"]
+    assert discover.corrected_reports_for(ALLY, "2019-03") == []
 
 
 def index(*names):
@@ -96,6 +96,34 @@ def test_a_correction_without_a_report_keeps_the_original(fake_sec):
     fake_sec(ALLY, {**INDEXES, "0001763799-19-000026": index("aart2019-1_formx10xdaxfebx.htm")})
     feb = discover.plan_trust("1763799")[0]
     assert (feb["report_from"], feb["tend_accession"], feb["amended"]) == ("10-D", "0001763799-19-000019", True)
+
+
+# One month with two corrections (PR #43 review): the later one replaces only the cover page.
+TWO_FIXES = filings(("10-D", "0000000001-22-000010", "2022-08-10", "2022-07-31", "d10d.htm"),
+                    ("10-D/A", "0000000001-22-000012", "2022-08-12", "2022-07-31", "d10da.htm"),
+                    ("10-D/A", "0000000001-22-000014", "2022-08-14", "2022-07-31", "cover.htm"))
+TWO_FIX_INDEXES = {"0000000001-22-000010": index("d10d.htm", "ex99.htm"),
+                   "0000000001-22-000012": index("d10da.htm", "ex99.htm"),
+                   "0000000001-22-000014": index("cover.htm")}
+
+
+def test_a_later_correction_without_a_report_does_not_undo_an_earlier_one(fake_sec):
+    fake_sec(TWO_FIXES, TWO_FIX_INDEXES)
+    (jul,) = discover.plan_trust("1")
+    assert (jul["report_from"], jul["tend_accession"], jul["original_tend_accession"], jul["filed"]) == \
+        ("10-D/A", "0000000001-22-000012", "0000000001-22-000010", "2022-08-12")
+    assert jul["cert_url"] == "https://www.sec.gov/Archives/edgar/data/1/000000000122000012/ex99.htm"
+
+
+def test_an_unreadable_later_correction_is_an_error_not_skipped(monkeypatch):
+    def index_of(cik, acc):
+        if acc == "0000000001-22-000014":
+            raise RuntimeError("failed after 3 tries")
+        return TWO_FIX_INDEXES[acc]
+    monkeypatch.setattr(discover, "_filings", lambda cik: ("Trust", TWO_FIXES))
+    monkeypatch.setattr(edgar, "filing_index", index_of)
+    (jul,) = discover.plan_trust("1")
+    assert jul["error"].startswith("index:") and jul["cert_url"] is None
 
 
 def test_loan_file_attached_to_the_10d_is_used_first(fake_sec):
