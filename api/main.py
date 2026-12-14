@@ -5,10 +5,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, computed_field
 
 from contracts.evidence import EvidenceRecord
+from .auth import require_session
+from .dashboard import dashboard_router
+from .memos import memo_router
 from .lantern import Snapshot, evidence_id, read_s3_snapshot, read_snapshot
 
 Month = Annotated[str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$", description="Collection month (YYYY-MM).")]
@@ -94,11 +97,11 @@ def create_app() -> FastAPI:
         return Health(status="ok", snapshot_id=state.snapshot.snapshot_id,
                       freshness=freshness(state.snapshot, latest))
 
-    @app.get("/trusts", response_model=list[Trust], tags=["Trusts"])
+    @app.get("/trusts", response_model=list[Trust], tags=["Trusts"], dependencies=[Depends(require_session)])
     def trusts(request: Request):
         return sorted(request.app.state.trusts.values(), key=lambda t: t.name)
 
-    @app.get("/trusts/{cik}/measures", response_model=Measures, tags=["Trusts"])
+    @app.get("/trusts/{cik}/measures", response_model=Measures, tags=["Trusts"], dependencies=[Depends(require_session)])
     def measures(cik: str, request: Request, period: Month = None):
         state = request.app.state
         trust = state.trusts.get(cik)
@@ -110,13 +113,21 @@ def create_app() -> FastAPI:
                         trust=trust, measures=[r for r in state.evidence.values()
                                               if r.cik == cik and (period is None or r.report_month == period)])
 
-    @app.get("/evidence/{evidence_id}", response_model=Evidence, tags=["Evidence"])
+    @app.get("/evidence/{evidence_id}", response_model=Evidence, tags=["Evidence"], dependencies=[Depends(require_session)])
     def evidence(evidence_id: str, request: Request):
         record = request.app.state.evidence.get(evidence_id)
         if record is None:
             raise HTTPException(404, "Evidence record not found")
         return record
 
+    @app.get("/session", tags=["Service"])
+    def session_info(session=Depends(require_session)):
+        if session is None:
+            raise HTTPException(503, "Hosted sign-in is not configured on the API")
+        return session
+
+    app.include_router(dashboard_router())
+    app.include_router(memo_router())
     return app
 
 
