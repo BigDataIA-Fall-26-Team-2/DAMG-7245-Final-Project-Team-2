@@ -18,7 +18,7 @@ def signing_keys(issuer):
 def require_session(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
     issuer = os.getenv("CLERK_ISSUER", "").strip().rstrip("/")
     origins = {origin.strip() for origin in os.getenv("CLERK_AUTHORIZED_PARTIES", "").split(",") if origin.strip()}
-    mode = os.getenv("RTL_AUTH_MODE", "local")
+    mode = os.getenv("RTL_AUTH_MODE", "clerk")
     if mode == "local" and not issuer and not origins:
         return None
     parsed = urlsplit(issuer)

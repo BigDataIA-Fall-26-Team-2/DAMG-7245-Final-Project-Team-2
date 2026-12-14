@@ -151,8 +151,6 @@ def dashboard_router():
             root / record.trust_id / accession / "ex991.htm",
             root / record.trust_id / f"{accession[:10]}-{accession[10:12]}-{accession[12:]}" / "ex991.htm",
         ]
-        if record.trust_id == "1762278" and accession == "000176227822000043":
-            paths.append(Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "carmax2019-1_2022-07_ex991.htm")
         exhibit = next((path for path in paths if path.is_file()), None)
         bucket = os.getenv("RTL_REPORT_CACHE_BUCKET")
         if exhibit:

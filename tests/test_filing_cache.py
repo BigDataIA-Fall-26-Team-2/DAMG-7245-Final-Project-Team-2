@@ -7,6 +7,8 @@ import time
 from botocore.exceptions import ClientError
 import pytest
 
+pytest.importorskip("fcntl", reason="Filing cache uses Unix file locks; server deployment is Linux")
+
 from api import filing_cache
 
 CIK = "1763799"

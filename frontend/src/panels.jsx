@@ -115,7 +115,7 @@ function FilingFrame({ source, figure, getToken }) {
     <div className="trace-preview-head"><strong>{formatValue(figure.value, figure.unit)} in {source.kind === 'loan_file' ? 'loan-level filing' : 'SEC servicer report'}</strong>
       {url && <a href={url} target="_blank" rel="noreferrer">Open original</a>}</div>
     {source.line && <p className="muted">{source.line.startsWith('line ') ? source.line : 'Line ' + source.line}</p>}
-    {archived && !verified && <p className="muted">The full filing is available. A matching source cell could not be verified.</p>}
+    {archived && !verified && <p className="muted">The full filing is available. Cell highlighting is not available for this report layout yet.</p>}
     {isReport && archived === null ? <p role="status">Loading filing…</p> : archived
       ? <iframe ref={frame} sandbox="allow-same-origin" onLoad={focusSource} title="Archived SEC filing" srcDoc={archived} />
       : <p className="muted">{isReport ? 'The filing preview is unavailable right now. Use Open original to view the full report on SEC EDGAR.' :

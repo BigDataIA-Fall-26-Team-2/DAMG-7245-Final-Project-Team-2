@@ -1,13 +1,13 @@
 # Evidence API for issue #14
 
-The API serves the pipeline's shared `contracts.evidence.EvidenceRecord` from a published Parquet snapshot. It does not recalculate measures, change statuses, or use the old notebook fixture. Frontend, authentication, memo editing and filing previews are separate work.
+The API serves the pipeline's shared `contracts.evidence.EvidenceRecord` from a published Parquet snapshot. It does not recalculate measures, change statuses, or use the old notebook fixture. The dashboard and memo routes adapt these records for the analyst workflow; see [frontend setup](../frontend/README.md) for authentication and report-preview configuration.
 
 ## Run locally (Python 3.12)
 
 ```bash
 python -m pip install -r api/requirements-test.txt
 python -m pytest -q tests/test_evidence_api.py
-RTL_LANTERN_SNAPSHOT_DIR=data/curated/evidence python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+RTL_AUTH_MODE=local RTL_LANTERN_SNAPSHOT_DIR=data/curated/evidence python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
 The directory must contain `evidence.parquet` and `evidence_months.parquet` from the same pipeline publication. With no environment setting, the default is `data/curated/evidence` relative to the repository root. Missing data stops startup; offline tests generate their own synthetic shared-contract Parquet files.
@@ -51,3 +51,5 @@ Set `RTL_REPORT_CACHE_BUCKET=lantern-team2-dvc-fall-2026` on the API to fetch mi
 The service account needs `s3:GetObject` and `s3:PutObject` for the cache prefix, and `s3:ListBucket` as needed for S3 to distinguish a missing key from denied access. A shared lock directory is required across API workers on the same host. With multiple containers on that host, mount the same `RTL_REPORT_LOCK_DIR` into each one. The lock is host-local, so independent hosts can fetch the same exhibit concurrently. Conditional S3 writes prevent duplicate stored objects. Preview requests have their own EDGAR limiter. Coordinate it with ingestion if both run from the same public IP.
 
 Merge the rule in `deploy/report-preview-lifecycle-rule.json` into the bucket's existing lifecycle configuration using an administrative account. It expires HTML objects 90 days after their last upload or replacement. Reads do not extend retention. The API refreshes an exhibit it encounters after 90 days even if S3 has not removed it yet. For a versioned bucket, check noncurrent-version retention separately when confirming storage cleanup.
+
+Protected routes default to Clerk authentication and reject requests when configuration is missing. The local command above explicitly opts into unauthenticated development on loopback. For deployment set `RTL_AUTH_MODE=clerk`, `CLERK_ISSUER` and `CLERK_AUTHORIZED_PARTIES`; never deploy in local mode.

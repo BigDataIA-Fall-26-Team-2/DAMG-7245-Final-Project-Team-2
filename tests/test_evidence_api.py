@@ -18,6 +18,9 @@ from contracts.evidence import EvidenceRecord, to_table
 
 @pytest.fixture
 def publication(tmp_path, evidence_records, monkeypatch):
+    monkeypatch.setenv("RTL_AUTH_MODE", "local")
+    monkeypatch.delenv("CLERK_ISSUER", raising=False)
+    monkeypatch.delenv("CLERK_AUTHORIZED_PARTIES", raising=False)
     monkeypatch.delenv("RTL_LANTERN_SNAPSHOT_S3", raising=False)
     monkeypatch.setenv("RTL_LANTERN_SNAPSHOT_DIR", str(tmp_path))
     records = [r.model_copy(update={"run_id": "test-run", "checked_at": "2026-12-14T00:00:00+00:00"})
@@ -190,3 +193,31 @@ def test_second_s3_object_failure_also_stops_startup(publication, monkeypatch):
             with TestClient(create_app()): pass
         stub.assert_no_pending_responses()
     assert body._raw_stream.closed
+
+
+@pytest.mark.parametrize('folder', ['000176227822000043', '0001762278-22-000043'])
+def test_preview_only_uses_configured_archive(publication, monkeypatch, tmp_path, folder):
+    path, records, _ = publication
+    records = [r.model_copy(update={
+        'report_accession': '0001762278-22-000043',
+        'report_url': 'https://www.sec.gov/Archives/edgar/data/1762278/000176227822000043/report.htm',
+        'loan_url': None,
+    }) for r in records]
+    pq.write_table(to_table(records), path / 'evidence.parquet')
+    archive = tmp_path / 'archive'
+    monkeypatch.setenv('RTL_SEC_ARCHIVE_DIR', str(archive))
+    monkeypatch.delenv('RTL_REPORT_CACHE_BUCKET', raising=False)
+    monkeypatch.setenv('RTL_MEMO_DB', str(tmp_path / 'memo.sqlite3'))
+    url = '/dashboard/evidence/lantern-test-run:1762278:2022-07:late_count/report-preview'
+    with TestClient(create_app()) as client:
+        # The repository has this CarMax fixture, but the API must not silently serve it.
+        assert client.get(url).status_code == 404
+        report = archive / '1762278' / folder / 'ex991.htm'
+        report.parent.mkdir(parents=True)
+        report.write_text('<html><body>Configured archive report</body></html>')
+        response = client.get(url)
+        assert response.status_code == 200
+        assert 'Configured archive report' in response.text
+        assert response.headers['content-type'].startswith('text/plain')
+        assert response.headers['x-content-type-options'] == 'nosniff'
+        assert response.headers['cache-control'] == 'no-store'

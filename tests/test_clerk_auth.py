@@ -132,3 +132,30 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
     assert edited["revision"] == 3
     assert edited["history"][-1]["status"] == "approved"
     assert client.get("/memo/export?version=4", headers=reviewer).status_code == 409
+
+
+def test_missing_auth_configuration_fails_closed(publication, monkeypatch):
+    for name in ('RTL_AUTH_MODE', 'CLERK_ISSUER', 'CLERK_AUTHORIZED_PARTIES'):
+        monkeypatch.delenv(name, raising=False)
+    with TestClient(create_app()) as client:
+        for path in ('/trusts', '/trusts/1762278/measures', '/evidence/1762278:2022-07:late_count',
+                     '/dashboard/trusts', '/dashboard/trusts/1762278/measures',
+                     '/dashboard/evidence/unknown', '/dashboard/evidence/unknown/report-preview',
+                     '/session', '/memo', '/memo/export?version=0'):
+            assert client.get(path).status_code == 503, path
+        assert client.get('/health').status_code == 200
+        monkeypatch.setenv('CLERK_ISSUER', 'https://example.clerk.accounts.dev')
+        monkeypatch.setenv('CLERK_AUTHORIZED_PARTIES', 'https://app.example')
+        assert client.get('/trusts').status_code == 401
+
+
+def test_local_access_requires_explicit_mode_and_no_partial_clerk_settings(publication, monkeypatch):
+    with TestClient(create_app()) as client:
+        assert client.get('/trusts').status_code == 200
+        assert client.get('/dashboard/trusts').status_code == 200
+        assert client.get('/memo').status_code == 401
+        monkeypatch.setenv('CLERK_ISSUER', 'https://example.clerk.accounts.dev')
+        assert client.get('/trusts').status_code == 503
+        monkeypatch.delenv('CLERK_ISSUER')
+        monkeypatch.setenv('CLERK_AUTHORIZED_PARTIES', 'https://app.example')
+        assert client.get('/trusts').status_code == 503
