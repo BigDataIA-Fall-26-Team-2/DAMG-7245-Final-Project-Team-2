@@ -39,7 +39,7 @@ Each code belongs to one status; `contracts/evidence.py` refuses a record whose 
 | `INPUTS_NOT_RECONCILED` | held | A derived metric has at least one input that is held |
 | `DEFINITION_UNRESOLVED` | held | The inputs are present, but which loans the lender's report counts is not settled for this case (§2.3) |
 | `LINE_NOT_FOUND` | no_comparable_evidence | A named line is defined for this lender, but it is not in this month's report |
-| `NOT_COMPARABLE` | no_comparable_evidence | The report's line measures something else (for example a share of the beginning-of-month balance), or its base is $0, or the report describes an empty pool (end balance $0, for example after the seller bought back the remaining loans) while the loan file still lists loans (§2.3) |
+| `NOT_COMPARABLE` | no_comparable_evidence | The report's line measures something else (for example a share of the beginning-of-month balance), or its base is $0, or the report says the seller bought back the remaining loans (a buy-back line above $0 and an end balance of $0) while the loan file still shows a pool above $0 (§2.3) |
 | `NOT_SUPPORTED` | no_comparable_evidence | No named report line is defined for this lender and metric |
 | `FIELD_ABSENT` | no_comparable_evidence | The field the metric needs is missing for every loan in the file |
 | `FILING_MISSING` | no_comparable_evidence | The month is a calendar gap: no 10-D or no loan file was filed |
@@ -120,7 +120,7 @@ A report match supports a rule but does not prove it. The basis for each lender 
 
   So within one lender our numbers mean what its report means; across lenders "late" is not exactly the same thing. Every evidence record's `definition` names its own trust's rule and prospectus, or says the prospectus has not been read yet (a new trust).
 
-**A pool the seller bought back.** When a report shows an end-of-period pool balance of $0 while the loan file still lists loans and the numbers differ, the two describe the pool at different moments. All three measures are `no_comparable_evidence / NOT_COMPARABLE`, not `not_reconciled`; both values are kept, and the reason quotes the report's own line when it prints one. Example: AmeriCredit 2019-1, August 2023, line 6 "Seller's Exercise of 10% Option" $127,981,001 and line 9 end balance $0 (the seller bought back every remaining loan once the pool fell below 10% of its first size). This applies to the last month of AmeriCredit 2019-1, 2019-3 and 2020-3. If the numbers still match (both $0), the month is reconciled as usual.
+**A pool the seller bought back.** When a report prints a line saying the seller bought back the pool (a buy-back or clean-up call line with an amount above $0) and an end-of-period pool balance of $0, while the loan file still shows a pool above $0, the two describe the pool at different moments. A measure whose numbers differ is then `no_comparable_evidence / NOT_COMPARABLE`, not `not_reconciled`; both values are kept, the reason quotes the report's buy-back line, and a loan with an empty days-late field is still named in the reason. A $0 pool alone is not enough: without the buy-back line (or with a line of $0), a mismatch stays `not_reconciled` and a hold stays `held` (§5.2), because a $0 pool by itself does not show that the files describe different moments. Example: AmeriCredit 2019-1, August 2023, line 6 "Seller's Exercise of 10% Option" $127,981,001 and line 9 end balance $0 (the seller bought back every remaining loan once the pool fell below 10% of its first size). This applies to the last month of AmeriCredit 2019-1, 2019-3 and 2020-3. If the numbers still match (both $0), the month is reconciled as usual.
 
 ### 2.4 Open items for rules-v2
 
@@ -284,10 +284,12 @@ Each case is a small hand-made loan file and report (`is_synthetic: true`), buil
 | S22 | CarMax loan below $0 that is not late | A: 45 days, $500; E: on time, −$20; report 1 loan, $500, 50% | All three reconciled; `pool_check` held |
 | S23 | AmeriCredit empty days-late on a repossessed car | A: 31 days, $100; R: empty days-late, $900, repossessed; report 1 loan, $100 | `late_count`, `late_balance` reconciled, the reason names R; the same loans at another lender are held / INPUT_INCOMPLETE |
 | S24 | Pool bought back by the seller | Loan file still lists a late loan; report line 6 "Seller's Exercise of 10% Option" $127,981,001, end balance $0, 0 late loans | All three no_comparable_evidence / NOT_COMPARABLE, both values kept, line 6 quoted |
+| S25 | Report pool $0 without a buy-back line | B: 45 days, $0, no code; report 0 loans, $0, pool $0, no buy-back line | `late_count` not_reconciled / VALUE_MISMATCH, `late_balance` reconciled, `late_share` no_comparable_evidence / NOT_COMPARABLE (nothing to divide by); month failed |
+| S26 | Same, with an empty days-late field | A: 45 days, $100; D: empty days-late, $100; report as S25 | `late_count`, `late_balance` held / INPUT_INCOMPLETE, the reason names D; month held |
 
-S19–S22 are tests in `tests/test_evidence.py`, S23–S24 in `tests/test_lender_notes.py`; every status also makes an exact round trip through Parquet in `tests/test_contracts.py`.
+S19–S22, S25 and S26 are tests in `tests/test_evidence.py`, S23–S24 in `tests/test_lender_notes.py`; every status also makes an exact round trip through Parquet in `tests/test_contracts.py`.
 
-**Pass condition:** every case produces exactly the expected status and reason code for every metric. Target 24 of 24.
+**Pass condition:** every case produces exactly the expected status and reason code for every metric. Target 26 of 26.
 
 ### 6.3 How the checks are built and tested
 
@@ -371,4 +373,4 @@ Every KPI has a stated numerator and denominator, and is reported per lender as 
 | Dec 3, 2026 | `rules-v1` written | P6/P7 proposal deliverable |
 | Dec 3, 2026 | Prototype 497 of 599 labeled as a looser rule; CarMax feasibility evidence and line-lookup first step added (§7); difference #6 added (§8) | Guna's review of the P6 PR |
 | Dec 11, 2026 | `rules-v2`: late = more than 30 days late and no zero-balance code, any balance (§2.2); lender evidence and confidence (§2.3); CarMax loans below $0 held / `DEFINITION_UNRESOLVED` (§2.3); the missing days-late hold applies to every loan in the pool (§5.2); statuses `not_reconciled`, `no_comparable_evidence` (was `unavailable`) and `reported`; codes `NOT_COMPARABLE`, `DEFINITION_UNRESOLVED`, `REPORTED_ONLY`; `VALUE_MISMATCH` and `LINE_NOT_FOUND` move out of `held`; late-loan report lines (§3); S19–S22; shared record `contracts/evidence.py` | PR #32 review (Lokesh, Dec 11): one late-loan rule, one shared evidence record, an explicit CarMax exception |
-| Dec 13, 2026 | rules-v2 code revisions e7 and e8 (`pipeline/evidence.py`): an AmeriCredit empty days-late field on a repossessed car is known, not missing (§2.3, §5.2); a report with an empty pool after a buy-back is `no_comparable_evidence / NOT_COMPARABLE`, not `not_reconciled` (§2.3); every record names its trust's prospectus rule for a missed payment (§2.3); S23–S24 | PR #43 (lender field notes) and the follow-up PR (prospectus rules, buy-back months) |
+| Dec 13, 2026 | rules-v2 code revisions e7 and e8 (`pipeline/evidence.py`): an AmeriCredit empty days-late field on a repossessed car is known, not missing (§2.3, §5.2); a report that says the seller bought back the pool (buy-back line above $0, end balance $0, loan-file pool above $0) is `no_comparable_evidence / NOT_COMPARABLE`, not `not_reconciled`; a $0 pool alone is not enough (§2.3); every record names its trust's prospectus rule for a missed payment (§2.3); S23–S26 | PR #43 (lender field notes) and PR #44 (prospectus rules, buy-back months; review by Lokesh, Dec 14) |

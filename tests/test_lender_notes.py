@@ -4,7 +4,8 @@
   lenders' notes do not say this, so an empty days-late field still holds their month;
 - each trust's prospectus rule for when a payment counts as missed (data/reference/trust_late_rules.csv), named in
   every evidence record;
-- a report whose pool the seller bought back (end balance $0) is no comparable evidence, not a failure.
+- a report that says the seller bought back the pool (a buy-back line above $0, end balance $0) is no comparable
+  evidence, not a failure; a $0 pool without that line is not enough.
 Run:  .conda-env/python.exe -m pytest -q tests
 """
 from pipeline import config, lender_notes
@@ -115,8 +116,26 @@ def test_a_bought_back_pool_is_not_a_failure(tmp_path):
     assert E.month_status({r.measure: r.status for r in rows}) == E.NO_EVIDENCE
 
 
-def test_a_zero_option_line_is_not_quoted(tmp_path):
+def test_a_bought_back_pool_keeps_the_missing_field_reason(tmp_path):
+    """A bought-back month cannot be compared even when a loan has an empty days-late field, but that fact is kept."""
+    n = E.measure([loan_file(tmp_path, [loan(1, dq=31, bal="100.00"), loan(2, bal="50.00")])])[("1", 1)]
+    rows = E.evaluate(month_row(trust=AMCAR), n, BUYBACK + amcar_report(count="0", balance="0", pool="0"), {})
+    assert [(r.status, r.reason_code) for r in rows[:2]] == [(E.NO_EVIDENCE, "NOT_COMPARABLE")] * 2
+    assert all("; also, 1 loan(s) in the pool have an empty days-late field (they owe $50" in r.reason for r in rows[:2])
+
+
+def test_a_zero_option_line_is_not_a_buy_back(tmp_path):
+    """PR #44 review (Lokesh): an option line of $0 does not show a buy-back, so the mismatch stays a failure."""
     n = E.measure([loan_file(tmp_path, [loan(1, dq=31, bal="100.00")])])[("1", 1)]
     text = "{6} Seller’s Exercise of 10% Option {6} 0 " + amcar_report(count="0", balance="0", pool="0")
     rows = E.evaluate(month_row(trust=AMCAR), n, text, {})
-    assert rows[0].status == E.NO_EVIDENCE and "Option" not in rows[0].reason
+    assert [(r.status, r.reason_code) for r in rows[:2]] == [(E.NOT_RECONCILED, "VALUE_MISMATCH")] * 2
+    assert not any("Option" in r.reason or "different moments" in r.reason for r in rows)
+    assert E.month_status({r.measure: r.status for r in rows}) == E.FAILED
+
+
+def test_a_buy_back_line_with_an_empty_loan_file_pool_is_not_used(tmp_path):
+    """The exception also needs the loan file to still show a pool above $0; here its only loan owes $0."""
+    n = E.measure([loan_file(tmp_path, [loan(1, dq=45, bal="0.00")])])[("1", 1)]
+    rows = E.evaluate(month_row(trust=AMCAR), n, BUYBACK + amcar_report(count="0", balance="0", pool="0"), {})
+    assert rows[0].status == E.NOT_RECONCILED and "different moments" not in rows[0].reason

@@ -50,11 +50,12 @@ For every loan file of the cohort trusts (rebuild.plan(): one per trust-month), 
                                something else                                              FILING_MISSING /
                                                                                            LINE_NOT_FOUND /
                                                                                            NOT_COMPARABLE
-                               Also when the report describes an empty pool (end balance $0) while the loan file
-                               still lists loans and the numbers differ: the two describe the pool at different
-                               moments. Example: AmeriCredit 2019-1, Aug 2023, line 6 "Seller's Exercise of 10% Option"
-                               $127,981,001, end balance $0 (the seller bought back every remaining loan). Both
-                               values are kept; the reason quotes the report line.
+                               Also when the report says the seller bought back the pool (a buy-back line above $0
+                               and an end balance of $0) while the loan file still shows a pool above $0, and the
+                               numbers differ: the two describe the pool at different moments. Example: AmeriCredit
+                               2019-1, Aug 2023, line 6 "Seller's Exercise of 10% Option" $127,981,001, end balance $0.
+                               Both values are kept; the reason quotes the report line. A $0 pool without such a line
+                               is not enough: the month stays not_reconciled or held.
      Every record's definition names its own trust's rule for when a payment counts as missed, from its prospectus
      (pipeline/lender_notes.py, data/reference/trust_late_rules.csv): the lenders differ, so "late" at one lender is
      not exactly "late" at another.
@@ -524,14 +525,20 @@ POOL_ENDED = re.compile(r"\{(\d+)\}\s*([^{}]*?(?:Option|Optional Purchase|Clean[
                         r"\s*\$?\s*([\d,]+(?:\.\d+)?)", re.I)
 
 
-def _empty_pool(pool, report_text):
-    """Why the report's pool is empty, in its own words: the $0 end balance, and the line that ended the pool when the
-    report prints one with an amount above $0 (AmeriCredit: {6} "Seller's Exercise of 10% Option")."""
-    words = "the report's end-of-period pool balance is $0" + (f" (line {pool['line']})" if pool.get("line") else "")
+def _buyback(report_text):
+    """The report's own line saying the pool was ended (the seller's buy-back or clean-up call), with an amount above
+    $0, as (line, words, amount), or None. AmeriCredit: {6} "Seller's Exercise of 10% Option"."""
     for m in POOL_ENDED.finditer(report_text or ""):
         if Decimal(m.group(3).replace(",", "")) > 0:
-            return f'{words}; line {m.group(1)} "{m.group(2).strip()}": ${m.group(3)}'
-    return words
+            return m.group(1), m.group(2).strip(), m.group(3)
+    return None
+
+
+def _empty_pool(pool, report_text):
+    """Why the report's pool is empty, in its own words: the $0 end balance, and the buy-back line if it prints one."""
+    words = "the report's end-of-period pool balance is $0" + (f" (line {pool['line']})" if pool.get("line") else "")
+    b = _buyback(report_text)
+    return f'{words}; line {b[0]} "{b[1]}": ${b[2]}' if b else words
 
 
 def _gate(numbers, report_text, report_month):
@@ -638,6 +645,10 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
     rep = read_report(month.get("trust"), report_text) if report_text is not None else {}
     pool = rep.get("pool_balance")
     missed = lender_notes.late_rule_words(month["cik"])
+    # spec 2.3: the report's pool is $0 because the report says the seller bought it back, while the loan file still
+    # shows a pool above $0. A $0 pool alone is not enough: then a mismatch stays a mismatch and a hold stays a hold.
+    bought_back = (numbers is not None and gate is None and pool is not None and pool["value"] == 0
+                   and Decimal(numbers["pool_balance_loan_file"]) > 0 and _buyback(report_text) is not None)
     ours = {}
     if numbers is not None and gate is None:          # a failed gate: no totals are used (validation spec 5.1)
         ours["late_count"] = Decimal(numbers["late_count"])
@@ -709,11 +720,12 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
                           f"marked repossessed: {lender}'s own notes ({note['source'].split(' in ')[0]}, item "
                           f"{note['item']}) say the field is empty when the car was repossessed, so they are known and "
                           "not counted as late")
-            if status == NOT_RECONCILED and pool and pool["value"] == 0:   # e.g. the seller bought back the pool
+            if status == NOT_RECONCILED and bought_back:
                 status, code, tol, diff = NO_EVIDENCE, "NOT_COMPARABLE", None, None
                 reason = (f"{_empty_pool(pool, report_text)}, while the loan file still lists these loans as in the "
                           f"pool: the two describe the pool at different moments, so they cannot be compared "
-                          f"(our number {_s(ours[k])}, the report {_s(r['value'])})")
+                          f"(our number {_s(ours[k])}, the report {_s(r['value'])})"
+                          + (f"; also, {incomplete}" if incomplete else ""))
             reason += blanks
             if incomplete and status != NO_EVIDENCE:  # spec 5.2 / 5.3: held, but our value, report value and difference stay
                 was = "our number would match the report" if status == RECONCILED else f"our number {reason}"
