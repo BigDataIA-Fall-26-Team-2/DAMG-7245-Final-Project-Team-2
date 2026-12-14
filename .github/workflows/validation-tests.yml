@@ -20,7 +20,7 @@ jobs:
       - name: Install (the same packages as environment.yml)
         run: >
           pip install pandas pyarrow "pydantic>=2" duckdb scikit-learn statsmodels scipy pytest
-          fastapi uvicorn streamlit requests
+          fastapi uvicorn streamlit requests sqlglot
       - name: Run all tests (contracts, pipeline, validation, claims)
         run: python -m pytest -q tests/
       - name: Run CarMax demo
