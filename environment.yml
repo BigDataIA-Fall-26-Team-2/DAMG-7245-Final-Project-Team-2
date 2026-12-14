@@ -14,4 +14,5 @@ dependencies:
   - uvicorn
   - streamlit
   - requests
+  - sqlglot
 # create inside the project:  conda env create -p ./.conda-env -f environment.yml
