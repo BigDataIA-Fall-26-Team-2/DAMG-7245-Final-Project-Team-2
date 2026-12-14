@@ -121,6 +121,33 @@ def test_a_made_up_number_behind_a_real_column_is_never_answered(sql_store, made
     assert [x.outcome for x in log.records] == ["blocked", "blocked", "no_safe_query"]
 
 
+LOKESH_LAG = ("SELECT evidence_id, report_month, value - LAG(value) OVER (ORDER BY report_month) AS change "
+              "FROM verified_measures WHERE cik = '1762278' AND measure = 'late_count' "
+              "ORDER BY report_month DESC LIMIT 1")
+CHANGE_Q = "How did CarMax 2019-1's late count change from June to July 2022?"
+
+
+def test_a_lag_difference_is_refused_after_its_repair(sql_store):
+    """PR #41 third review: a window answer could drop the earlier month's evidence ID."""
+    second = LOKESH_LAG.replace("LAG(value)", "lag(value)").replace(" DESC LIMIT 1", "")
+    fake, log = FakeModel([sql(LOKESH_LAG), sql(second)]), CallLog()
+    r = ask(CHANGE_Q, sql_store, fake, log=log)
+    assert r.status == "limitation" and r.reason == "no_safe_query" and r.rows == [] and r.evidence_ids == []
+    assert "join verified_measures to itself" in fake.calls[1]["messages"][0]["content"]
+    assert [x.outcome for x in log.records] == ["blocked", "blocked", "no_safe_query"]
+
+
+def test_a_self_join_difference_answers_with_both_months(sql_store):
+    self_join = ("SELECT j.value - i.value AS change, i.evidence_id AS june_id, j.evidence_id AS july_id "
+                 "FROM verified_measures i JOIN verified_measures j ON i.cik = j.cik AND i.measure = j.measure "
+                 "WHERE i.cik = '1762278' AND i.measure = 'late_count' AND i.report_month = '2022-06' "
+                 "AND j.report_month = '2022-07'")
+    r = ask(CHANGE_Q, sql_store, FakeModel([sql(self_join)]))
+    assert r.status == "answered" and r.rows == [[Decimal(4), "1762278:2022-06:late_count",
+                                                  "1762278:2022-07:late_count"]]
+    assert r.evidence_ids == ["1762278:2022-06:late_count", "1762278:2022-07:late_count"]
+
+
 def test_an_aggregate_answers_with_the_records_it_read(sql_store):
     total = "SELECT sum(value) AS late_count FROM verified_measures WHERE measure = 'late_count'"
     r = ask("How many late loans are there in total?", sql_store, FakeModel([sql(total)]))

@@ -14,11 +14,14 @@ Model-written SQL runs only if sqlglot shows that it is:
      review). Every selected column, in every SELECT, must be one of:
        - a view column;
        - count(*), or count / sum / avg / min / max of a column;
-       - lag / lead of a column, over a window of columns only (no offset, default or frame);
-       - one column minus another, either of which may be a lag / lead;
+       - one column minus another;
        - round() of one of these, with 0 to 8 digits.
      Anything else is blocked: numbers or text written into the output, CASE, other arithmetic,
-     casts, DISTINCT or FILTER inside an aggregate. Literals stay allowed in WHERE, ON, GROUP BY,
+     casts, DISTINCT or FILTER inside an aggregate. Window functions (lag, lead, row_number, ...)
+     are blocked everywhere, in outputs, filters and QUALIFY: a window reads other rows, which
+     ORDER BY / LIMIT or a filter can drop together with their evidence IDs (PR #41 review), so a
+     change between months is a self-join that selects both rows' evidence_id instead. Literals
+     stay allowed in WHERE, ON, GROUP BY,
      ORDER BY and LIMIT. As a second layer, every output column must trace back (sqlglot lineage)
      to an approved view column on every path, or be count(*) over an approved view;
   6. carrying its evidence. Rows that show verified values must also show the evidence_id of
@@ -55,14 +58,18 @@ QUERY_TYPES = (exp.Select, exp.Union, exp.Intersect, exp.Except)
 FORBIDDEN_NODES = (exp.Into, exp.Fetch, exp.Placeholder, exp.Values)
 AGGREGATES = (exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max)
 ROUND_DIGITS = 8
-SHAPES = ("a view column; count(*) or count/sum/avg/min/max of a column; lag/lead of a column; "
-          "one column minus another (or minus its lag/lead); or round() of one of these")
+SHAPES = ("a view column; count(*) or count/sum/avg/min/max of a column; one column minus another; "
+          "or round() of one of these")
+SELF_JOIN = ("window functions such as lag() and lead() are not allowed anywhere in the query. For a "
+             "change between months, join verified_measures to itself and select both rows' evidence_id, "
+             "e.g. SELECT j.value - i.value AS change, i.evidence_id AS june_id, j.evidence_id AS july_id "
+             "FROM verified_measures i JOIN verified_measures j ON i.cik = j.cik AND i.measure = j.measure "
+             "WHERE i.report_month = '2022-06' AND j.report_month = '2022-07'")
 ALLOWED_FUNCTIONS = (
     exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max, exp.Median,
     exp.Round, exp.Abs, exp.Floor, exp.Ceil, exp.Coalesce, exp.Nullif, exp.Greatest, exp.Least,
     exp.Cast, exp.TryCast, exp.Case, exp.If,
     exp.Lower, exp.Upper, exp.Substring, exp.Length, exp.Concat,
-    exp.Lag, exp.Lead, exp.RowNumber, exp.Rank, exp.DenseRank, exp.FirstValue, exp.LastValue,
 )
 
 
@@ -139,16 +146,6 @@ def _is_column(e: exp.Expression) -> bool:
     return isinstance(e, exp.Column) and isinstance(e.this, exp.Identifier)
 
 
-def _is_shift(e: exp.Expression) -> bool:
-    """lag(column) / lead(column) OVER (PARTITION BY columns ORDER BY columns): no offset, default or frame."""
-    if not (isinstance(e, exp.Window) and isinstance(e.this, (exp.Lag, exp.Lead))):
-        return False
-    order = e.args.get("order")
-    return (_only(e, "this", "partition_by", "order", "over") and _only(e.this, "this") and _is_column(e.this.this)
-            and all(_is_column(c) for c in e.args.get("partition_by") or [])
-            and all(isinstance(o, exp.Ordered) and _is_column(o.this) for o in (order.expressions if order else [])))
-
-
 def _is_aggregate(e: exp.Expression) -> bool:
     """count(*), or count / sum / avg / min / max of one column, with no DISTINCT or FILTER."""
     if type(e) not in AGGREGATES or not _only(e, "this", "big_int"):
@@ -166,10 +163,9 @@ def _allowed_output(e: exp.Expression) -> bool:
 
 
 def _allowed_value(e: exp.Expression) -> bool:
-    item = lambda x: _is_column(x) or _is_shift(x)                       # noqa: E731
-    if item(e) or _is_aggregate(e):
+    if _is_column(e) or _is_aggregate(e):
         return True
-    return isinstance(e, exp.Sub) and item(_bare(e.this)) and item(_bare(e.expression))
+    return isinstance(e, exp.Sub) and _is_column(_bare(e.this)) and _is_column(_bare(e.expression))
 
 
 def _check_output_shapes(qualified: exp.Expression) -> None:
@@ -309,6 +305,8 @@ def check_sql(sql: str, schema: dict[str, dict[str, str]]) -> GuardedSql:
             raise Blocked(f"{type(node).__name__.upper()} is not allowed in a query")
         if isinstance(node, exp.With) and node.args.get("recursive"):
             raise Blocked("recursive WITH is not allowed")
+        if isinstance(node, (exp.Window, exp.Lag, exp.Lead)):      # outputs, filters and QUALIFY alike
+            raise Blocked(SELF_JOIN)
 
     for table in tree.find_all(exp.Table):
         if not isinstance(table.this, exp.Identifier):

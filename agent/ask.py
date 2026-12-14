@@ -27,7 +27,7 @@ from .model_client import (DEFAULT_CLOCK, MIN_MAX_TOKENS, Budget, CallLog, CallR
 from .sql_guard import MAX_EVIDENCE_IDS, TOO_BROAD, run_guarded_sql
 from .sql_store import MAX_ROWS, VIEWS, SqlStore
 
-PROMPT_VERSION = "ask-sql-v2"
+PROMPT_VERSION = "ask-sql-v3"
 ASK_BUDGET = Budget(max_calls=3, max_input_tokens=10_000, max_output_tokens=1_000, seconds=30.0)
 MAX_QUESTION_CHARS = 500
 MEASURES = ("late_count", "late_balance", "late_share")
@@ -88,9 +88,13 @@ Rules:
 - Return kind "sql" with a single SELECT (WITH is allowed) using only these views and columns and \
 at most {max_rows} rows.
 - Each selected column must be one of: a view column; count(*) or count/sum/avg/min/max of a \
-column; lag(column) or lead(column) OVER (PARTITION BY ... ORDER BY ...); one column minus another \
-(or minus its lag/lead); or round(x, digits) of one of these. Never put numbers, text or CASE in \
-the selected columns; filters in WHERE may use them.
+column; one column minus another; or round(x, digits) of one of these. Never put numbers, text \
+or CASE in the selected columns; filters in WHERE may use numbers and text.
+- Never use window functions (lag, lead, row_number, OVER, QUALIFY) anywhere in the query.
+- For a change between months, join verified_measures to itself (one alias per month) and select \
+both rows' evidence_id: SELECT j.value - i.value AS change, i.evidence_id AS june_id, \
+j.evidence_id AS july_id FROM verified_measures i JOIN verified_measures j ON i.cik = j.cik AND \
+i.measure = j.measure WHERE ... AND i.report_month = '2022-06' AND j.report_month = '2022-07'.
 - When you show values from verified_measures, also select the evidence_id of every \
 verified_measures row you use (give each its own name, e.g. i.evidence_id AS june_id).
 - Put count/sum/avg/min/max only in the final SELECT, reading the views directly, with no \

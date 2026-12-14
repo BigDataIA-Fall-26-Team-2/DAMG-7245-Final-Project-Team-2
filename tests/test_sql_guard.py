@@ -65,13 +65,13 @@ def test_a_plain_select_runs_and_keeps_exact_decimals(sql_store):
     assert out.sql.endswith("LIMIT 100")
 
 
-def test_with_join_aggregate_and_window_are_allowed(sql_store):
+def test_with_and_join_are_allowed(sql_store):
     sql = ("WITH m AS (SELECT report_month, value, evidence_id FROM verified_measures "
            "WHERE cik = '1762278' AND measure = 'late_count') "
-           "SELECT report_month, value - lag(value) OVER (ORDER BY report_month) AS change, evidence_id FROM m "
-           "ORDER BY report_month")
+           "SELECT b.report_month, b.value - a.value AS change, a.evidence_id AS before_id, b.evidence_id AS after_id "
+           "FROM m a JOIN m b ON a.report_month = '2022-06' AND b.report_month = '2022-07'")
     out = run_guarded_sql(sql, sql_store)
-    assert out.ok and out.rows[-1] == ("2022-07", Decimal(4), "1762278:2022-07:late_count")
+    assert out.ok and out.rows == [("2022-07", Decimal(4), "1762278:2022-06:late_count", "1762278:2022-07:late_count")]
     out = run_guarded_sql("SELECT v.measure, d.definition FROM verified_measures v JOIN definitions d "
                           "ON v.measure = d.measure WHERE v.cik = '1762278' AND v.report_month = '2022-07' "
                           "ORDER BY v.measure", sql_store)
@@ -265,9 +265,6 @@ COUNTS = "FROM verified_measures WHERE measure = 'late_count'"
     f"SELECT sum(DISTINCT value) AS n {COUNTS}",
     f"SELECT count(*) FILTER (WHERE value > 0) AS n {COUNTS}",
     f"SELECT max(value) - min(value) AS spread {COUNTS}",                         # a difference of aggregates
-    "SELECT lag(value, 2) OVER (ORDER BY report_month) AS p, evidence_id FROM verified_measures",   # an offset
-    "SELECT lag(value, 1, 999999) OVER (ORDER BY report_month) AS p, evidence_id FROM verified_measures",
-    "SELECT sum(value) OVER (ORDER BY report_month) AS p, evidence_id FROM verified_measures",
     "SELECT round(value, -2) AS v, evidence_id FROM verified_measures",           # digits outside 0 to 8
     "SELECT round(value, 9) AS v, evidence_id FROM verified_measures",
     "SELECT round(value * 2, 2) AS v, evidence_id FROM verified_measures",
@@ -299,11 +296,6 @@ def test_a_values_table_is_blocked(sql_store):
 
 @pytest.mark.parametrize("sql, ids", [
     (DEV04, ["1762278:2022-06:late_balance", "1762278:2022-07:late_balance"]),   # a difference of two rows
-    ("SELECT report_month, value - lag(value) OVER (PARTITION BY cik ORDER BY report_month) AS change, "
-     "evidence_id FROM verified_measures WHERE cik = '1762278' AND measure = 'late_count'",
-     ["1762278:2022-06:late_count", "1762278:2022-07:late_count"]),
-    ("SELECT lead(value) OVER (ORDER BY report_month) - value AS change, evidence_id FROM verified_measures "
-     "WHERE cik = '1762278' AND measure = 'late_count'", ["1762278:2022-06:late_count", "1762278:2022-07:late_count"]),
     ("SELECT round(value, 2) AS share, evidence_id FROM verified_measures WHERE cik = '1762278' "
      "AND measure = 'late_share' AND report_month = '2022-07'", ["1762278:2022-07:late_share"]),
     ("SELECT value, evidence_id FROM verified_measures WHERE measure = 'late_count' AND value > 1000 "
@@ -323,7 +315,6 @@ def test_allowed_shapes_run_and_return_the_evidence_ids_they_show(sql_store, sql
     "WITH m AS (SELECT value FROM verified_measures) SELECT value FROM m",       # through a WITH part
     "WITH m AS (SELECT i.value, j.evidence_id FROM verified_measures i JOIN verified_measures j ON i.cik = j.cik) "
     "SELECT value, evidence_id FROM m",                                          # another row's ID
-    "SELECT value, lag(evidence_id) OVER (ORDER BY report_month) AS evidence_id FROM verified_measures",
 ])
 def test_verified_values_without_their_own_evidence_id_are_blocked(sql_store, sql):
     with pytest.raises(Blocked, match="without their evidence"):
@@ -406,3 +397,48 @@ def test_an_aggregate_with_more_groups_than_rows_shown_is_too_broad(evidence_rec
         assert rows.ok and len(rows.rows) == len(rows.evidence_ids) == MAX_ROWS     # rows: IDs of rows shown
     finally:
         s.close()
+
+
+# ---------- PR #41 third review (Lokesh, P2): a window answer can lose the earlier row's evidence ID ----------
+
+LOKESH_LAG = ("SELECT evidence_id, report_month,\n       value - LAG(value) OVER (ORDER BY report_month) AS change\n"
+              "FROM verified_measures\nWHERE cik = '1762278' AND measure = 'late_count'\n"
+              "ORDER BY report_month DESC\nLIMIT 1")
+CARMAX_COUNTS = "FROM verified_measures WHERE cik = '1762278' AND measure = 'late_count'"
+
+
+@pytest.mark.parametrize("sql", [
+    LOKESH_LAG,                                                                   # the exact review query
+    f"SELECT evidence_id, value - LEAD(value) OVER (ORDER BY report_month) AS change {CARMAX_COUNTS} "
+    "ORDER BY report_month LIMIT 1",                                              # LEAD, first row only
+    f"SELECT evidence_id, value - lag(value) OVER (ORDER BY report_month) AS change {CARMAX_COUNTS} "
+    "QUALIFY report_month = '2022-07'",                                           # QUALIFY drops June
+    f"WITH d AS (SELECT report_month, evidence_id, value - lag(value) OVER (ORDER BY report_month) AS change "
+    f"{CARMAX_COUNTS}) SELECT evidence_id, change FROM d WHERE report_month = '2022-07'",   # an outer filter
+    f"SELECT evidence_id, value - lag(value) OVER (ORDER BY report_month) AS change {CARMAX_COUNTS}",  # no LIMIT
+    f"SELECT evidence_id, lag(value) OVER (ORDER BY report_month) AS before {CARMAX_COUNTS}",  # a bare lag
+    "SELECT lag(value, 2) OVER (ORDER BY report_month) AS p, evidence_id FROM verified_measures",
+    "SELECT lag(value, 1, 999999) OVER (ORDER BY report_month) AS p, evidence_id FROM verified_measures",
+    "SELECT value, lag(evidence_id) OVER (ORDER BY report_month) AS evidence_id FROM verified_measures",
+    "SELECT sum(value) OVER (ORDER BY report_month) AS p, evidence_id FROM verified_measures",
+    "SELECT row_number() OVER (ORDER BY report_month) AS n, value, evidence_id FROM verified_measures",
+    "SELECT round(value - lag(value) OVER (ORDER BY report_month), 2) AS c, evidence_id FROM verified_measures",
+    f"SELECT report_month, value, evidence_id {CARMAX_COUNTS} "
+    "QUALIFY lag(value) OVER (ORDER BY report_month) < value",                   # a window only in QUALIFY
+    f"SELECT report_month, value, evidence_id {CARMAX_COUNTS} AND report_month IN (SELECT report_month FROM "
+    "(SELECT report_month, value - lag(value) OVER (ORDER BY report_month) AS c FROM verified_measures) t "
+    "WHERE c > 0)",                                                               # a window only in a filter
+    f"SELECT report_month, value, evidence_id {CARMAX_COUNTS} ORDER BY row_number() OVER (ORDER BY value)",
+])
+def test_window_outputs_are_blocked_with_the_self_join_advice(sql_store, sql):
+    out = run_guarded_sql(sql, sql_store)
+    assert not out.ok and not out.rows
+    assert "window functions" in out.blocked and "join verified_measures to itself" in out.blocked
+    assert "evidence_id" in out.blocked
+
+
+def test_the_self_join_difference_carries_both_months(sql_store):
+    out = run_guarded_sql(DEV04, sql_store)
+    assert out.ok and out.rows == [(Decimal("-415179.38"), "1762278:2022-06:late_balance",
+                                     "1762278:2022-07:late_balance")]
+    assert out.evidence_ids == ["1762278:2022-06:late_balance", "1762278:2022-07:late_balance"]
