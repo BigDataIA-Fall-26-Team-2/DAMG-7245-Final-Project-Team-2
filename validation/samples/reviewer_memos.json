@@ -3,7 +3,7 @@
  "memos": {
   "A": [
    {"id": "A1", "text": "At the end of July 2022, 1,335 CarMax 2019-1 loans were more than 30 days late.", "measure": "late_count", "kind": "level", "period": "2022-07", "value": "1335", "unit": "count", "expected": "supported", "error_type": ""},
-   {"id": "A2", "text": "That is four more late loans than at the end of June.", "measure": "late_count", "kind": "change", "from_period": "2022-06", "to_period": "2022-07", "direction": "up", "value": "4", "unit": "count", "expected": "supported", "error_type": ""},
+   {"id": "A2", "text": "At the end of July there were four more late loans than at the end of June.", "measure": "late_count", "kind": "change", "from_period": "2022-06", "to_period": "2022-07", "direction": "up", "value": "4", "unit": "count", "expected": "supported", "error_type": ""},
    {"id": "A3", "text": "Late loans owed $14,433,950.26 at the end of July.", "measure": "late_balance", "kind": "level", "period": "2022-07", "value": "14433950.26", "unit": "USD", "expected": "contradicted", "error_type": "wrong month (June's number)"},
    {"id": "A4", "text": "The late balance fell by $415,179.38 from June to July.", "measure": "late_balance", "kind": "change", "from_period": "2022-06", "to_period": "2022-07", "direction": "down", "value": "415179.38", "unit": "USD", "expected": "supported", "error_type": ""},
    {"id": "A5", "text": "Late loans were 5.9794% of the pool balance at the end of July.", "measure": "late_share", "kind": "level", "period": "2022-07", "value": "5.9794", "unit": "percent", "expected": "supported", "error_type": ""},
