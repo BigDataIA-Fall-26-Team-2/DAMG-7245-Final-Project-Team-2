@@ -104,22 +104,6 @@ def test_rate_limit_spacing():
     assert time.monotonic() - t0 >= 3 / config.MAX_REQUESTS_PER_SECOND - 0.01
 
 
-def test_review_api_roundtrip(tmp_path, monkeypatch):
-    import pipeline  # noqa: F401
-    pytest.importorskip("fastapi")
-    main = pytest.importorskip("api.main", reason="the review API (api/) is not in this checkout")
-    from fastapi.testclient import TestClient
-    monkeypatch.setattr(main, "REVIEWS", tmp_path / "reviews.jsonl")
-    if not (config.CURATED / "months.parquet").exists():
-        pytest.skip("pipeline outputs not built")
-    m = main._df("months.parquet").dropna(subset=["passed"]).iloc[0]
-    c = TestClient(main.app)
-    r = c.post("/reviews", json={"cik": m.cik, "seq": int(m.seq), "decision": "needs_info", "reviewer": "test", "comment": "x"})
-    assert r.status_code == 201 and r.json()["rules_version"]
-    assert c.post("/reviews", json={"cik": m.cik, "seq": int(m.seq), "decision": "maybe", "reviewer": "t"}).status_code == 422
-    assert len(c.get("/reviews", params={"cik": m.cik}).json()) == 1
-
-
 def test_labeled_rules_read_fixture():
     from pipeline import labels
     text = certs.to_text((Path(__file__).parent / "fixtures" / "sdart2019-1_m06_ex991.htm").read_text(encoding="utf-8", errors="ignore"))
@@ -144,6 +128,113 @@ def test_months_numbered_by_calendar_not_filing_order():
     assert t[t.seq == 4].accessionNumber.item() == "a4b" and t[t.seq == 4].duplicates.item() == 1
     assert t[t.seq == 4].gap_before.item() == 1
     assert bool(t[t.seq == 2].amended.item())
+
+
+# ---------------------------------------------------------------- finding the trusts (discover.find_trusts)
+
+OUR_12 = ["1765910", "1807634", "1830976",    # Santander Drive 2019-1, 2020-1, 2020-4
+          "1765880", "1784564", "1829012",    # AmeriCredit 2019-1, 2019-3, 2020-3
+          "1763799", "1785489", "1793667",    # Ally 2019-1, 2019-3, 2019-4
+          "1762278", "1796587", "1825300"]    # CarMax 2019-1, 2020-1, 2020-4
+
+
+@pytest.mark.parametrize("name,keep", [
+    ("CarMax Auto Owner Trust 2019-1  (CIK 0001762278)", True),
+    ("AmeriCredit Automobile Receivables Trust 2020-3", True),
+    ("BMW Vehicle Owner Trust 2019-A", True),                    # no 'auto' in the name
+    ("CarMax Select Receivables Trust 2024-A", True),            # the lender's name is the vehicle word
+    ("Harley-Davidson Motorcycle Trust 2020-A", True),
+    ("Nissan Auto Lease Trust 2020-A", False),                   # lease trust
+    ("GM Financial Automobile Leasing Trust 2021-1", False),     # lease trust
+    ("CarMax Auto Funding LLC", False),                          # the lender's company files with the trust
+    ("Wells Fargo Commercial Mortgage Trust 2019-C50", False),   # not a car loan
+    ("Automotive Trustee Services Inc", False),                  # words that only contain 'auto' and 'trust'
+])
+def test_car_loan_trust_names(name, keep):
+    from pipeline import discover
+    assert discover.is_auto_loan_trust(name) is keep
+
+
+def test_reference_trust_list_picks_our_12_trusts():
+    """The committed list (searched 2 Dec 2026) reproduces the 12 trusts we processed, with no download."""
+    from pipeline import discover
+    t = discover.load_trusts()
+    assert len(t) == 501 and list(t.columns) == discover.TRUST_COLUMNS
+    assert t.trust.map(discover.is_auto_loan_trust).all()
+    assert (t.status == ["finished" if d < config.FINISHED_BEFORE else "active" for d in t.last_abs_ee]).all()
+    assert list(discover.select_cohort().cik) == OUR_12
+
+
+def _search_answer(total, filings, relation="eq"):
+    """A fake SEC full-text search answer: filings are (ciks, display names, filing date)."""
+    return {"hits": {"total": {"value": total, "relation": relation},
+                     "hits": [{"_source": {"ciks": c, "display_names": n, "file_date": d}} for c, n, d in filings]}}
+
+
+def _fake_search(monkeypatch, answer):
+    """Route edgar.get_json to answer(start date, offset); return the list of (start, end, offset) asked for."""
+    asked = []
+
+    def get_json(url):
+        q = dict(p.split("=", 1) for p in url.split("?", 1)[1].split("&"))
+        asked.append((q["startdt"], q["enddt"], int(q["from"])))
+        return answer(q["startdt"], int(q["from"]))
+    monkeypatch.setattr(edgar, "get_json", get_json)
+    return asked
+
+
+def test_find_trusts_pages_through_every_month(monkeypatch):
+    import datetime as dt
+    from pipeline import discover
+    carmax = (["0000000001"], ["CarMax Auto Owner Trust 2019-1  (CIK 0000000001)"])
+    pages = {
+        ("2019-01-01", 0): _search_answer(3, [
+            (["0000000001", "0000000009"], [carmax[1][0], "CarMax Auto Funding LLC  (CIK 0000000009)"], "2019-01-10"),
+            (["0000000002"], ["Nissan Auto Lease Trust 2019-A  (CIK 0000000002)"], "2019-01-15")]),
+        ("2019-01-01", 2): _search_answer(3, [(*carmax, "2019-01-25")]),
+        ("2019-02-01", 0): _search_answer(1, [(["0000000003"], ["Ally Auto Receivables Trust 2019-1  (CIK 0000000003)"],
+                                               "2019-02-07")]),
+    }
+    asked = _fake_search(monkeypatch, lambda start, offset: pages[(start, offset)])
+    t = discover.find_trusts(dt.date(2019, 1, 1), dt.date(2019, 3, 1))
+    assert asked == [("2019-01-01", "2019-01-31", 0), ("2019-01-01", "2019-01-31", 2), ("2019-02-01", "2019-02-28", 0)]
+    assert t.to_dict("records") == [
+        {"cik": "0000000001", "trust": carmax[1][0], "first_abs_ee": "2019-01-10", "last_abs_ee": "2019-01-25",
+         "abs_ee_filings": 2, "status": "finished"},
+        {"cik": "0000000003", "trust": "Ally Auto Receivables Trust 2019-1  (CIK 0000000003)",
+         "first_abs_ee": "2019-02-07", "last_abs_ee": "2019-02-07", "abs_ee_filings": 1, "status": "finished"}]
+
+
+@pytest.mark.parametrize("answer,message", [
+    (RuntimeError("failed after 6 tries"), "failed after 6 tries"),    # SEC did not answer
+    (_search_answer(10000, [], relation="gte"), "more ABS-EE results"),  # more results than one search can page
+    (_search_answer(5, []), "stopped after 0 of 5"),                    # SEC returned fewer results than it counted
+])
+def test_find_trusts_stops_instead_of_skipping_a_month(monkeypatch, answer, message):
+    import datetime as dt
+    from pipeline import discover
+
+    def reply(start, offset):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    _fake_search(monkeypatch, reply)
+    with pytest.raises(RuntimeError, match=message):
+        discover.find_trusts(dt.date(2019, 1, 1), dt.date(2019, 2, 1))
+
+
+def test_a_new_search_never_overwrites_the_reference_list(tmp_path, monkeypatch):
+    import hashlib
+    import pandas as pd
+    from pipeline import discover, run
+    before = hashlib.sha256(config.TRUSTS_CSV.read_bytes()).hexdigest()
+    found = pd.DataFrame([["0000000001", "CarMax Auto Owner Trust 2030-1", "2030-01-10", "2030-01-10", 1, "active"]],
+                         columns=discover.TRUST_COLUMNS)
+    monkeypatch.setattr(discover, "find_trusts", lambda: found)
+    monkeypatch.setattr(config, "STATE", tmp_path)
+    run.step_trusts()
+    assert hashlib.sha256(config.TRUSTS_CSV.read_bytes()).hexdigest() == before
+    assert pd.read_csv(tmp_path / "trusts_found.csv", dtype={"cik": str}).cik.tolist() == ["0000000001"]
 
 
 # ---------------------------------------------------------------- PR #30 review (Lokesh, Dec 11)

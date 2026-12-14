@@ -14,7 +14,7 @@ CURATED = DATA / "curated"
 LOAN_MONTH = CURATED / "loan_month"
 STATE = DATA / "state"
 REPORTS = ROOT / "reports"
-TRUSTS_CSV = ROOT / "poc" / "trusts_auto_loan.csv"
+TRUSTS_CSV = DATA / "reference" / "trusts_auto_loan.csv"   # every car-loan trust with ABS-EE filings (discover.py)
 
 # SEC fair-access rules: declare a User-Agent and stay under 10 requests/second.
 USER_AGENT = "ReadTheLoans-course-project research@example.com"
@@ -59,6 +59,9 @@ COHORT_FIRST_YEARS = ("2019", "2020")  # finished deals with full, recent histor
 
 # A trust is "finished" if it stopped filing loan-level data before this date.
 FINISHED_BEFORE = "2026-06-01"
+
+# What each lender's own field notes (Ex. 103) say about the fields our numbers use (pipeline/lender_notes.py).
+LENDER_NOTES = DATA / "reference" / "lender_field_notes.csv"
 
 # Reconciliation tolerances
 EXACT_TOL = 0.005      # dollars: equal to the cent

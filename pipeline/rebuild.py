@@ -67,17 +67,37 @@ def accession_from_url(url):
 
 
 def plan():
-    """One entry per loan file in the manifest, in a stable order."""
+    """One entry per loan file in the manifest, in a stable order.
+
+    A month appears once, unless a later line says which file it replaces ("replaces": the earlier url): that is
+    how `run.py refresh` records the right month's loan file after `run.py replan` found it. The earlier line stays in
+    the manifest as history. Two lines for one month without "replaces" still stop the run."""
     months = {}
     for line in (config.STATE / "manifest.jsonl").read_text(encoding="utf-8").splitlines():
         r = json.loads(line)
         if r["kind"] == "ex102":
             key = (r["cik"], int(r["seq"]))
+            row = {"cik": r["cik"], "seq": int(r["seq"]), "url": r["url"], "sha256": r["sha256"],
+                   "bytes": r["bytes"], "loan_accession": accession_from_url(r["url"])}
             if key in months:
-                raise ValueError(f"manifest lists loan file {key} twice")
-            months[key] = {"cik": r["cik"], "seq": int(r["seq"]), "url": r["url"], "sha256": r["sha256"],
-                           "bytes": r["bytes"], "loan_accession": accession_from_url(r["url"])}
+                if not r.get("replaces") or r["replaces"] != months[key]["url"]:
+                    raise ValueError(f"manifest lists loan file {key} twice")
+                row["replaces"] = r["replaces"]
+            months[key] = row
     return [months[k] for k in sorted(months)]
+
+
+def store_path(m):
+    """Where a month's original XML is kept, zstd-compressed. A replacing file gets its own name, so the file it
+    replaces is kept too."""
+    name = f"seq={m['seq']:03d}.xml.zst" if not m.get("replaces") else f"seq={m['seq']:03d}.{m['loan_accession']}.xml.zst"
+    return STORE / f"cik={m['cik']}" / name
+
+
+def replaced_path(lay, m):
+    """Where the Parquet made from the replaced file is moved before the month is converted again."""
+    old = accession_from_url(m["replaces"])
+    return lay.out.parent / "loan_month_v2_replaced" / f"cik={m['cik']}" / f"seq={m['seq']:03d}.{old}.parquet"
 
 
 def constants(m):
@@ -126,7 +146,8 @@ def work(job):
     """Runs in a worker process: convert one month, then check it independently. Returns the month's record."""
     from . import parse, xmlcheck
     out, src, report_path = Path(job["out"]), job["src"], Path(job["report"])
-    rec = {"cik": job["cik"], "seq": job["seq"], "worker_pid": os.getpid()}
+    rec = {"cik": job["cik"], "seq": job["seq"], "loan_accession": job["constants"]["loan_accession"],
+           "worker_pid": os.getpid()}
     t0 = time.time()
     try:
         with _open_source(src) as f:
@@ -158,6 +179,15 @@ def work(job):
     return rec
 
 
+def _done(log_rows):
+    """Whether a month already passed with the file the manifest now names. Months logged before records carried
+    the loan accession count as done for their original file only, so a replaced month is converted again."""
+    passed = {(r["cik"], r["seq"]) for r in log_rows if r["status"] == "PASS"}
+    passed_file = {(r["cik"], r["seq"], r.get("loan_accession")) for r in log_rows if r["status"] == "PASS"}
+    return lambda m: ((m["cik"], m["seq"], m["loan_accession"]) in passed_file if m.get("replaces")
+                      else (m["cik"], m["seq"]) in passed)
+
+
 def _sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -166,8 +196,9 @@ def _sha256(path):
     return h.hexdigest()
 
 
-def fetch(m, lay):
-    """Download one loan file, confirm its fingerprint, store it compressed. Returns the store record."""
+def fetch(m, lay, expect_sha=True):
+    """Download one loan file, confirm its fingerprint, store it compressed. Returns the store record.
+    expect_sha=False: a new file (run.py refresh) whose fingerprint is not known yet; it is recorded as downloaded."""
     if shutil.disk_usage(config.DATA).free / 1e9 < config.MIN_FREE_DISK_GB:
         raise RuntimeError("disk guard: less than %d GB free" % config.MIN_FREE_DISK_GB)
     raw = config.RAW / "_rebuild_tmp" / f"{m['cik']}_{m['seq']:03d}.xml"
@@ -175,14 +206,14 @@ def fetch(m, lay):
     n, sha = edgar.download(m["url"], raw)
     t1 = time.time()
     rec = {"cik": m["cik"], "seq": m["seq"], "bytes": n, "sha256": sha, "download_s": round(t1 - t0, 1),
-           "sha_matches_manifest": sha == m["sha256"]}
-    if sha != m["sha256"]:
+           "sha_matches_manifest": sha == m.get("sha256") if expect_sha else None}
+    if expect_sha and sha != m["sha256"]:
         keep = config.RAW / "ex102_sha_mismatch" / raw.name
         keep.parent.mkdir(parents=True, exist_ok=True)
         raw.replace(keep)
         rec["kept_at"] = str(keep)
         return rec
-    zst = STORE / f"cik={m['cik']}" / f"seq={m['seq']:03d}.xml.zst"
+    zst = store_path(m)
     zst.parent.mkdir(parents=True, exist_ok=True)
     data = raw.read_bytes()
     packed = pa.Codec("zstd", compression_level=ZSTD_LEVEL).compress(data, asbytes=True)
@@ -209,9 +240,15 @@ def run(limit=None, gold=False, workers=WORKERS, downloaders=DOWNLOADERS):
     if gold:
         have = {(p.name.split("_")[0], int(p.name.split("_")[1])): p for p in (config.RAW / "gold").glob("*_ex102.xml")}
         months = [m for m in months if (m["cik"], m["seq"]) in have]
-    passed = {(r["cik"], r["seq"]) for r in _read_jsonl(lay.months_log) if r["status"] == "PASS"}
-    todo = [m for m in months if (m["cik"], m["seq"]) not in passed or not lay.parquet(m["cik"], m["seq"]).exists()]
+    done = _done(_read_jsonl(lay.months_log))
+    todo = [m for m in months if not done(m) or not lay.parquet(m["cik"], m["seq"]).exists()]
     todo = todo[:limit] if limit else todo
+    for m in todo:                                   # keep the Parquet of a replaced file instead of overwriting it
+        old = lay.parquet(m["cik"], m["seq"])
+        keep = replaced_path(lay, m) if m.get("replaces") else None
+        if keep and old.exists() and not keep.exists():   # kept already: what is there now is a new, unfinished try
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            old.replace(keep)
     stored = {(r["cik"], r["seq"]): r for r in _read_jsonl(lay.store_log)}
     run_rec = {"started_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "gold": gold,
                "months_planned": len(months), "months_todo": len(todo), "workers": workers, "downloaders": downloaders}
@@ -271,7 +308,8 @@ def run(limit=None, gold=False, workers=WORKERS, downloaders=DOWNLOADERS):
                         finished_download_failed({"cik": m["cik"], "seq": m["seq"], "status": "SHA_MISMATCH"})
                         continue
                     submit(m, src)
-                elif key in stored and Path(stored[key]["stored_at"]).exists():
+                elif key in stored and Path(stored[key]["stored_at"]).exists() \
+                        and stored[key]["sha256"] == m["sha256"]:
                     submit(m, stored[key]["stored_at"])      # already downloaded earlier: no new download
                 else:
                     dl.submit(get, m)

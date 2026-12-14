@@ -83,14 +83,19 @@ def submissions(cik):
 
 def filing_index(cik, accession):
     """Files inside one filing. SEC's index.json fails permanently (HTTP 504) for some filings, so after 3 tries we
-    read the ordinary HTML index page of the same filing, which lists the same documents."""
+    read the ordinary HTML index page of the same filing, which lists the same documents. That page links each file
+    under the filer's folder, which can be the depositor's CIK rather than the trust's (Santander 2019-1's 10-Ds link
+    under 1383094, the depositor), so any CIK folder with this accession counts. Every filing has at least one file,
+    so a page with none is an error, never an empty filing."""
     base = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/"
     try:
         return json.loads(get_bytes(base + "index.json", retries=3))
     except RuntimeError:
         import re
         html = get_bytes(base + f"{accession}-index.htm", retries=3).decode("utf-8", "ignore")
-        names = sorted(set(re.findall(rf'href="/Archives/edgar/data/{int(cik)}/{accession.replace("-", "")}/([^"/]+)"', html)))
+        names = sorted(set(re.findall(rf'href="/Archives/edgar/data/\d+/{accession.replace("-", "")}/([^"/]+)"', html)))
+        if not names:
+            raise RuntimeError(f"index.json failed and the HTML index lists no files for {cik}/{accession}")
         log.warning("index.json failed; used HTML index for %s/%s (%d files)", cik, accession, len(names))
         return {"directory": {"item": [{"name": n} for n in names]}, "source": "html-index"}
 
