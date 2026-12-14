@@ -2,10 +2,10 @@ name: Tests
 
 on:
   push:
-    paths: ["validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
+    paths: ["athena/**", "validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
             "environment.yml", ".github/workflows/validation-tests.yml"]
   pull_request:
-    paths: ["validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
+    paths: ["athena/**", "validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
             "environment.yml", ".github/workflows/validation-tests.yml"]
 
 jobs:

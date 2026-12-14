@@ -1,0 +1,23 @@
+{
+  "_note": "Worked out by hand from athena/fixture.py (Dhruvi, Dec 14 2026). Money as text so no float touches it. late_share_loan_file_pool = late_balance / pool_balance_loan_file * 100, rounded half-even to 8 decimals.",
+  "1-1": {
+    "loan_rows": 15, "late_count": 10, "late_balance": "5873.19345678",
+    "n_31_60": 5, "b_31_60": "2238.13345678",
+    "n_61_90": 2, "b_61_90": "2100.19",
+    "n_91_120": 2, "b_91_120": "1234.57",
+    "n_121_plus": 1, "b_121_plus": "300.30",
+    "late_below_zero_n": 1, "pool_balance_loan_file": "987667195.17345678",
+    "empty_days_late_n": 0, "empty_balance_n": 0,
+    "late_share_loan_file_pool": "0.00059465"
+  },
+  "2-1": {
+    "loan_rows": 4, "late_count": 2, "late_balance": "100.00",
+    "n_31_60": 1, "b_31_60": "100.00",
+    "n_61_90": 0, "b_61_90": "0",
+    "n_91_120": 1, "b_91_120": "0",
+    "n_121_plus": 0, "b_121_plus": "0",
+    "late_below_zero_n": 0, "pool_balance_loan_file": "1050.00",
+    "empty_days_late_n": 1, "empty_balance_n": 1,
+    "late_share_loan_file_pool": "9.52380952"
+  }
+}
