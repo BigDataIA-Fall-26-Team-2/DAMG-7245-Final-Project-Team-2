@@ -1,0 +1,10 @@
+{
+  "ID": "expire-final-project-report-preview-cache-after-90-days",
+  "Status": "Enabled",
+  "Filter": {
+    "Prefix": "final-project/report-preview-cache/"
+  },
+  "Expiration": {
+    "Days": 90
+  }
+}

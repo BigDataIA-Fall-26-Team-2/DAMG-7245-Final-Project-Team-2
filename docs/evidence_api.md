@@ -44,3 +44,10 @@ This replaces the original unmerged fixture API contract: clients must migrate `
 ## Validation
 
 API tests generate real Parquet and exercise both endpoints, all five statuses, full field preservation, held denominator checks, record-only provenance, filters, OpenAPI, freshness, invalid publications and startup errors. S3 tests use botocore Stubber with fake credentials: successful reads, body cleanup, missing objects and access denial require no AWS connection. Live bucket permissions and the deployed snapshot must be validated separately using the intended deployment role.
+### Filing previews
+
+Set `RTL_REPORT_CACHE_BUCKET=lantern-team2-dvc-fall-2026` on the API to fetch missing SEC HTML exhibits on demand. Set `RTL_SEC_USER_AGENT` to the team's declared SEC identity and monitored contact for deployed use. The cache stores individual exhibits under `final-project/report-preview-cache/`. The original XML and ZIP downloads are outside this cache.
+
+The service account needs `s3:GetObject` and `s3:PutObject` for the cache prefix, and `s3:ListBucket` as needed for S3 to distinguish a missing key from denied access. A shared lock directory is required across API workers on the same host. With multiple containers on that host, mount the same `RTL_REPORT_LOCK_DIR` into each one. The lock is host-local, so independent hosts can fetch the same exhibit concurrently. Conditional S3 writes prevent duplicate stored objects. Preview requests have their own EDGAR limiter. Coordinate it with ingestion if both run from the same public IP.
+
+Merge the rule in `deploy/report-preview-lifecycle-rule.json` into the bucket's existing lifecycle configuration using an administrative account. It expires HTML objects 90 days after their last upload or replacement. Reads do not extend retention. The API refreshes an exhibit it encounters after 90 days even if S3 has not removed it yet. For a versioned bucket, check noncurrent-version retention separately when confirming storage cleanup.

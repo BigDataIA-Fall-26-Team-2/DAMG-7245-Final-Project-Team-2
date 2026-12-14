@@ -1,0 +1,94 @@
+export const names = {
+  pool_balance: 'Ending pool balance',
+  late_count: 'Loans over 30 days late',
+  late_balance: 'Balance over 30 days late',
+  late_share_pct: 'Late share · loan-file basis',
+  late_share_report_basis_pct: 'Late share · report basis',
+};
+
+export const statuses = {
+  reconciled: 'Reconciled',
+  not_reconciled: 'Does not reconcile',
+  unverified_inputs: 'Unverified inputs',
+  held: 'Held',
+  no_comparable_evidence: 'No comparable evidence',
+  reported: 'Reported only',
+};
+
+export function monthLabel(period) {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long', year: 'numeric', timeZone: 'UTC',
+  }).format(new Date(period + '-01T00:00:00Z'));
+}
+
+export function formatValue(value, unit) {
+  if (value == null) return 'Unavailable';
+  if (unit === 'percent') return Number(value).toFixed(4) + '%';
+  return new Intl.NumberFormat('en-US', unit === 'USD'
+    ? { style: 'currency', currency: 'USD' }
+    : { maximumFractionDigits: 0 }).format(value);
+}
+
+export function reportBasisTrend(periods, measures) {
+  const byPeriod = new Map(measures
+    .filter((row) => row.measure === 'late_share_report_basis_pct')
+    .map((row) => [row.period, row]));
+  return periods.map((period) => ({ period, row: byPeriod.get(period) }));
+}
+
+export async function readApi(path, signal, getToken, body, responseType = "json") {
+  const token = getToken ? await getToken() : null;
+  if (getToken && !token) throw new Error('Your session expired. Sign in again.');
+  const headers = token ? { Authorization: 'Bearer ' + token } : {};
+  const options = { signal, headers };
+  if (body) {
+    headers['Content-Type'] = 'application/json';
+    options.method = 'POST';
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch('/api' + (/^\/(trusts|evidence)(?:\/|$)/.test(path) ? '/dashboard' : '') + path, options);
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(typeof data?.detail === 'string' ? data.detail : 'API returned HTTP ' + response.status + '.');
+  }
+  if (responseType === "blob") return response.blob();
+  if (responseType === "text") return response.text();
+  return response.json();
+}
+
+export function measuresCsv(rows) {
+  const headers = ['trust_id', 'period', 'measure', 'unit', 'reported_value', 'calculated_value',
+    'status', 'denominator_basis', 'denominator_value', 'denominator_status', 'evidence_id', 'reason_code', 'reason'];
+  const records = rows.map((row) => [
+    row.trust_id, row.period, row.measure, row.unit, row.reported_value, row.calculated_value,
+    row.status, row.denominator?.basis, row.denominator?.value, row.denominator?.reconciliation_status,
+    row.evidence_id, row.reason_code, row.reason,
+  ]);
+  return [headers, ...records].map((record) => record.map((value) => {
+    const text = String(value ?? '');
+    const safe = /^[\s]*[=+@-]/.test(text) && !/^-\d+(\.\d+)?$/.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  }).join(',')).join('\r\n') + '\r\n';
+}
+
+export function downloadMeasures(trustId, period, rows) {
+  saveDownload(new Blob([measuresCsv(rows)], { type: 'text/csv;charset=utf-8' }),
+    'read-the-loans-' + trustId + '-' + period + '.csv');
+}
+
+export function saveDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function findTrusts(trusts, query) {
+  const terms = query.trim().toLowerCase().split(/\s+/);
+  return trusts.filter((trust) => {
+    const searchable = (trust.name + ' ' + trust.trust_id).toLowerCase();
+    return terms.every((term) => searchable.includes(term));
+  });
+}

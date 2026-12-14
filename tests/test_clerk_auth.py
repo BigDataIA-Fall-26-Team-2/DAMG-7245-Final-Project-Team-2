@@ -1,0 +1,134 @@
+from io import BytesIO
+import time
+from types import SimpleNamespace
+
+import jwt
+from docx import Document
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+
+from api import auth
+from api.main import create_app
+from contracts.evidence import to_table
+from test_evidence_api import publication
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+
+def test_hosted_auth_requires_a_verified_session(monkeypatch, tmp_path, publication):
+    issuer = "https://example.clerk.accounts.dev"
+    origin = "http://127.0.0.1:5173"
+    monkeypatch.setenv("RTL_AUTH_MODE", "clerk")
+    monkeypatch.delenv("CLERK_ISSUER", raising=False)
+    monkeypatch.delenv("CLERK_AUTHORIZED_PARTIES", raising=False)
+    directory, records, months = publication
+    records[:] = [r.model_copy(update={
+        "report_url": f"https://www.sec.gov/Archives/edgar/data/{r.cik}/000176227822000043/report.htm",
+        "loan_url": f"https://www.sec.gov/Archives/edgar/data/{r.cik}/000176227822000042/loans.xml",
+    }) for r in records]
+    pq.write_table(to_table(records), directory / "evidence.parquet")
+    with TestClient(create_app()) as client:
+        exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
+
+
+def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin):
+    assert client.get("/trusts").status_code == 503
+    monkeypatch.setenv("CLERK_ISSUER", issuer)
+    monkeypatch.setenv("CLERK_AUTHORIZED_PARTIES", origin)
+    assert client.get("/trusts").status_code == 401
+    assert client.get("/health").status_code == 200
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(auth, "signing_keys", lambda _: SimpleNamespace(
+        get_signing_key_from_jwt=lambda _: SimpleNamespace(key=private_key.public_key())
+    ))
+    now = int(time.time())
+
+    def session(**overrides):
+        claims = dict(iss=issuer, azp=origin, sub="user_1", sid="sess_1", iat=now, nbf=now, exp=now + 60)
+        token = jwt.encode({**claims, **overrides}, private_key, algorithm="RS256")
+        return {"Authorization": f"Bearer {token}"}
+
+    for role in ("analyst", "reviewer", "viewer"):
+        assert client.get("/session", headers=session(rtl_role=role)).json() == {"role": role}
+    assert client.get("/session", headers=session()).status_code == 403
+    assert client.get("/session", headers=session(rtl_role="admin")).status_code == 403
+    assert client.get("/trusts", headers=session()).status_code == 403
+    assert client.get("/trusts", headers=session(azp="https://another.example")).status_code == 401
+    assert client.get("/trusts", headers=session(exp=now - 60)).status_code == 401
+    assert client.get("/trusts", headers=session(iss="https://another.example")).status_code == 401
+
+    monkeypatch.setenv("RTL_MEMO_DB", str(tmp_path / "memo.sqlite3"))
+    analyst = session(rtl_role="analyst")
+    reviewer = session(rtl_role="reviewer")
+    viewer = session(rtl_role="viewer")
+
+    def change(headers, action, version, **fields):
+        return client.post("/memo", headers=headers, json={"action": action, "version": version, **fields})
+
+    for endpoint in ("/memo", "/memo/export?version=0"):
+        assert client.get(endpoint, headers=session()).status_code == 403
+    assert client.get("/memo").status_code == 401
+    assert client.get("/memo/export?version=0").status_code == 401
+    assert client.get("/memo/export?version=0", headers=viewer).status_code == 409
+    assert client.get("/memo", headers=viewer).json()["status"] == "draft"
+    for action in ("save", "submit", "return", "approve"):
+        assert change(viewer, action, 0).status_code == 403
+    assert change(reviewer, "submit", 0).status_code == 403
+    assert change(analyst, "approve", 0).status_code == 403
+    assert change(reviewer, "approve", 0).status_code == 409
+    assert change(analyst, "submit", 0, title="CarMax", text="Insurance", citation_ids=["fake"]).status_code == 422
+
+    trust = client.get("/dashboard/trusts", headers=analyst).json()[0]["trust_id"]
+    rows = client.get(f"/dashboard/trusts/{trust}/measures", headers=analyst).json()["measures"]
+    cited = next(row for row in rows if row["measure"] == "late_share_report_basis_pct" and row["sources"])
+    draft = {"title": "CarMax", "text": "July review", "citation_ids": [cited["evidence_id"]]}
+    first = change(analyst, "submit", 0, **draft)
+    assert first.status_code == 200
+    assert first.json()["status"] == "submitted"
+    assert first.json()["revision"] == 1
+    assert client.get("/memo/export?version=1", headers=reviewer).status_code == 409
+    assert change(reviewer, "return", 1).status_code == 422
+    returned = change(reviewer, "return", 1, note="Specify the basis").json()
+    assert returned["status"] == "returned"
+    assert returned["history"][-1]["note"] == "Specify the basis"
+    assert client.get("/memo/export?version=2", headers=reviewer).status_code == 409
+    draft["text"] = "July review with cited basis"
+    assert change(analyst, "submit", 1, **draft).status_code == 409
+    assert change(analyst, "submit", 2, **draft).json()["revision"] == 2
+    directory, records, months = publication
+    next_records = [r.model_copy(update={"run_id": "next-run"}) for r in records]
+    pq.write_table(to_table(next_records), directory / "evidence.parquet")
+    pq.write_table(pa.Table.from_pylist([{**row, "run_id": "next-run"} for row in months]), directory / "evidence_months.parquet")
+
+    with TestClient(create_app()) as fresh_client:
+        assert fresh_client.get("/health").json()["snapshot_id"] == "lantern-next-run"
+        old_path = "/dashboard/evidence/" + cited["evidence_id"]
+        assert fresh_client.get(old_path, headers=reviewer).json() == cited
+        for input_id in cited["input_evidence_ids"]:
+            assert fresh_client.get("/dashboard/evidence/" + input_id, headers=reviewer).status_code == 200
+        approval = fresh_client.post("/memo", headers=reviewer, json={"action": "approve", "version": 3})
+        assert approval.status_code == 200
+        approved = fresh_client.get("/memo", headers=viewer).json()
+        assert approved["status"] == "approved"
+        assert approved["history"][-1]["text"] == draft["text"]
+        assert approved["citations"][0]["id"] == draft["citation_ids"][0]
+        response = fresh_client.get("/memo/export?version=4", headers=reviewer)
+        assert response.status_code == 200
+        assert response.headers["content-disposition"] == 'attachment; filename="credit-memo-r2.docx"'
+        assert response.headers["cache-control"] == "private, no-store"
+        word = Document(BytesIO(response.content))
+        assert draft["text"] in {paragraph.text for paragraph in word.paragraphs}
+        assert "July review" not in {paragraph.text for paragraph in word.paragraphs}
+        assert "Approved revision 2" in {paragraph.text for paragraph in word.paragraphs}
+        assert any("Calculated" in paragraph.text and "Reported" in paragraph.text for paragraph in word.paragraphs)
+        links = [link.url for paragraph in word.paragraphs for link in paragraph.hyperlinks]
+        assert links == [src["url"] for src in cited["sources"]]
+        assert fresh_client.get("/memo/export?version=3", headers=reviewer).status_code == 409
+
+    draft["text"] = "New revision"
+    edited = change(analyst, "save", 4, **draft).json()
+    assert edited["status"] == "draft"
+    assert edited["revision"] == 3
+    assert edited["history"][-1]["status"] == "approved"
+    assert client.get("/memo/export?version=4", headers=reviewer).status_code == 409
