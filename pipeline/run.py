@@ -241,7 +241,8 @@ def step_refresh():
     file into the compressed store (pipeline.rebuild). Each is added to the manifest; a loan file that takes the place
     of an earlier one for the same month says so ("replaces"), and the earlier file and its Parquet are kept.
     A file that cannot be downloaded now is logged and skipped; the next run tries it again, because it is still
-    missing. Returns (reports, loan files, failures).
+    missing. Returns (reports, loan files, failures); `python -m pipeline.run refresh` then exits with code 1 when
+    any file was not downloaded, after trying all the others.
     Then run `python -m pipeline.rebuild` (converts and checks the new loan files) and `python -m pipeline.evidence`."""
     from . import edgar, rebuild
     lay = rebuild.Layout()
@@ -310,9 +311,11 @@ def step_daily():
       4. check every month's numbers against its report again (pipeline.evidence). Every month, not only new ones:
          the app serves one run at a time (one run_id and check time for all rows), and a new month can change the
          explanation of the month before it (a loan whose payments were extended shows in the next month's file).
-    If SEC cannot be reached for any trust (SEC or our connection is down), steps 2-4 are skipped: the last results
-    keep their check time, so after 24 hours the app says they may be out of date, instead of calling numbers fresh
-    that nobody compared with SEC that day. If only some trusts fail, the run goes on for the others.
+    If SEC cannot be reached for any trust (SEC or our connection is down), steps 2-4 are skipped. If something else
+    fails (one trust's SEC list, its planning, a download or a loan file check), steps 2 and 3 still run for the rest,
+    but step 4 is skipped. Either way the last published results keep their check time, so after 24 hours the app says
+    they may be out of date, instead of calling numbers fresh that nobody compared with SEC that day (the app reads
+    one check time for every trust). The next run in which everything works publishes new results.
     Appends one record to data/state/daily/runs.jsonl and returns it. "ok" is False when anything failed; the command
     then exits with code 1, so the timer can raise an alert. Each failed file or month is tried again on the next run.
     A second run with nothing new on SEC downloads nothing and changes only the check time."""
@@ -375,14 +378,19 @@ def step_daily():
                                 "(see data/state/rebuild/months.jsonl)")
         except Exception as e:
             problems.append(f"convert step stopped: {e}")
-        try:                                                         # 4. evidence, every month
-            if rebuild.plan():
-                ev = evidence.run()
-                rec["evidence"] = {k: v for k, v in ev.items() if k == "months" or k.endswith(" months")}
-            else:
-                problems.append("no loan files yet, so no evidence was written")
-        except Exception as e:
-            problems.append(f"evidence step stopped: {e}")
+        if problems:                                                 # 4. evidence, every month: only after a full check
+            problems.append("evidence not published: the last published results keep their check time, so after 24 "
+                            "hours the app calls them out of date. New results are published only when every trust's "
+                            "SEC list, planning, downloads and loan file checks work in the same run")
+        else:
+            try:
+                if rebuild.plan():
+                    ev = evidence.run()
+                    rec["evidence"] = {k: v for k, v in ev.items() if k == "months" or k.endswith(" months")}
+                else:
+                    problems.append("no loan files yet, so no evidence was written")
+            except Exception as e:
+                problems.append(f"evidence step stopped: {e}")
 
     rec.update(finished_utc=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                seconds=round(time.time() - t0, 1), ok=not problems)
@@ -399,11 +407,20 @@ STEPS = {"cohort": step_cohort, "plan": step_plan, "ingest": step_ingest, "loss-
 EXTRA = {"trusts": step_trusts, "relabel": step_relabel, "gold": step_gold, "replan": step_replan,
          "refresh": step_refresh, "daily": step_daily}
 
-if __name__ == "__main__":
-    which = sys.argv[1] if len(sys.argv) > 1 else "all"
+
+def main(argv):
+    """Run the steps named in argv[0] (comma-separated; none or "all" = every step in STEPS) and return the exit
+    code: 1 when `daily` had a problem or `refresh` could not download a file, so the timer or a shell chain such as
+    `refresh && python -m pipeline.rebuild` stops there; otherwise 0."""
+    which = argv[0] if argv else "all"
     allsteps = {**STEPS, **EXTRA}
     for name in (STEPS if which == "all" else which.split(",")):
         log.info("=== step %s", name)
         out = allsteps[name]()
-        if name == "daily" and not out["ok"]:
-            sys.exit(1)
+        if (name == "daily" and not out["ok"]) or (name == "refresh" and out[2]):
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
