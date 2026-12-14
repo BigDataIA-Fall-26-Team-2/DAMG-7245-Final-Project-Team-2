@@ -20,11 +20,18 @@ SHORT = ["Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sept", "Sep", "Oct", 
 MONTH = re.compile(r"\b(" + "|".join([m.capitalize() for m in MONTHS] + SHORT) + r")\b\.?(?:\s+(\d{4}))?")
 SINCE = re.compile(r"\b(?:since|from|after)\s+(?:the end of\s+)?$", re.I)   # "since June": June to the memo month
 TRUST = re.compile(r"\b(CarMax|Santander(?: Drive)?|Ally|AmeriCredit)\b(?:\s+(?:Auto Owner Trust\s+)?(\d{4}-\d+))?", re.I)
-# Days-late phrases are removed before values are read: "more than 30 days", "31-60 days",
-# "31 to 60 days", "30+ days". Assumption: "30+ days past due" is read as the approved late
-# measure (more than 30 days past due), as memos use "30+" for it; strictly, 30+ also includes day 30.
-DAYS = re.compile(r"\b(?:(?:more than|less than|at least|over)\s+)?\d+(?:\s*\+|\s*(?:-|–|to)\s*\d+)?\s*days?\b", re.I)
-BUCKET = re.compile(r"\b\d+\s*(?:-|–|to)\s*\d+\s*days?\b", re.I)   # one aging bucket: not an approved measure
+# Days-late phrases. Each one is checked against the approved definition (more than 30 days past
+# due) before it is removed, so its digits are not read as values. Approved: "more than / over /
+# above / greater than 30 days", "30+ days", "31+ days", "at least 31 days". Anything else ("more
+# than 60 days", "less than 30 days", "31-60 days", a plain "60 days") is a different population:
+# no approved measure, so insufficient evidence (PR #35 review). Assumption: "30+ days past due" is
+# read as the approved measure, as memos use "30+" for it; strictly, 30+ also includes day 30.
+DAYS = re.compile(r"\b(?:(more than|greater than|over|above|at least|less than|fewer than|under|below)\s+)?"
+                  r"(\d+)(\s*\+)?(?:\s*(?:-|–|to)\s*(\d+))?\s*days?\b", re.I)
+# A direction word right after a negation: "did not increase", "didn't rise", "no increase",
+# "has not risen". The claim is then that the measure did NOT move that way.
+NEGATION = re.compile(r"(?:\b(?:not|never|no)|n't)\s+(?:\w+\s+)?$", re.I)
+ANY_NEGATION = re.compile(r"\b(?:not|never|no|neither|nor)\b|n't\b", re.I)
 # A bare year after "in/of/during/for" ("rose in 2022") is not a value; "rose to 2000" keeps its 2000.
 YEAR = re.compile(r"\b(in|of|during|for)\s+(?:19|20)\d{2}\b(?![\d,]|\.\d|\s*%)", re.I)
 NOT_DIRECTION = re.compile(r"\b(?:made|ended) up\b", re.I)   # "made up 5.98%", "ended up at 1,335": a level
@@ -89,6 +96,20 @@ def sentence_numbers(sentence: str) -> set[Decimal]:
     return {_number(m) for m in NUMBER.finditer(sentence)}
 
 
+def approved_days(m: re.Match) -> bool:
+    """Whether one DAYS phrase means the approved population: more than 30 days past due."""
+    qualifier, n, plus, upper = (m.group(1) or "").lower(), int(m.group(2)), m.group(3), m.group(4)
+    if upper:                                         # a range such as 31-60 days: one aging bucket
+        return False
+    return ((qualifier in ("more than", "greater than", "over", "above") and n == 30)
+            or (not qualifier and plus and n in (30, 31)) or (qualifier == "at least" and n == 31))
+
+
+def unapproved_days(sentence: str) -> re.Match | None:
+    """The first days-late phrase that is not the approved definition, if any."""
+    return next((m for m in DAYS.finditer(sentence) if not approved_days(m)), None)
+
+
 def is_memo_trust(name: str, ctx: MemoContext) -> bool:
     """A trust named in a sentence is the memo's trust when it names the memo's lender and either no
     series or the memo's series ("Santander's late share" in a Santander 2019-1 memo)."""
@@ -127,7 +148,10 @@ def _read(sentence: str, ctx: MemoContext) -> StructuredClaim | None:
         quoted.append(t.group(0))
 
     # Measure, checked from most to least specific.
-    if hit(OUT_OF_SCOPE) or hit(NOT_APPROVED) or hit(BUCKET):
+    other_days = unapproved_days(s)
+    if other_days:
+        quoted.append(other_days.group(0))
+    if other_days or hit(OUT_OF_SCOPE) or hit(NOT_APPROVED):
         return StructuredClaim(trust=trust, cik=cik, measure=None, kind="level", quoted_words=quoted, source="rules")
     if POOL.search(s) and not LATE.search(s):
         quoted.append(POOL.search(s).group(0))
@@ -169,8 +193,17 @@ def _read(sentence: str, ctx: MemoContext) -> StructuredClaim | None:
     if sum(bool(x) for x in (up, down, flat)) > 1:
         return None
     direction = "up" if up else "down" if down else "flat" if flat else None
+    negated = False
     if direction:
-        quoted.append((up or down or flat).group(0))
+        word = up or down or flat
+        neg = NEGATION.search(rest[:word.start()])
+        if neg:                                   # "did not increase": NOT up, never silently "up"
+            negated = True
+            quoted.append(neg.group(0).strip())
+            rest = rest[:neg.start()] + " " + rest[neg.end():]
+        quoted.append(word.group(0))
+    if ANY_NEGATION.search(rest):
+        return None                               # a "not" the rules cannot place: left to the model
 
     # Value and unit. Two values ("from 5.7598% to 5.9794%") are left to the model.
     values = list(NUMBER.finditer(rest))
@@ -193,6 +226,8 @@ def _read(sentence: str, ctx: MemoContext) -> StructuredClaim | None:
         to_level = bool(TO_LEVEL.search(rest))
     if bound and value is None:
         return None
+    if negated and value is not None:
+        return None                               # "did not rise by 4": left to the model
 
     if direction:
         if len(months) > 2:
@@ -205,7 +240,7 @@ def _read(sentence: str, ctx: MemoContext) -> StructuredClaim | None:
             to = months[0] if months else ctx.period
             frm = _shift(to, -1)
         return StructuredClaim(trust=trust, cik=cik, measure=measure, kind="change", from_period=frm, to_period=to,
-                               direction=direction, value=value, unit=unit, bound=bound,
+                               direction=direction, negated=negated, value=value, unit=unit, bound=bound,
                                change_value="new_level" if to_level else "size",
                                quoted_words=quoted, source="rules")
     if value is not None:

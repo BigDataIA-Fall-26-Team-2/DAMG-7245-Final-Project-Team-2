@@ -45,6 +45,10 @@ def check_model_claim(mc: ModelClaim | None, sentence: str, ctx: MemoContext) ->
     if mc is None:
         return None, "an answer step needs the claim field"
     fields = mc.model_dump()
+    other_days = rules.unapproved_days(sentence)
+    if other_days and fields["measure"] is not None:
+        return None, (f"'{other_days.group(0)}' is not the approved late definition (more than 30 days past "
+                      "due); use measure null")
     if fields["value"] is not None:
         try:
             fields["value"] = Decimal(fields["value"])

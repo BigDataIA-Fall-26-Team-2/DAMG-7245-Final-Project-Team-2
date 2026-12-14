@@ -33,6 +33,8 @@ class StructuredClaim(BaseModel):
     from_period: str | None = None     # for a change claim
     to_period: str | None = None
     direction: Literal["up", "down", "flat"] | None = None
+    # "did not increase": the claim says the measure did NOT move in `direction` (PR #35 review).
+    negated: bool = False
     # A level, or for a change claim the size of the change. Kept with the digits the sentence
     # used ("5.98" stays 5.98, "$14.0 million" is 1.40E+7), since claims are checked at that precision.
     value: Decimal | None = Field(default=None, ge=0)
@@ -68,6 +70,8 @@ class StructuredClaim(BaseModel):
                 raise ValueError("a change claim needs from_period and to_period")
         if self.from_period and self.to_period and self.from_period >= self.to_period:
             raise ValueError("from_period must be before to_period")
+        if self.negated and (self.kind != "change" or self.direction is None or self.value is not None):
+            raise ValueError("a negated claim is a change claim with a direction and no value")
         if self.bound and self.value is None:
             raise ValueError("a bound needs a value")
         if self.change_value == "new_level" and (self.kind != "change" or self.direction is None

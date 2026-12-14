@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from .schemas import MemoContext
 
-PROMPT_VERSION = "claim-extract-v3"     # v3: tool-calling steps (AgentStep); v2: unit "loans"
+PROMPT_VERSION = "claim-extract-v4"     # v4: negated, days-late thresholds; v3: AgentStep; v2: "loans"
 MAX_SENTENCE_CHARS = 1000
 TOOLS = ("get_measures", "get_evidence", "get_definition")
 
@@ -44,11 +44,15 @@ Claim fields:
 - measure: "late_count" (number of loans more than 30 days past due), "late_balance" (dollars owed \
 on those loans), "late_share" (late balance as a percent of the pool balance), "delinquency" (the \
 sentence says delinquency got better or worse without saying which of the three), or null if the \
-sentence makes no claim about these measures (opinions, forecasts, advice, other measures).
+sentence makes no claim about these measures (opinions, forecasts, advice, other measures). Late \
+means more than 30 days past due: a sentence about another group (more than 60 or 90 days, less \
+than 30 days, 31-60 days) gets measure null.
 - kind: "level" (a value in one month) or "change" (a move between two months).
 - period: the month of a level, YYYY-MM. Null for a change.
 - from_period, to_period: the two months of a change, YYYY-MM, from_period earlier. Null for a level.
 - direction: "up", "down" or "flat" for a change; null for a level.
+- negated: true when the sentence says the measure did NOT move that way ("did not increase" is \
+direction "up", negated true); otherwise false. A negated claim has no value.
 - value: the number the sentence states, as a plain decimal string with no commas, $ or % \
 ("1335", "14018770.88", "5.98"). Write it with the digits the sentence uses. "$14.0 million" is \
 "14000000". Null if the sentence states no number. Never a number from a tool result.
@@ -76,6 +80,7 @@ class ModelClaim(BaseModel):
     from_period: str | None
     to_period: str | None
     direction: Literal["up", "down", "flat"] | None
+    negated: bool
     value: str | None
     unit: Literal["loans", "USD", "percent", "points"] | None
     change_value: Literal["size", "new_level"]

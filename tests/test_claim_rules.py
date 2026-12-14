@@ -237,9 +237,11 @@ def test_the_verb_may_is_not_the_month_may():
     assert (c.from_period, c.to_period) == ("2022-06", "2022-07")
 
 
-def test_less_than_30_days_is_not_a_direction():
+def test_a_sentence_naming_another_days_late_group_is_not_read_as_late_count():
+    """It names loans less than 30 days late; the rules do not guess which group a number is about
+    (PR #35 review: other thresholds are not the approved measure)."""
     c = read("Loans less than 30 days late are not counted; 1,335 loans were over 30 days late in July.", CTX)
-    assert (c.kind, c.direction, c.value) == ("level", None, Decimal(1335))
+    assert c.measure is None and "less than 30 days" in c.quoted_words
 
 
 # ---------- PR #35 review (Guna): sentences the rules got wrong ----------
@@ -353,3 +355,69 @@ def test_decide_never_raises_on_a_claim_without_months(store):
         bad = StructuredClaim.model_construct(trust="CarMax 2019-1", measure="late_count",
                                               source="llm", **kw)
         assert decide(bad, CTX, store).verdict == "insufficient_evidence"
+
+
+# ---------- PR #35 review (Lokesh): negation and days-late thresholds ----------
+# CarMax July 2022: late count rose (1,331 -> 1,335), late balance fell, late share rose.
+
+@pytest.mark.parametrize("sentence, expected", [
+    ("The number of late loans did not increase in July 2022.", "contradicted"),   # the exact review sentences
+    ("The late balance did not fall in July 2022.", "contradicted"),
+    ("The number of late loans increased in July 2022.", "supported"),            # positive controls
+    ("The late balance fell in July 2022.", "supported"),
+    ("The late balance didn't rise in July 2022.", "supported"),                  # variants
+    ("There was no increase in late loans in July 2022.", "contradicted"),
+    ("The late share has not fallen since June.", "supported"),
+    ("The number of late loans did not decrease in July 2022.", "supported"),
+    ("Delinquency did not improve in July 2022.", "ambiguous"),                   # the three measures disagree
+])
+def test_negated_direction_is_checked_not_dropped(store, sentence, expected):
+    assert verdict(sentence, store) == expected
+
+
+def test_negation_is_read_as_not_that_direction():
+    c = read("The number of late loans did not increase in July 2022.", CTX)
+    assert (c.measure, c.direction, c.negated, c.value) == ("late_count", "up", True, None)
+    assert "not" in c.quoted_words and "increase" in c.quoted_words
+
+
+@pytest.mark.parametrize("sentence", [
+    "Late loans did not rise by 4 in July 2022.",            # a negated change with a size
+    "The late share was not 5.98% in July 2022.",            # a negated level
+    "Late loans rose but not by much in July 2022.",          # a "not" the rules cannot place
+])
+def test_negation_the_rules_cannot_place_goes_to_the_model(sentence):
+    assert read(sentence, CTX) is None
+
+
+@pytest.mark.parametrize("sentence", [
+    "Loans more than 60 days late totalled 1,335 in July 2022.",     # the exact review sentence
+    "Loans more than 90 days late rose in July 2022.",
+    "Loans over 90 days past due fell in July 2022.",
+    "Loans less than 30 days late fell in July 2022.",
+    "Loans 60 days late rose in July 2022.",
+    "Loans 61-90 days late totalled 300 in July 2022.",
+    "Loans at least 60 days late rose in July 2022.",
+])
+def test_other_days_late_groups_are_not_the_approved_measure(store, sentence):
+    c = read(sentence, CTX)
+    assert c.measure is None
+    assert decide(c, CTX, store).verdict == "insufficient_evidence"
+
+
+@pytest.mark.parametrize("sentence", [
+    "Loans more than 30 days late totalled 1,335 in July 2022.",     # the positive control
+    "Loans over 30 days late rose in July 2022.",
+    "Loans 30+ days past due rose in July.",
+    "Loans 31+ days past due rose in July 2022.",
+    "Loans at least 31 days late rose in July 2022.",
+])
+def test_the_approved_threshold_is_still_late_count(store, sentence):
+    assert read(sentence, CTX).measure == "late_count" and verdict(sentence, store) == "supported"
+
+
+def test_a_negated_claim_needs_a_direction_and_no_value():
+    with pytest.raises(ValidationError):
+        claim(negated=True, value=Decimal(4), unit="loans")
+    with pytest.raises(ValidationError):
+        claim(negated=True, direction=None)

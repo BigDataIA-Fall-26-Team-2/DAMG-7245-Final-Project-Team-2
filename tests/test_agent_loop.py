@@ -33,7 +33,7 @@ def tools(*calls):
 
 def answer(**fields):
     base = dict(trust="CarMax 2019-1", measure=None, kind="level", period=None, from_period=None, to_period=None,
-                direction=None, value=None, unit=None, change_value="size", bound=None, quoted_words=[])
+                direction=None, negated=False, value=None, unit=None, change_value="size", bound=None, quoted_words=[])
     claim = ModelClaim(**{**base, **GOOD, **fields})
     return FakeModel.reply(AgentStep(action="answer", tool_calls=[], claim=claim, clarifying_question=None))
 
@@ -172,3 +172,24 @@ def test_numbers_are_not_allowed_in_a_clarifying_question(store, question, ok):
     fake = FakeModel([clarify(question), clarify("Which measure do you mean?")])
     r = run_agent("Delinquency moved.", CTX, store, fake)
     assert r.clarifying_question == (question if ok else "Which measure do you mean?")
+
+
+# ---------- PR #35 review: the model path keeps the same rules ----------
+
+def test_model_cannot_map_another_days_late_group_to_late_count(store):
+    sentence = "Loans more than 60 days late kept climbing over the summer."   # rules leave it to the model
+    late_count = answer(measure="late_count", quoted_words=["Loans"], kind="change")
+    fake = FakeModel([late_count, late_count])
+    r = run_agent(sentence, CTX, store, fake)
+    assert r.claim is None and r.reason == "invalid_answer"
+    assert "not the approved late definition" in fake.calls[1]["messages"][-1]["content"]
+    fake = FakeModel([late_count, answer(measure=None, kind="level", quoted_words=["Loans"], direction=None,
+                                         from_period=None, to_period=None)])
+    assert run_agent(sentence, CTX, store, fake).claim.measure is None
+
+
+def test_model_can_return_a_negated_claim(store):
+    sentence = "Late loans, contrary to reports, did not keep rising from June to July 2022."
+    fake = FakeModel([answer(measure="late_count", negated=True, quoted_words=["Late loans", "did not keep rising"])])
+    r = run_agent(sentence, CTX, store, fake)
+    assert r.claim.negated and r.claim.direction == "up"

@@ -100,6 +100,12 @@ def decide(claim: StructuredClaim, ctx: MemoContext, store: EvidenceStore) -> Cl
 
     if claim.measure == "delinquency":              # names no measure: all three must move the same way
         moves = {_direction(values[(m, claim.from_period)], values[(m, claim.to_period)]) for m in measures}
+        if claim.negated:                           # "delinquency did not rise": true only if none rose
+            if claim.direction not in moves:
+                return done("supported")
+            if moves == {claim.direction}:
+                return done("contradicted", f"All three late-loan measures went {claim.direction}. ")
+            return done("ambiguous", "The three late-loan measures moved in different directions. ")
         if len(moves) > 1:
             return done("ambiguous", "The three late-loan measures moved in different directions. ")
         return done("supported" if claim.direction in moves else "contradicted")
@@ -111,6 +117,10 @@ def decide(claim: StructuredClaim, ctx: MemoContext, store: EvidenceStore) -> Cl
 
     before, after = values[(m, claim.from_period)], values[(m, claim.to_period)]
     diff, direction = after - before, _direction(before, after)
+    if claim.negated:                               # "did not increase": any direction but that one
+        if direction == claim.direction:
+            return done("contradicted", f"The {m} went {direction}. ")
+        return done("supported", f"The {m} went {direction}, not {claim.direction}. ")
     if claim.direction and claim.direction != direction:
         return done("contradicted", f"The {m} went {direction}, not {claim.direction}. ")
     if claim.value is None:

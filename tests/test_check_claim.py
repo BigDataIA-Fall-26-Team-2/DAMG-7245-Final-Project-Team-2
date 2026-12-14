@@ -21,7 +21,7 @@ def store(evidence_records):
 
 def answer(**fields):
     base = dict(trust="CarMax 2019-1", measure="late_share", kind="change", period=None, from_period="2022-06",
-                to_period="2022-07", direction="up", value=None, unit=None, change_value="size", bound=None,
+                to_period="2022-07", direction="up", negated=False, value=None, unit=None, change_value="size", bound=None,
                 quoted_words=["late share", "rose"])
     return FakeModel.reply(AgentStep(action="answer", tool_calls=[], claim=ModelClaim(**{**base, **fields}),
                                      clarifying_question=None))
@@ -95,3 +95,30 @@ def test_no_model_or_a_stopped_agent_means_manual_review(store):
     assert r.manual_review and r.source == "none" and "no model" in r.verdict.reason
     r = check_claim(TWO_VALUES, CTX, store, model=FakeModel([answer(quoted_words=["x"]), answer(quoted_words=["x"])]))
     assert r.manual_review and "invalid_answer" in r.verdict.reason and r.suggested_wording is None
+
+
+# ---------- PR #35 review (Lokesh), end to end ----------
+
+@pytest.mark.parametrize("sentence", [
+    "The number of late loans did not increase in July 2022.",
+    "The late balance did not fall in July 2022.",
+    "Loans more than 60 days late totalled 1,335 in July 2022.",
+    "Loans more than 90 days late rose in July 2022.",
+    "Loans less than 30 days late fell in July 2022.",
+])
+def test_review_sentences_are_never_supported(store, sentence):
+    assert check_claim(sentence, CTX, store).verdict.verdict != "supported"
+
+
+def test_a_contradicted_negation_gets_the_measured_fact(store):
+    r = check_claim("The number of late loans did not increase in July 2022.", CTX, store)
+    assert r.verdict.verdict == "contradicted"
+    assert r.suggested_wording == ("The number of loans more than 30 days late rose from 1,331 in June 2022 "
+                                   "to 1,335 in July 2022.")
+
+
+def test_positive_controls_end_to_end(store):
+    assert check_claim("The number of late loans increased in July 2022.", CTX, store).verdict.verdict == "supported"
+    assert check_claim("The late balance fell in July 2022.", CTX, store).verdict.verdict == "supported"
+    assert check_claim("Loans more than 30 days late totalled 1,335 in July 2022.", CTX, store).verdict.verdict \
+        == "supported"

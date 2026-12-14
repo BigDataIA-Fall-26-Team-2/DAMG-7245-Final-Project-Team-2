@@ -35,7 +35,7 @@ def store(evidence_records):
 def answer(stop_reason="end_turn", input_tokens=1000, output_tokens=100, **fields):
     """A scripted Reply: an answer step carrying a ModelClaim; omitted fields are null/defaults."""
     base = dict(trust="CarMax 2019-1", measure=None, kind="level", period=None, from_period=None,
-                to_period=None, direction=None, value=None, unit=None, change_value="size",
+                to_period=None, direction=None, negated=False, value=None, unit=None, change_value="size",
                 bound=None, quoted_words=[])
     step = AgentStep(action="answer", tool_calls=[], claim=ModelClaim(**{**base, **fields}), clarifying_question=None)
     return FakeModel.reply(step, input_tokens=input_tokens, output_tokens=output_tokens, stop_reason=stop_reason)
@@ -189,7 +189,7 @@ def test_fake_model_and_a_missing_key_never_import_the_sdk():
             "check_claim('The late share of the pool rose from 5.7598% to 5.9794%.', CARMAX, s,\n"
             "    model=FakeModel([FakeModel.reply(AgentStep(action='answer', tool_calls=[], clarifying_question=None,\n"
             "        claim=ModelClaim(trust='CarMax 2019-1', measure=None, kind='level', period=None,\n"
-            "        from_period=None, to_period=None, direction=None, value=None, unit=None,\n"
+            "        from_period=None, to_period=None, direction=None, negated=False, value=None, unit=None,\n"
             "        change_value='size', bound=None, quoted_words=[])))]))\n"
             "check_claim('The late share of the pool rose from 5.7598% to 5.9794%.', CARMAX, s,\n"
             "    model=AnthropicModel)\n"
