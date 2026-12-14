@@ -2,10 +2,10 @@ name: Tests
 
 on:
   push:
-    paths: ["athena/**", "validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
+    paths: ["athena/**", "validation/**", "contracts/**", "pipeline/**", "agent/**", "api/**", "tests/**", "data/reference/**",
             "environment.yml", ".github/workflows/validation-tests.yml"]
   pull_request:
-    paths: ["athena/**", "validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
+    paths: ["athena/**", "validation/**", "contracts/**", "pipeline/**", "agent/**", "api/**", "tests/**", "data/reference/**",
             "environment.yml", ".github/workflows/validation-tests.yml"]
 
 jobs:
@@ -20,7 +20,8 @@ jobs:
       - name: Install (the same packages as environment.yml)
         run: >
           pip install pandas pyarrow "pydantic>=2" duckdb scikit-learn statsmodels scipy pytest
-          fastapi uvicorn streamlit requests
+          fastapi httpx2 uvicorn streamlit requests boto3 sqlglot
+
       - name: Run all tests (contracts, pipeline, validation, claims)
         run: python -m pytest -q tests/
       - name: Run CarMax demo

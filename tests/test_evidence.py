@@ -213,11 +213,34 @@ def test_evaluate_other_month_is_held(tmp_path):
     assert all(r.computed_value is None for r in rows)                    # a failed gate: no totals are used
 
 
-def test_evaluate_empty_pool_in_report_explains(tmp_path):
-    n = E.measure([loan_file(tmp_path, CM_LOANS)])[("1", 1)]
+def test_an_empty_pool_alone_is_not_a_buy_back(tmp_path):
+    """PR #44 review (Lokesh): a report pool of $0 without a buy-back line does not show that the two files describe
+    different moments. A loan 45 days late owing $0 is still in the pool, so the loan file has 1 late loan and the
+    report 0: a real mismatch, and the month fails. Only the share has nothing to divide by."""
+    n = E.measure([loan_file(tmp_path, [loan(1, dq=45, bal="0.00")])])[("1", 1)]
     rows = E.evaluate(month_row(), n, fake_carmax("0", "0.00", "0.0000", "0.00"), {})
-    assert rows[0].status == E.NOT_RECONCILED and "empty pool" in rows[0].reason
-    assert rows[2].status == E.NO_EVIDENCE and "pool balance is $0" in rows[2].reason   # nothing to divide by
+    assert [(r.status, r.reason_code) for r in rows] == [
+        (E.NOT_RECONCILED, "VALUE_MISMATCH"), (E.RECONCILED, "EXACT"), (E.NO_EVIDENCE, "NOT_COMPARABLE")]
+    assert (rows[0].computed_value, rows[0].reported_value, rows[0].difference) == (Decimal(1), Decimal(0), Decimal(1))
+    assert not any("different moments" in r.reason for r in rows)
+    assert rows[2].reason == "the report's end-of-period pool balance is $0 (line 5): nothing to divide by"
+    assert E.month_status({r.measure: r.status for r in rows}) == E.FAILED
+
+
+def test_an_empty_pool_alone_keeps_a_hold(tmp_path):
+    """PR #44 review (Lokesh): with a $0 report pool and no buy-back line, a loan with an empty days-late field still
+    holds the month, and the hold reason is kept."""
+    n = E.measure([loan_file(tmp_path, [loan(1, dq=45, bal="100.00"), loan(2, bal="100.00")])])[("1", 1)]
+    rows = E.evaluate(month_row(), n, fake_carmax("0", "0.00", "0.0000", "0.00"), {})
+    assert [(r.status, r.reason_code) for r in rows[:2]] == [(E.HELD, "INPUT_INCOMPLETE")] * 2
+    assert all("1 loan(s) in the pool have an empty days-late field (they owe $100" in r.reason for r in rows[:2])
+    assert E.month_status({r.measure: r.status for r in rows}) == E.HELD
+
+
+def test_empty_pool_with_matching_numbers_is_still_reconciled(tmp_path):
+    n = E.measure([loan_file(tmp_path, [loan(1, dq=0, bal="0.00", zb="1")])])[("1", 1)]   # every loan has left
+    rows = E.evaluate(month_row(), n, fake_carmax("0", "0.00", "0.0000", "0.00"), {})
+    assert [r.status for r in rows[:2]] == [E.RECONCILED, E.RECONCILED]
 
 
 def test_evaluate_without_report_or_loan_file(tmp_path):
@@ -523,7 +546,7 @@ def test_evidence_records_round_trip_through_parquet(tmp_path):
     recs += E.evaluate(month_row(), E.measure([loan_file(tmp_path, CM_LOANS, seq=1)])[("1", 1)],
                        fake_carmax(*CM_REPORT), {})                                          # reconciled
     recs += E.evaluate(month_row(seq=2), E.measure([loan_file(tmp_path, CM_LOANS, seq=2)])[("1", 2)],
-                       fake_carmax("0", "0.00", "0.0000", "0.00"), {})                       # not_reconciled, no evidence
+                       fake_carmax("5", "3,400.60", "30.9128", "11,000.60"), {})             # not_reconciled
     recs += E.evaluate(month_row(seq=3), E.measure([loan_file(tmp_path, AB, seq=3)])[("1", 3)],
                        fake_carmax("2", "480.00", "48.0000", "1,000.00"), {})                # held, with diagnostics
     recs += E.evaluate(month_row(seq=4), None, None, {})                                     # no files at all
