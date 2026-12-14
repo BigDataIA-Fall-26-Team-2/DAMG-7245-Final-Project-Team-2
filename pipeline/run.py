@@ -8,7 +8,10 @@
   python -m pipeline.run loss-ingest     # certificates for those months
   python -m pipeline.run collect         # write gold tables (reconciliation, certificates)
   python -m pipeline.run all             # everything above in order
+  python -m pipeline.run replan          # plan the cohort again from SEC's list; show months whose files change
+  python -m pipeline.run refresh         # download what replan changed; then pipeline.rebuild, pipeline.evidence
 """
+import datetime as dt
 import json
 import logging
 import sys
@@ -178,10 +181,96 @@ def step_report():
     log.info("report written to reports/RESULTS.md")
 
 
+PLAN_KEYS = (("report", "cert_url"), ("loan file", "loan_url"))
+
+
+def plan_changes(cik, old, new):
+    """Months whose report or loan file differs between two plans of one trust (or that only one plan has)."""
+    old, new = {r["seq"]: r for r in old}, {r["seq"]: r for r in new}
+    out = []
+    for seq in sorted(set(old) | set(new)):
+        o, n = old.get(seq, {}), new.get(seq, {})
+        for what, key in PLAN_KEYS:
+            if o.get(key) != n.get(key):
+                why = n.get("report_from") if what == "report" else n.get("loan_rule")
+                out.append({"cik": str(cik), "seq": seq, "period": n.get("period") or o.get("period"), "what": what,
+                            "old": o.get(key), "new": n.get(key), "why": why})
+    return out
+
+
+def step_replan():
+    """Plan every cohort trust again from SEC's list of filings, using the month each filing covers and corrected
+    reports. Writes the new plans, keeps the old ones in data/state/plans_before_replan/<run id>/, and lists every
+    month whose report or loan file changes in data/state/replan_changes.csv. Downloads nothing (see refresh).
+    A month whose SEC index cannot be read now keeps its old plan row."""
+    keep = config.STATE / "plans_before_replan" / config.RUN_ID
+    changes = []
+    for cik in _cohort().cik:
+        old = discover.load_plan(cik) or []
+        rows = discover.plan_trust(cik)
+        before = {r["seq"]: r for r in old}
+        for r in rows:
+            if r.get("error"):
+                log.warning("replan %s seq %03d: SEC could not be read now (%s); %s", cik, r["seq"], r["error"],
+                            "kept the old plan row; run replan again later" if r["seq"] in before else "no old row")
+        rows = [before[r["seq"]] if r.get("error") and r["seq"] in before else r for r in rows]
+        changes += plan_changes(cik, old, rows)
+        if old:
+            keep.mkdir(parents=True, exist_ok=True)
+            (keep / f"plan_full_{cik}.json").write_text(json.dumps(old, indent=1))
+        discover.save_plan(cik, rows)
+    out = pd.DataFrame(changes, columns=["cik", "seq", "period", "what", "old", "new", "why"])
+    out.to_csv(config.STATE / "replan_changes.csv", index=False)
+    log.info("replan: %d changes (%d reports, %d loan files); old plans kept in %s\n%s", len(out),
+             int((out.what == "report").sum()), int((out.what == "loan file").sum()), keep,
+             out.to_string(index=False) if len(out) else "")
+    return out
+
+
+def step_refresh():
+    """Download what the plans now name but we do not have yet: a report into data/raw/<cik>/<accession>/, a loan
+    file into the compressed store (pipeline.rebuild). Each is added to the manifest; a loan file that takes the place
+    of an earlier one for the same month says so ("replaces"), and the earlier file and its Parquet are kept.
+    Then run `python -m pipeline.rebuild` (converts and checks the new loan files) and `python -m pipeline.evidence`."""
+    from . import edgar, rebuild
+    lay = rebuild.Layout()
+    have = {(m["cik"], m["seq"]): m for m in rebuild.plan()}
+    reports = loans = 0
+    for cik in _cohort().cik:
+        for r in discover.load_plan(cik) or []:
+            seq = int(r["seq"])
+            cert = config.RAW / str(cik) / str(r["tend_accession"]) / "ex991.htm"
+            if r.get("cert_url") and not cert.exists():
+                n, h = edgar.download(r["cert_url"], cert)
+                ingest._manifest({"cik": str(cik), "seq": seq, "kind": "ex99.1", "url": r["cert_url"], "bytes": n,
+                                  "sha256": h})
+                reports += 1
+            now = have.get((str(cik), seq))
+            if not r.get("loan_url") or (now and now["url"] == r["loan_url"]):
+                continue
+            m = {"cik": str(cik), "seq": seq, "url": r["loan_url"],
+                 "loan_accession": rebuild.accession_from_url(r["loan_url"])}
+            if now:
+                m["replaces"] = now["url"]
+            rec = rebuild.fetch(m, lay, expect_sha=False)
+            line = {"cik": str(cik), "seq": seq, "kind": "ex102", "url": r["loan_url"], "bytes": rec["bytes"],
+                    "sha256": rec["sha256"]}
+            if now:
+                line["replaces"] = now["url"]
+            ingest._manifest(line)
+            loans += 1
+            log.info("refresh %s seq %03d: loan file %s%s", cik, seq, m["loan_accession"],
+                     f" (replaces {now['loan_accession']})" if now else " (new month)")
+    log.info("refresh: %d reports and %d loan files downloaded; next: python -m pipeline.rebuild, then "
+             "python -m pipeline.evidence", reports, loans)
+    return reports, loans
+
+
 STEPS = {"cohort": step_cohort, "plan": step_plan, "ingest": step_ingest, "loss-plan": step_loss_plan,
          "loss-ingest": step_loss_ingest, "rereconcile": step_rereconcile, "collect": step_collect,
          "metrics": step_metrics, "loss-test": step_loss_test, "report": step_report}
-EXTRA = {"trusts": step_trusts, "relabel": step_relabel, "gold": step_gold}
+EXTRA = {"trusts": step_trusts, "relabel": step_relabel, "gold": step_gold, "replan": step_replan,
+         "refresh": step_refresh}
 
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
