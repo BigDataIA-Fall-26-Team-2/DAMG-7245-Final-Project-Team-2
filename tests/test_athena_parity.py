@@ -6,7 +6,6 @@ Run:  python -m pytest -q tests/test_athena_parity.py
 from decimal import Decimal
 
 import pytest
-import sqlglot
 
 from athena import fixture, parity as P
 from pipeline import evidence as E
@@ -41,6 +40,7 @@ def test_same_numbers_as_the_pipeline(files):
 
 
 def test_sql_is_portable_to_athena():
+    sqlglot = pytest.importorskip("sqlglot")   # CI installs it once PR #42 is merged
     text = P.sql("rtl_check.loan_month_fixture")
     sqlglot.parse_one(text, read="trino")                      # Athena's engine is Trino
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("--"))
