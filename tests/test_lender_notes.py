@@ -1,7 +1,10 @@
-"""Tests for the lender field-notes table (data/reference/lender_field_notes.csv, pipeline/lender_notes.py) and the
-one rule that uses it: AmeriCredit leaves the days-late field empty on repossessed cars (Ex. 103 item 3(f)(25)), so
-such a loan is known, not missing, and does not hold the month. Other lenders' notes do not say this, so an empty
-days-late field still holds their month.
+"""Tests for what the lenders' own documents say, and the rules that use it (pipeline/lender_notes.py):
+- the field-notes table (data/reference/lender_field_notes.csv): AmeriCredit leaves the days-late field empty on
+  repossessed cars (Ex. 103 item 3(f)(25)), so such a loan is known, not missing, and does not hold the month; other
+  lenders' notes do not say this, so an empty days-late field still holds their month;
+- each trust's prospectus rule for when a payment counts as missed (data/reference/trust_late_rules.csv), named in
+  every evidence record;
+- a report whose pool the seller bought back (end balance $0) is no comparable evidence, not a failure.
 Run:  .conda-env/python.exe -m pytest -q tests
 """
 from pipeline import config, lender_notes
@@ -58,3 +61,62 @@ def test_other_lenders_still_hold_a_repossessed_blank(tmp_path):
     for lender in ("Santander Drive", "Ally", "CarMax"):
         assert "1 loan(s) in the pool have an empty days-late field (they owe $900" in E._incomplete(n, lender)
     assert E._incomplete(n, "AmeriCredit") is None
+
+
+# ---------------------------------------------------------------- each trust's prospectus rule for a missed payment
+
+def test_every_cohort_trust_has_its_prospectus_rule():
+    from pipeline import discover
+    cohort = discover.select_cohort()
+    for cik, trust in zip(cohort.cik, cohort.trust):
+        r = lender_notes.late_rule(cik)
+        assert r, trust
+        assert r["trust"] in trust and r["lender"] == E.labels._lender(trust)
+        assert r["url"].startswith(f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/") and r["accession"]
+        assert bool(r["prospectus_says"]) == (r["lender"] != "Ally"), trust           # Ally's prospectus does not say
+        assert r["missed_payment"]
+    assert len(lender_notes._late_rules()) == len(cohort)
+
+
+def test_the_four_lenders_rules_in_their_own_words():
+    says = {cik: lender_notes.late_rule(cik)["prospectus_says"] for cik in ("1765880", "1762278", "1825300", "1765910")}
+    assert "at least 90% of a scheduled" in says["1765880"]                                          # AmeriCredit 2019-1
+    assert "more than $50" in says["1762278"] and "may change" not in says["1762278"]                # CarMax 2019-1
+    assert "may change this minimum payment requirement" in says["1825300"]                          # CarMax 2020-4
+    assert "the required portion of the scheduled payment" in says["1765910"]                        # Santander 2019-1
+    assert lender_notes.late_rule("1763799")["missed_payment"] == "not stated in the prospectus"     # Ally 2019-1
+
+
+def test_every_record_names_its_trusts_rule(tmp_path):
+    n = E.measure([loan_file(tmp_path, [loan(1, dq=31, bal="100.00")])])[("1", 1)]
+    known = E.evaluate(month_row(cik="1765880", trust=AMCAR), n, amcar_report(), {})
+    assert all("(AmeriCredit: less than 90% of a scheduled payment made by its due date; AmeriCredit Automobile "
+               "Receivables Trust 2019-1 prospectus, 424B5 filed 2019-03-07, https://www.sec.gov/" in r.definition
+               for r in known)
+    unknown = E.evaluate(month_row(cik="1", trust=AMCAR), n, amcar_report(), {})
+    assert all(r.definition.endswith("this trust's prospectus has not been read for it yet") for r in unknown)
+
+
+# ---------------------------------------------------------------- the seller bought back the pool
+
+BUYBACK = "{6} Seller’s Exercise of 10% Option {6} 127,981,001 "
+
+
+def test_a_bought_back_pool_is_not_a_failure(tmp_path):
+    """AmeriCredit 2019-1, Aug 2023: report line 6 shows the seller bought every remaining loan back and line 9 an end
+    balance of $0, while the loan file still lists loans: no comparable evidence, both values kept, the line quoted."""
+    n = E.measure([loan_file(tmp_path, [loan(1, dq=31, bal="100.00"), loan(2, dq=0)])])[("1", 1)]
+    rows = E.evaluate(month_row(trust=AMCAR), n, BUYBACK + amcar_report(count="0", balance="0", pool="0"), {})
+    assert [(r.status, r.reason_code) for r in rows] == [(E.NO_EVIDENCE, "NOT_COMPARABLE")] * 3
+    assert ('pool balance is $0 (line 36); line 6 "Seller’s Exercise of 10% Option": $127,981,001, while the loan '
+            "file still lists these loans") in rows[0].reason
+    assert "(our number 1, the report 0)" in rows[0].reason and rows[0].difference is None
+    assert 'line 6 "Seller’s Exercise of 10% Option": $127,981,001: nothing to divide by' in rows[2].reason
+    assert E.month_status({r.measure: r.status for r in rows}) == E.NO_EVIDENCE
+
+
+def test_a_zero_option_line_is_not_quoted(tmp_path):
+    n = E.measure([loan_file(tmp_path, [loan(1, dq=31, bal="100.00")])])[("1", 1)]
+    text = "{6} Seller’s Exercise of 10% Option {6} 0 " + amcar_report(count="0", balance="0", pool="0")
+    rows = E.evaluate(month_row(trust=AMCAR), n, text, {})
+    assert rows[0].status == E.NO_EVIDENCE and "Option" not in rows[0].reason

@@ -10,6 +10,15 @@ student has left the school", the empty rows are known. Without such a note they
 
 Columns: lender, field, item (Reg AB item number), notes_say (word for word), blank_means ("not stated" when the notes
 do not say), source (file and accession).
+
+A second table, data/reference/trust_late_rules.csv, keeps what each trust's prospectus (424B5, filed once before
+the trust's bonds are sold) says about WHEN a payment counts as missed. All four lenders count days late from the
+contract's due date, but each decides differently when a short payment makes a loan late (CarMax: more than $50
+short; AmeriCredit: less than 90% paid; Santander: "the required portion", amount not stated; Ally: not stated).
+Within one lender our numbers mean what its report means; across lenders "late" is not exactly the same thing, so
+every evidence record names its own trust's rule. One row per trust, because the rule can change between deals
+(CarMax 2020-4 adds that the servicer may change its $50 amount). Columns: cik, trust, lender, missed_payment (plain
+words), prospectus_says (word for word; empty when the prospectus does not say), filed, accession, url.
 """
 import csv
 from functools import lru_cache
@@ -21,6 +30,27 @@ from . import config
 def load(path=None):
     with open(path or config.LENDER_NOTES, encoding="utf-8", newline="") as f:
         return tuple(csv.DictReader(f))
+
+
+@lru_cache(maxsize=None)
+def _late_rules(path=None):
+    with open(path or config.LATE_RULES, encoding="utf-8", newline="") as f:
+        return {r["cik"]: r for r in csv.DictReader(f)}
+
+
+def late_rule(cik, path=None):
+    """This trust's row of trust_late_rules.csv, or None when nobody has read its prospectus yet."""
+    return _late_rules(path).get(str(cik).lstrip("0"))
+
+
+def late_rule_words(cik, path=None):
+    """One sentence for an evidence record: when a payment counts as missed for this trust, and where that is written."""
+    r = late_rule(cik, path)
+    if r is None:
+        return ("When a payment counts as missed is the lender's own rule; this trust's prospectus has not been read "
+                "for it yet")
+    return (f"When a payment counts as missed is the lender's own rule ({r['lender']}: {r['missed_payment']}; "
+            f"{r['trust']} prospectus, 424B5 filed {r['filed']}, {r['url']})")
 
 
 def note(lender, field, path=None):

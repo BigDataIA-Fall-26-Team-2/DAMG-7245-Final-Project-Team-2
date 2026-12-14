@@ -50,6 +50,14 @@ For every loan file of the cohort trusts (rebuild.plan(): one per trust-month), 
                                something else                                              FILING_MISSING /
                                                                                            LINE_NOT_FOUND /
                                                                                            NOT_COMPARABLE
+                               Also when the report describes an empty pool (end balance $0) while the loan file
+                               still lists loans and the numbers differ: the two describe the pool at different
+                               moments. Example: AmeriCredit 2019-1, Aug 2023, line 6 "Seller's Exercise of 10% Option"
+                               $127,981,001, end balance $0 (the seller bought back every remaining loan). Both
+                               values are kept; the reason quotes the report line.
+     Every record's definition names its own trust's rule for when a payment counts as missed, from its prospectus
+     (pipeline/lender_notes.py, data/reference/trust_late_rules.csv): the lenders differ, so "late" at one lender is
+     not exactly "late" at another.
      The late share also records what it was divided by: the amount, the report line it came from, whether that is a
      start-of-month or end-of-month balance (and which one the report's own percent uses), and whether the loan
      file's own pool balance agrees with it.
@@ -106,7 +114,7 @@ from contracts.evidence import NO_COMPARABLE_EVIDENCE as NO_EVIDENCE
 from . import certs, config, discover, labels, lender_notes
 from .rebuild import plan as loan_files
 
-RULES_VERSION = "rules-v2.e7"     # docs/validation_spec.md rules-v2; e7 = seventh revision of this step's code rules
+RULES_VERSION = "rules-v2.e8"     # docs/validation_spec.md rules-v2; e8 = eighth revision of this step's code rules
 LOANS = config.CURATED / "loan_month_v2"
 OUT = config.CURATED / "evidence"
 EVIDENCE = OUT / "evidence.parquet"
@@ -512,6 +520,20 @@ def _period(period_end):
     return f"{yyyy}-{mm}"
 
 
+POOL_ENDED = re.compile(r"\{(\d+)\}\s*([^{}]*?(?:Option|Optional Purchase|Clean[- ]?up|Redemption)[^{}]*?)\s*\{\1\}"
+                        r"\s*\$?\s*([\d,]+(?:\.\d+)?)", re.I)
+
+
+def _empty_pool(pool, report_text):
+    """Why the report's pool is empty, in its own words: the $0 end balance, and the line that ended the pool when the
+    report prints one with an amount above $0 (AmeriCredit: {6} "Seller's Exercise of 10% Option")."""
+    words = "the report's end-of-period pool balance is $0" + (f" (line {pool['line']})" if pool.get("line") else "")
+    for m in POOL_ENDED.finditer(report_text or ""):
+        if Decimal(m.group(3).replace(",", "")) > 0:
+            return f'{words}; line {m.group(1)} "{m.group(2).strip()}": ${m.group(3)}'
+    return words
+
+
 def _gate(numbers, report_text, report_month):
     """Month-level checks, in the order of docs/validation_spec.md 5.1 -> (status, reason_code, reason) or None."""
     if numbers is None:
@@ -615,6 +637,7 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
     known_blanks = _repossessed_blanks(numbers, lender) if numbers is not None and gate is None else None
     rep = read_report(month.get("trust"), report_text) if report_text is not None else {}
     pool = rep.get("pool_balance")
+    missed = lender_notes.late_rule_words(month["cik"])
     ours = {}
     if numbers is not None and gate is None:          # a failed gate: no totals are used (validation spec 5.1)
         ours["late_count"] = Decimal(numbers["late_count"])
@@ -673,21 +696,25 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
         elif k not in ours:
             tol = diff = None
             if pool:
-                status, code, reason = NO_EVIDENCE, "NOT_COMPARABLE", "the report's pool balance is $0: nothing to divide by"
+                status, code, reason = NO_EVIDENCE, "NOT_COMPARABLE", f"{_empty_pool(pool, report_text)}: nothing to divide by"
             else:
                 status, code, reason = NO_EVIDENCE, "LINE_NOT_FOUND", "the report prints no pool balance to divide by"
         else:
             status, reason, tol, diff = compare(k, ours[k], r)
             code = reason_code(status, r, diff)
+            blanks = ""
             if known_blanks and k != "late_share":
                 n_rep, b_rep, note = known_blanks
-                reason += (f"; {n_rep} loan(s) in the pool (owing ${_s(b_rep)}) have an empty days-late field and are "
-                           f"marked repossessed: {lender}'s own notes ({note['source'].split(' in ')[0]}, item "
-                           f"{note['item']}) say the field is empty when the car was repossessed, so they are known and "
-                           "not counted as late")
-            if status == NOT_RECONCILED and pool and pool["value"] == 0:
-                reason += ("; the report shows an empty pool (end balance $0, e.g. the seller bought back the remaining "
-                           "loans) while the loan file still lists these loans as in the pool")
+                blanks = (f"; {n_rep} loan(s) in the pool (owing ${_s(b_rep)}) have an empty days-late field and are "
+                          f"marked repossessed: {lender}'s own notes ({note['source'].split(' in ')[0]}, item "
+                          f"{note['item']}) say the field is empty when the car was repossessed, so they are known and "
+                          "not counted as late")
+            if status == NOT_RECONCILED and pool and pool["value"] == 0:   # e.g. the seller bought back the pool
+                status, code, tol, diff = NO_EVIDENCE, "NOT_COMPARABLE", None, None
+                reason = (f"{_empty_pool(pool, report_text)}, while the loan file still lists these loans as in the "
+                          f"pool: the two describe the pool at different moments, so they cannot be compared "
+                          f"(our number {_s(ours[k])}, the report {_s(r['value'])})")
+            reason += blanks
             if incomplete and status != NO_EVIDENCE:  # spec 5.2 / 5.3: held, but our value, report value and difference stay
                 was = "our number would match the report" if status == RECONCILED else f"our number {reason}"
                 status = HELD
@@ -701,7 +728,8 @@ def evaluate(month, numbers, report_text, stamp, extended=None):
                           f"out (diagnostic): {_s(left_out[k])}, {_fit(k, left_out[k], r)}. Neither is an approved "
                           "answer")
                 diagnostics = [_diagnostic(INCLUDED, k, ours[k], r), _diagnostic(EXCLUDED, k, left_out[k], r)]
-        rows.append({**base, "measure": k, "definition": DEFINITIONS[k], "formula": FORMULAS[k], "unit": UNITS[k],
+        rows.append({**base, "measure": k, "definition": f"{DEFINITIONS[k]}. {missed}", "formula": FORMULAS[k],
+                     "unit": UNITS[k],
                      "computed_value": ours.get(k), "inputs": inputs,
                      "reported_value": r["value"] if r else None, "report_line": r.get("line") if r else None,
                      "report_method": None if not r else ("one line" if r["lines"] == 1 else f"sum of {r['lines']} lines"),

@@ -213,11 +213,22 @@ def test_evaluate_other_month_is_held(tmp_path):
     assert all(r.computed_value is None for r in rows)                    # a failed gate: no totals are used
 
 
-def test_evaluate_empty_pool_in_report_explains(tmp_path):
+def test_evaluate_empty_pool_in_report_is_not_comparable(tmp_path):
+    """rules-v2.e8: a report with an empty pool (end balance $0) and a loan file that still lists loans describe the
+    pool at different moments, so the month is not a failure: no comparable evidence, both values kept."""
     n = E.measure([loan_file(tmp_path, CM_LOANS)])[("1", 1)]
     rows = E.evaluate(month_row(), n, fake_carmax("0", "0.00", "0.0000", "0.00"), {})
-    assert rows[0].status == E.NOT_RECONCILED and "empty pool" in rows[0].reason
-    assert rows[2].status == E.NO_EVIDENCE and "pool balance is $0" in rows[2].reason   # nothing to divide by
+    assert [(r.status, r.reason_code) for r in rows] == [(E.NO_EVIDENCE, "NOT_COMPARABLE")] * 3
+    assert "pool balance is $0 (line 5), while the loan file still lists" in rows[0].reason
+    assert (rows[0].computed_value, rows[0].reported_value, rows[0].difference) == (Decimal(4), Decimal(0), None)
+    assert "nothing to divide by" in rows[2].reason
+    assert E.month_status({r.measure: r.status for r in rows}) == E.NO_EVIDENCE
+
+
+def test_empty_pool_with_matching_numbers_is_still_reconciled(tmp_path):
+    n = E.measure([loan_file(tmp_path, [loan(1, dq=0, bal="0.00", zb="1")])])[("1", 1)]   # every loan has left
+    rows = E.evaluate(month_row(), n, fake_carmax("0", "0.00", "0.0000", "0.00"), {})
+    assert [r.status for r in rows[:2]] == [E.RECONCILED, E.RECONCILED]
 
 
 def test_evaluate_without_report_or_loan_file(tmp_path):
@@ -523,7 +534,7 @@ def test_evidence_records_round_trip_through_parquet(tmp_path):
     recs += E.evaluate(month_row(), E.measure([loan_file(tmp_path, CM_LOANS, seq=1)])[("1", 1)],
                        fake_carmax(*CM_REPORT), {})                                          # reconciled
     recs += E.evaluate(month_row(seq=2), E.measure([loan_file(tmp_path, CM_LOANS, seq=2)])[("1", 2)],
-                       fake_carmax("0", "0.00", "0.0000", "0.00"), {})                       # not_reconciled, no evidence
+                       fake_carmax("5", "3,400.60", "30.9128", "11,000.60"), {})             # not_reconciled
     recs += E.evaluate(month_row(seq=3), E.measure([loan_file(tmp_path, AB, seq=3)])[("1", 3)],
                        fake_carmax("2", "480.00", "48.0000", "1,000.00"), {})                # held, with diagnostics
     recs += E.evaluate(month_row(seq=4), None, None, {})                                     # no files at all
