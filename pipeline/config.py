@@ -62,6 +62,8 @@ FINISHED_BEFORE = "2026-06-01"
 
 # What each lender's own field notes (Ex. 103) say about the fields our numbers use (pipeline/lender_notes.py).
 LENDER_NOTES = DATA / "reference" / "lender_field_notes.csv"
+# What each trust's prospectus (424B5) says about when a payment counts as missed, word for word (lender_notes.py).
+LATE_RULES = DATA / "reference" / "trust_late_rules.csv"
 
 # Reconciliation tolerances
 EXACT_TOL = 0.005      # dollars: equal to the cent
