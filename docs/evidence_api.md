@@ -1,22 +1,46 @@
 # Evidence API for issue #14
 
-Run locally from the repository root with Python 3.11 or later.
+The API serves the pipeline's shared `contracts.evidence.EvidenceRecord` from a published Parquet snapshot. It does not recalculate measures, change statuses, or use the old notebook fixture. Frontend, authentication, memo editing and filing previews are separate work.
+
+## Run locally (Python 3.12)
 
 ```bash
 python -m pip install -r api/requirements-test.txt
-python -m pytest -q
-python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+python -m pytest -q tests/test_evidence_api.py
+RTL_LANTERN_SNAPSHOT_DIR=data/curated/evidence python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open [Swagger UI](http://127.0.0.1:8000/docs) for the interactive API reference, including request parameters, response schemas, and errors. The machine-readable contract is available at [OpenAPI JSON](http://127.0.0.1:8000/openapi.json).
+The directory must contain `evidence.parquet` and `evidence_months.parquet` from the same pipeline publication. With no environment setting, the default is `data/curated/evidence` relative to the repository root. Missing data stops startup; offline tests generate their own synthetic shared-contract Parquet files.
 
-For a quick walkthrough, run `GET /trusts`, request measures for trust `1762278` and period `2022-07`, then copy an `evidence_id` into `GET /evidence/{evidence_id}`.
+## Read from private S3
 
-The [CarMax memo notebook](../notebooks/memo_review_demo.ipynb) supplies the fixture values and filing identities. Fixture agreement and API tests establish what the API returns. Source validation requires checking the original SEC XML against Parquet and comparing comparable measures with the servicer report. The fixture derives the percentage using the loan-file pool balance. PR #32 describes a percentage using the reported pool balance, so the production adapter must preserve the definition and denominator it actually uses. Snapshot freshness has no publication timestamp. A future pipeline publication timestamp supports a 24-hour freshness check. The test client exercises the dashboard's selection and evidence lookup paths without a live SEC or AWS request. Cross-trust comparison and the production adapter depend on the shared dataset from #10 and #13.
+```bash
+export RTL_LANTERN_SNAPSHOT_S3=s3://lantern-team2-dvc-fall-2026/final-project/curated/evidence/
+unset RTL_LANTERN_SNAPSHOT_DIR
+AWS_PROFILE=lantern AWS_DEFAULT_REGION=us-east-1 python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
 
+Use your configured AWS profile locally or an instance/task role when deployed. The role needs `s3:GetObject` for the two objects under that prefix (and KMS decryption permission if the bucket uses a customer-managed KMS key). Do not embed credentials in code or environment files committed to git. This API only reads S3; it does not publish artifacts or change bucket configuration.
 
-## Late-balance shares
+Both files are loaded into memory once at startup. The adapter checks shared-schema validity, a single nonempty run ID across both files, one timezone-aware evidence check timestamp, matching trust-month coverage, unique evidence keys, and all three measures per month. Missing, denied, corrupt or inconsistent files fail startup without falling back to sample records. Configuring both S3 and a local directory is an error. Restart to load a new publication. A publication overwritten during startup can fail the consistency check; retry after publishing both files. The paired run check does not provide an atomic S3 transaction.
 
-Both calculations use the loan-file late balance and expose the denominator in the list and detail responses. For July 2022, the loan-file share (`late_share_pct`) uses $234,466,608.75 and returns 5.9790% with `unverified_inputs`. The report-basis share (`late_share_report_basis_pct`) uses $234,449,903.54 from line 5 and reproduces the published 5.9794%. Its `reconciled` status applies to the rate on that basis. The denominator's reconciliation status still records the pool balance mismatch.
+## Routes and shared response fields
 
-These calculations use saved CarMax fixture inputs. The denominator source and linked pool balance evidence distinguish the two inputs.
+Open `/docs` for Swagger UI or `/openapi.json` for the schema:
+
+1. `GET /trusts` returns `cik`, name and available periods.
+2. `GET /trusts/1762278/measures?period=2022-07` returns shared records for that trust-month.
+3. `GET /evidence/1762278:2022-07:late_share` retrieves the same record by its shared identity.
+4. `GET /health` reports the loaded snapshot ID and freshness.
+
+All original record fields remain intact: `cik`, `report_month`, `measure`, `computed_value`, `reported_value`, definitions, formulas, versions, filing URLs, inputs, diagnostics, reasons and denominator metadata. Decimal numbers are serialized as strings. Measures remain `late_count`, `late_balance`, and `late_share`; the API does not introduce another share calculation. `denominator_basis`, `report_share_basis`, `denominator_source`, `denominator_amount`, `pool_check`, and `pool_difference` describe the pipeline's actual basis, including a held pool check.
+
+The response adds `evidence_id` (`cik:report_month:measure`), `data_origin="lantern_parquet"`, and `is_verified`, derived directly from the shared record predicate. Only `reconciled` is verified; `reported`, `held`, `not_reconciled` and `no_comparable_evidence` are not. Report-only demo records remain reported even if report arithmetic matches. A held record may retain provisional values; they are never promoted by the API.
+
+Freshness uses the pipeline's `checked_at`, **not an invented upload/publication time**. More than 24 hours since that check is stale. It describes the loaded snapshot, not the age of the underlying collection month. IDs identify trust-month-measure and remain stable across runs; `snapshot_id`, `run_id` and `rules_version` identify the loaded revision.
+
+This replaces the original unmerged fixture API contract: clients must migrate `trust_id` to `cik`, `period` to `report_month`, `calculated_value` to `computed_value`, and old share aliases to `late_share`. Old fixture IDs return 404. No legacy fixture records are mixed into production results.
+
+## Validation
+
+API tests generate real Parquet and exercise both endpoints, all five statuses, full field preservation, held denominator checks, record-only provenance, filters, OpenAPI, freshness, invalid publications and startup errors. S3 tests use botocore Stubber with fake credentials: successful reads, body cleanup, missing objects and access denial require no AWS connection. Live bucket permissions and the deployed snapshot must be validated separately using the intended deployment role.
