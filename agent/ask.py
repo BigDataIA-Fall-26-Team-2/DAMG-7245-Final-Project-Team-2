@@ -7,7 +7,8 @@
 3. The SQL goes through the guard (agent/sql_guard.py) and runs on the read-only store. If the guard
    blocks it or it fails to run, the model gets one repair attempt with the reason; then a limitation.
 4. The result is the rows themselves, the SQL that ran, the definitions of the measures involved and
-   the evidence IDs in the rows. Every number shown comes from DuckDB, not from the model.
+   the evidence IDs behind the rows (from the guard: evidence_id columns, or the records an aggregate
+   read). Every number shown comes from DuckDB, not from the model.
 
 Per question: Budget(max_calls=3, max_input_tokens=10_000, max_output_tokens=1_000, seconds=30),
 one retry after a temporary error, one repair after an invalid or blocked answer.
@@ -23,10 +24,10 @@ from contracts.evidence import SCHEMA_VERSION
 
 from .model_client import (DEFAULT_CLOCK, MIN_MAX_TOKENS, Budget, CallLog, CallRecord, Clock, ModelClient,
                            ModelError, ModelUnavailable, cost_usd)
-from .sql_guard import run_guarded_sql
+from .sql_guard import MAX_EVIDENCE_IDS, TOO_BROAD, run_guarded_sql
 from .sql_store import MAX_ROWS, VIEWS, SqlStore
 
-PROMPT_VERSION = "ask-sql-v1"
+PROMPT_VERSION = "ask-sql-v2"
 ASK_BUDGET = Budget(max_calls=3, max_input_tokens=10_000, max_output_tokens=1_000, seconds=30.0)
 MAX_QUESTION_CHARS = 500
 MEASURES = ("late_count", "late_balance", "late_share")
@@ -45,6 +46,8 @@ MESSAGES = {
     "unsupported": "This question cannot be answered from the approved data. See the Dashboard measures.",
     "no_model": "Ask the Data is unavailable right now (no model configured). See the Dashboard measures.",
     "no_safe_query": "No safe query could be produced for this question. See the Dashboard measures.",
+    "too_broad": f"The answer is too broad to list the evidence behind it (more than {MAX_EVIDENCE_IDS:,} "
+                 f"records or {MAX_ROWS} groups). Ask about fewer trusts or months.",
     "budget": "Ask the Data stopped at its time or token limit for this question. See the Dashboard measures.",
     "model_error": "The model could not be reached. See the Dashboard measures.",
     "refusal": "The model declined this question. See the Dashboard measures.",
@@ -82,10 +85,16 @@ Trusts with data (cik, trust): {trusts}
 Months with data: {first} to {last} (report_month is text 'YYYY-MM').
 
 Rules:
-- Return kind "sql" with a single SELECT (WITH is allowed) using only these views and columns, \
-standard functions (count, sum, avg, min, max, round, abs, coalesce, cast, case, lag, lead) and \
+- Return kind "sql" with a single SELECT (WITH is allowed) using only these views and columns and \
 at most {max_rows} rows.
-- When you return rows from verified_measures, include its evidence_id column.
+- Each selected column must be one of: a view column; count(*) or count/sum/avg/min/max of a \
+column; lag(column) or lead(column) OVER (PARTITION BY ... ORDER BY ...); one column minus another \
+(or minus its lag/lead); or round(x, digits) of one of these. Never put numbers, text or CASE in \
+the selected columns; filters in WHERE may use them.
+- When you show values from verified_measures, also select the evidence_id of every \
+verified_measures row you use (give each its own name, e.g. i.evidence_id AS june_id).
+- Put count/sum/avg/min/max only in the final SELECT, reading the views directly, with no \
+HAVING, LIMIT or OFFSET.
 - Use measure_status to explain why a number is missing or not verified; it has no values.
 - Return kind "clarify" with one short clarifying_question when the question does not say which \
 measure, trust or month it means and the answer would differ (e.g. "delinquency" can mean \
@@ -123,7 +132,6 @@ def _limitation(reason: str, key: str | None = None) -> AskResult:
 def _answered(outcome, store: SqlStore) -> AskResult:
     rows = [list(r) for r in outcome.rows]
     cols = outcome.columns
-    ids = [r[cols.index("evidence_id")] for r in rows] if "evidence_id" in cols else []
     used = {m for m in MEASURES if f"'{m}'" in outcome.sql}
     if "measure" in cols:
         used |= {r[cols.index("measure")] for r in rows if r[cols.index("measure")] in MEASURES}
@@ -133,7 +141,7 @@ def _answered(outcome, store: SqlStore) -> AskResult:
                       "WHERE measure IN (SELECT unnest(?)) ORDER BY measure, rules_version", [sorted(used)])
         defs = [dict(zip(q.columns, r)) for r in q.rows]
     return AskResult(status="answered", message=MESSAGES["answered"], sql=outcome.sql, columns=cols, rows=rows,
-                     truncated=outcome.truncated, definitions=defs, evidence_ids=ids)
+                     truncated=outcome.truncated, definitions=defs, evidence_ids=outcome.evidence_ids)
 
 
 def ask(question: str, store: SqlStore, model: ModelClient | Callable[[], ModelClient] | None = None,
@@ -242,6 +250,8 @@ def _handle(reply, store: SqlStore) -> tuple[AskResult | None, str, str | None]:
     out = run_guarded_sql(a.sql, store)
     if out.blocked:
         return None, "blocked", f"the query was blocked: {out.blocked}"
+    if out.error and out.error.startswith(TOO_BROAD):
+        return _limitation(TOO_BROAD), TOO_BROAD, None
     if not out.ok:
         return None, "query_error", f"the query failed to run: {out.error}"
     return _answered(out, store), "ok", None

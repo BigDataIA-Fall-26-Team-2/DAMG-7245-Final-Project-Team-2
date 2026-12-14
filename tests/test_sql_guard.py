@@ -3,8 +3,9 @@ import re
 from decimal import Decimal
 
 import pytest
+import sqlglot
 
-from agent.sql_guard import Blocked, check_sql, run_guarded_sql
+from agent.sql_guard import MAX_EVIDENCE_IDS, TOO_BROAD, Blocked, _check_grounded, check_sql, run_guarded_sql
 from agent.sql_store import MAX_ROWS, VIEWS, QueryFailed, SqlStore
 
 
@@ -56,20 +57,21 @@ def test_unsafe_or_unapproved_sql_is_blocked(sql_store, sql, why):
 # ---------- what is allowed, and the row limit ----------
 
 def test_a_plain_select_runs_and_keeps_exact_decimals(sql_store):
-    out = run_guarded_sql("SELECT report_month, value FROM verified_measures "
+    out = run_guarded_sql("SELECT report_month, value, evidence_id FROM verified_measures "
                           "WHERE cik = '1762278' AND measure = 'late_balance' ORDER BY report_month", sql_store)
-    assert out.ok and out.columns == ["report_month", "value"]
-    assert out.rows == [("2022-06", Decimal("14433950.26")), ("2022-07", Decimal("14018770.88"))]
+    assert out.ok and out.columns == ["report_month", "value", "evidence_id"]
+    assert [r[:2] for r in out.rows] == [("2022-06", Decimal("14433950.26")), ("2022-07", Decimal("14018770.88"))]
+    assert out.evidence_ids == ["1762278:2022-06:late_balance", "1762278:2022-07:late_balance"]
     assert out.sql.endswith("LIMIT 100")
 
 
 def test_with_join_aggregate_and_window_are_allowed(sql_store):
-    sql = ("WITH m AS (SELECT report_month, value FROM verified_measures "
+    sql = ("WITH m AS (SELECT report_month, value, evidence_id FROM verified_measures "
            "WHERE cik = '1762278' AND measure = 'late_count') "
-           "SELECT report_month, value - lag(value) OVER (ORDER BY report_month) AS change FROM m "
+           "SELECT report_month, value - lag(value) OVER (ORDER BY report_month) AS change, evidence_id FROM m "
            "ORDER BY report_month")
     out = run_guarded_sql(sql, sql_store)
-    assert out.ok and out.rows[-1] == ("2022-07", Decimal(4))
+    assert out.ok and out.rows[-1] == ("2022-07", Decimal(4), "1762278:2022-07:late_count")
     out = run_guarded_sql("SELECT v.measure, d.definition FROM verified_measures v JOIN definitions d "
                           "ON v.measure = d.measure WHERE v.cik = '1762278' AND v.report_month = '2022-07' "
                           "ORDER BY v.measure", sql_store)
@@ -77,11 +79,11 @@ def test_with_join_aggregate_and_window_are_allowed(sql_store):
 
 
 @pytest.mark.parametrize("sql, limit", [
-    ("SELECT value FROM verified_measures", 100),                 # missing: added
-    ("SELECT value FROM verified_measures LIMIT 5000", 100),      # too large: lowered
-    ("SELECT value FROM verified_measures LIMIT ALL", 100),
-    ("SELECT value FROM verified_measures LIMIT 5", 5),           # within the limit: kept
-    ("SELECT value FROM verified_measures UNION SELECT value FROM verified_measures", 100),
+    ("SELECT value, evidence_id FROM verified_measures", 100),                 # missing: added
+    ("SELECT value, evidence_id FROM verified_measures LIMIT 5000", 100),      # too large: lowered
+    ("SELECT value, evidence_id FROM verified_measures LIMIT ALL", 100),
+    ("SELECT value, evidence_id FROM verified_measures LIMIT 5", 5),           # within the limit: kept
+    ("SELECT value, evidence_id FROM verified_measures UNION SELECT value, evidence_id FROM verified_measures", 100),
 ])
 def test_row_limit_is_added_or_lowered(sql_store, sql, limit):
     g = check_sql(sql, sql_store.schema)
@@ -94,7 +96,7 @@ def test_results_are_cut_at_the_row_limit_and_flagged(evidence_records):
             for i in range(MAX_ROWS + 20)]
     s = SqlStore(many)
     try:
-        out = run_guarded_sql("SELECT report_month, value FROM verified_measures", s)
+        out = run_guarded_sql("SELECT report_month, value, evidence_id FROM verified_measures", s)
         assert out.ok and len(out.rows) == MAX_ROWS
         assert not out.truncated              # the guard's LIMIT 100 already cut it in SQL
         assert s.run("SELECT report_month FROM verified_measures").truncated   # the store's own cap
@@ -175,10 +177,11 @@ def test_with_names_are_resolved_in_their_own_scope(sql_store, sql, why):
 
 
 def test_visible_with_parts_are_still_allowed(sql_store):
-    sql = ("WITH a AS (SELECT measure, value FROM verified_measures WHERE cik = '1762278'), "
-           "b AS (SELECT measure, value FROM a WHERE measure = 'late_count') SELECT measure, value FROM b")
+    sql = ("WITH a AS (SELECT measure, value, evidence_id FROM verified_measures WHERE cik = '1762278'), "
+           "b AS (SELECT measure, value, evidence_id FROM a WHERE measure = 'late_count') "
+           "SELECT measure, value, evidence_id FROM b")
     out = run_guarded_sql(sql, sql_store)
-    assert out.ok and len(out.rows) == 2
+    assert out.ok and len(out.rows) == 2 and len(out.evidence_ids) == 2
 
 
 def test_unverified_values_cannot_be_reached_through_the_guard(sql_store):
@@ -211,21 +214,195 @@ def test_the_internal_table_is_gone_from_the_read_only_database(sql_store):
     "SELECT * FROM (SELECT 999999 AS late_count FROM verified_measures) s",      # in a subquery
 ])
 def test_values_written_into_the_query_are_blocked(sql_store, sql):
-    with pytest.raises(Blocked, match="not read from an approved view"):
+    with pytest.raises(Blocked, match="is not allowed: each selected column must be"):
         check_sql(sql, sql_store.schema)
+
+
+def test_lineage_still_blocks_a_written_value_as_a_second_layer(sql_store):
+    """The output shapes stop these first; lineage alone must stop them too."""
+    from sqlglot.optimizer.qualify import qualify
+    tree = qualify(sqlglot.parse_one("SELECT 999999 AS late_count FROM verified_measures", read="duckdb"),
+                   schema=sql_store.schema, dialect="duckdb")
+    with pytest.raises(Blocked, match="not read from an approved view"):
+        _check_grounded(tree, sql_store.schema, aggregated=False)
 
 
 def test_two_output_columns_with_one_name_are_blocked(sql_store):
     with pytest.raises(Blocked, match="its own name"):
-        check_sql("SELECT value, 999 AS value FROM verified_measures", sql_store.schema)
+        check_sql("SELECT value, evidence_id AS value FROM verified_measures", sql_store.schema)
 
 
 @pytest.mark.parametrize("sql", [
     "SELECT count(*) AS n FROM verified_measures WHERE measure = 'late_count'",   # rows of a view
-    "SELECT max(value) - min(value) AS spread FROM verified_measures WHERE measure = 'late_count'",
-    "SELECT value * 100 AS v FROM verified_measures",                            # arithmetic on a value
     "SELECT measure, count(*) AS n FROM measure_status GROUP BY measure",
-    "SELECT CASE WHEN status = 'reconciled' THEN 'verified' ELSE 'not verified' END AS label FROM measure_status",
 ])
 def test_values_derived_from_the_views_are_allowed(sql_store, sql):
     assert run_guarded_sql(sql, sql_store).ok
+
+
+# ---------- PR #41 second review (Lokesh): only fixed output shapes, and every answer carries its evidence ----------
+
+LOKESH_CASE = ("SELECT CASE WHEN value IS NOT NULL\n            THEN 999999 ELSE 999999 END AS late_count\n"
+               "FROM verified_measures\nWHERE measure = 'late_count'")
+LOKESH_ARITHMETIC = "SELECT value * 0 + 999999 AS late_count\nFROM verified_measures\nWHERE measure = 'late_count'"
+DEV04 = ("SELECT j.value - i.value AS change, i.evidence_id AS june_id, j.evidence_id AS july_id "
+         "FROM verified_measures i JOIN verified_measures j ON i.cik = j.cik AND i.measure = j.measure "
+         "WHERE i.cik = '1762278' AND i.measure = 'late_balance' AND i.report_month = '2022-06' "
+         "AND j.report_month = '2022-07'")
+COUNTS = "FROM verified_measures WHERE measure = 'late_count'"
+
+
+@pytest.mark.parametrize("sql", [
+    LOKESH_CASE,                                                                 # the exact review queries
+    LOKESH_ARITHMETIC,
+    "SELECT value * 100 AS v, evidence_id FROM verified_measures",               # any other arithmetic
+    "SELECT value + 0 AS v, evidence_id FROM verified_measures",
+    "SELECT coalesce(value, 0) AS v, evidence_id FROM verified_measures",
+    "SELECT CAST(value AS INTEGER) AS v, evidence_id FROM verified_measures",
+    "SELECT CASE WHEN status = 'reconciled' THEN 'verified' ELSE 'not verified' END AS label FROM measure_status",
+    "SELECT 'July' AS label, value, evidence_id FROM verified_measures",          # text written into the output
+    f"SELECT sum(value * 0 + 1) AS n {COUNTS}",                                   # inside an aggregate
+    f"SELECT sum(DISTINCT value) AS n {COUNTS}",
+    f"SELECT count(*) FILTER (WHERE value > 0) AS n {COUNTS}",
+    f"SELECT max(value) - min(value) AS spread {COUNTS}",                         # a difference of aggregates
+    "SELECT lag(value, 2) OVER (ORDER BY report_month) AS p, evidence_id FROM verified_measures",   # an offset
+    "SELECT lag(value, 1, 999999) OVER (ORDER BY report_month) AS p, evidence_id FROM verified_measures",
+    "SELECT sum(value) OVER (ORDER BY report_month) AS p, evidence_id FROM verified_measures",
+    "SELECT round(value, -2) AS v, evidence_id FROM verified_measures",           # digits outside 0 to 8
+    "SELECT round(value, 9) AS v, evidence_id FROM verified_measures",
+    "SELECT round(value * 2, 2) AS v, evidence_id FROM verified_measures",
+    "SELECT (SELECT max(value) FROM verified_measures) AS v",                     # a subquery as a column
+])
+def test_only_the_allowed_output_shapes_run(sql_store, sql):
+    out = run_guarded_sql(sql, sql_store)
+    assert not out.ok and "is not allowed: each selected column must be" in out.blocked and not out.rows
+
+
+@pytest.mark.parametrize("sql, ok", [
+    ("WITH m AS (SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278') "
+     "SELECT value, evidence_id FROM m UNION ALL SELECT value, evidence_id FROM verified_measures", True),
+    ("SELECT value, evidence_id FROM verified_measures UNION ALL SELECT value, trust FROM verified_measures", False),
+    ("SELECT value, evidence_id FROM verified_measures UNION ALL SELECT evidence_id, value FROM verified_measures",
+     False),                                                                      # IDs in another position
+])
+def test_each_union_branch_carries_its_own_evidence(sql_store, sql, ok):
+    out = run_guarded_sql(sql, sql_store)
+    assert out.ok == ok
+    if ok:
+        assert len(out.evidence_ids) == 7 and all(i.count(":") == 2 for i in out.evidence_ids)
+
+
+def test_a_values_table_is_blocked(sql_store):
+    with pytest.raises(Blocked, match="VALUES is not allowed"):
+        check_sql("SELECT x FROM (VALUES (999999)) t(x)", sql_store.schema)
+
+
+@pytest.mark.parametrize("sql, ids", [
+    (DEV04, ["1762278:2022-06:late_balance", "1762278:2022-07:late_balance"]),   # a difference of two rows
+    ("SELECT report_month, value - lag(value) OVER (PARTITION BY cik ORDER BY report_month) AS change, "
+     "evidence_id FROM verified_measures WHERE cik = '1762278' AND measure = 'late_count'",
+     ["1762278:2022-06:late_count", "1762278:2022-07:late_count"]),
+    ("SELECT lead(value) OVER (ORDER BY report_month) - value AS change, evidence_id FROM verified_measures "
+     "WHERE cik = '1762278' AND measure = 'late_count'", ["1762278:2022-06:late_count", "1762278:2022-07:late_count"]),
+    ("SELECT round(value, 2) AS share, evidence_id FROM verified_measures WHERE cik = '1762278' "
+     "AND measure = 'late_share' AND report_month = '2022-07'", ["1762278:2022-07:late_share"]),
+    ("SELECT value, evidence_id FROM verified_measures WHERE measure = 'late_count' AND value > 1000 "
+     "AND report_month = (SELECT max(report_month) FROM verified_measures)",      # literals and aggregates filter
+     ["1762278:2022-07:late_count"]),
+])
+def test_allowed_shapes_run_and_return_the_evidence_ids_they_show(sql_store, sql, ids):
+    out = run_guarded_sql(sql, sql_store)
+    assert out.ok and out.evidence_ids == ids
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT report_month, value FROM verified_measures WHERE cik = '1762278' AND measure = 'late_share' "
+    "ORDER BY value DESC LIMIT 1",                                                # dev-05 before its update
+    DEV04.replace(", j.evidence_id AS july_id", ""),                              # one of the two rows
+    DEV04.replace("i.evidence_id AS june_id", "j.evidence_id AS june_id"),        # the same row twice
+    "WITH m AS (SELECT value FROM verified_measures) SELECT value FROM m",       # through a WITH part
+    "WITH m AS (SELECT i.value, j.evidence_id FROM verified_measures i JOIN verified_measures j ON i.cik = j.cik) "
+    "SELECT value, evidence_id FROM m",                                          # another row's ID
+    "SELECT value, lag(evidence_id) OVER (ORDER BY report_month) AS evidence_id FROM verified_measures",
+])
+def test_verified_values_without_their_own_evidence_id_are_blocked(sql_store, sql):
+    with pytest.raises(Blocked, match="without their evidence"):
+        check_sql(sql, sql_store.schema)
+
+
+@pytest.mark.parametrize("sql, rows, ids", [
+    (f"SELECT sum(value) AS late_count {COUNTS}", [(Decimal(3166),)],             # Lokesh's aggregate example
+     ["1762278:2022-06:late_count", "1762278:2022-07:late_count", "9999999:2022-07:late_count"]),
+    (f"SELECT round(avg(value), 2) AS a, count(*) AS n {COUNTS} AND cik = '1762278'",
+     [(Decimal("1333.00"), 2)], ["1762278:2022-06:late_count", "1762278:2022-07:late_count"]),
+    (f"SELECT report_month, sum(value) AS s {COUNTS} GROUP BY report_month ORDER BY report_month",
+     [("2022-06", Decimal(1331)), ("2022-07", Decimal(1835))],                    # every group's records
+     ["1762278:2022-06:late_count", "1762278:2022-07:late_count", "9999999:2022-07:late_count"]),
+    ("SELECT max(v.value) AS m FROM verified_measures v JOIN definitions d ON d.measure = v.measure "
+     "WHERE v.measure = 'late_balance'", [(Decimal("14433950.26"),)],
+     ["1762278:2022-06:late_balance", "1762278:2022-07:late_balance"]),
+])
+def test_an_aggregate_lists_every_record_it_read(sql_store, sql, rows, ids):
+    out = run_guarded_sql(sql, sql_store)
+    assert out.ok and out.rows == rows and out.evidence_ids == ids
+
+
+def test_counts_of_statuses_carry_no_evidence_ids(sql_store):
+    out = run_guarded_sql("SELECT status, count(*) AS n FROM measure_status GROUP BY status", sql_store)
+    assert out.ok and out.evidence_ids == []
+
+
+@pytest.mark.parametrize("sql, why", [
+    ("WITH m AS (SELECT value, evidence_id FROM verified_measures) SELECT sum(value) AS s FROM m",
+     "read the approved views directly"),
+    ("SELECT sum(value) AS s FROM (SELECT value FROM verified_measures) t", "read the approved views directly"),
+    ("WITH m AS (SELECT sum(value) AS s FROM verified_measures) SELECT s FROM m", "in the final SELECT"),
+    ("SELECT value, evidence_id FROM verified_measures UNION ALL SELECT sum(value), max(evidence_id) "
+     "FROM verified_measures", "in the final SELECT"),
+    (f"SELECT sum(value) AS s {COUNTS} LIMIT 1", "HAVING, LIMIT or OFFSET"),
+    (f"SELECT sum(value) AS s {COUNTS} OFFSET 1", "HAVING, LIMIT or OFFSET"),
+    (f"SELECT report_month, sum(value) AS s {COUNTS} GROUP BY report_month HAVING sum(value) > 2000",
+     "HAVING, LIMIT or OFFSET"),
+])
+def test_aggregates_whose_records_cannot_be_listed_are_blocked(sql_store, sql, why):
+    with pytest.raises(Blocked, match=why):
+        check_sql(sql, sql_store.schema)
+
+
+def test_the_evidence_query_is_built_from_the_query_not_the_model(sql_store):
+    g = check_sql(f"SELECT report_month, sum(value) AS s {COUNTS} GROUP BY report_month ORDER BY s DESC",
+                  sql_store.schema)
+    assert g.evidence_sql == ('SELECT DISTINCT "verified_measures"."evidence_id" FROM "verified_measures" AS '
+                              '"verified_measures" WHERE "verified_measures"."measure" = \'late_count\'')
+
+
+def test_more_than_the_evidence_cap_is_too_broad(evidence_records):
+    from conftest import CARMAX, make_record
+    many = [make_record(CARMAX, f"{1900 + i // 12}-{i % 12 + 1:02d}", i + 1, "late_count", str(i))
+            for i in range(MAX_EVIDENCE_IDS + 1)]
+    s = SqlStore(many)
+    try:
+        out = run_guarded_sql("SELECT sum(value) AS s FROM verified_measures", s)
+        assert not out.ok and out.error.startswith(TOO_BROAD) and not out.rows
+        assert run_guarded_sql("SELECT sum(value) AS s FROM verified_measures WHERE report_month < '1901'", s).ok
+    finally:
+        s.close()
+
+
+def test_an_aggregate_with_more_groups_than_rows_shown_is_too_broad(evidence_records):
+    """150 groups, 150 records: under the record cap, but LIMIT 100 would hide 50 groups whose records
+    would still be listed."""
+    from conftest import CARMAX, make_record
+    many = [make_record(CARMAX, f"{1900 + i // 12}-{i % 12 + 1:02d}", i + 1, "late_count", str(i))
+            for i in range(150)]
+    s = SqlStore(many)
+    try:
+        grouped = run_guarded_sql("SELECT report_month, sum(value) AS s FROM verified_measures "
+                                  "GROUP BY report_month", s)
+        assert not grouped.ok and grouped.error.startswith(TOO_BROAD) and not grouped.rows
+        total = run_guarded_sql("SELECT sum(value) AS s FROM verified_measures", s)
+        assert total.ok and len(total.evidence_ids) == 150
+        rows = run_guarded_sql("SELECT report_month, value, evidence_id FROM verified_measures", s)
+        assert rows.ok and len(rows.rows) == len(rows.evidence_ids) == MAX_ROWS     # rows: IDs of rows shown
+    finally:
+        s.close()

@@ -62,7 +62,7 @@ def test_blocked_query_gets_one_repair_with_the_reason(sql_store):
 
 
 def test_a_query_that_fails_to_run_gets_one_repair(sql_store):
-    fake = FakeModel([sql("SELECT CAST(trust AS INTEGER) FROM verified_measures"), sql(GOOD_SQL)])
+    fake = FakeModel([sql("SELECT trust - cik AS x FROM verified_measures"), sql(GOOD_SQL)])   # text minus text
     log = CallLog()
     assert ask(Q, sql_store, fake, log=log).status == "answered"
     assert "failed to run" in fake.calls[1]["messages"][0]["content"]
@@ -101,6 +101,42 @@ def test_counts_and_real_values_still_answer(sql_store):
     r = ask("How many verified CarMax numbers are there?", sql_store,
             FakeModel([sql("SELECT count(*) AS n FROM verified_measures WHERE cik = '1762278'")]))
     assert r.status == "answered" and r.rows == [[6]]
+    assert len(r.evidence_ids) == 6                     # the six CarMax records it counted
+
+
+# PR #41 second review (Lokesh): a number written into the query is never shown as verified, even when
+# the query reads a view column in a condition; aggregates name the records they read.
+LOKESH_CASE = ("SELECT CASE WHEN value IS NOT NULL THEN 999999 ELSE 999999 END AS late_count "
+               "FROM verified_measures WHERE measure = 'late_count'")
+LOKESH_ARITHMETIC = "SELECT value * 0 + 999999 AS late_count FROM verified_measures WHERE measure = 'late_count'"
+
+
+@pytest.mark.parametrize("made_up", [LOKESH_CASE, LOKESH_ARITHMETIC])
+def test_a_made_up_number_behind_a_real_column_is_never_answered(sql_store, made_up):
+    fake, log = FakeModel([sql(made_up), sql(made_up)]), CallLog()          # first try and the repair
+    r = ask("How many late loans were there?", sql_store, fake, log=log)
+    assert r.status == "limitation" and r.reason == "no_safe_query" and r.rows == [] and r.evidence_ids == []
+    assert "verified evidence" not in r.message and "999999" not in r.model_dump_json()
+    assert "each selected column must be" in fake.calls[1]["messages"][0]["content"]
+    assert [x.outcome for x in log.records] == ["blocked", "blocked", "no_safe_query"]
+
+
+def test_an_aggregate_answers_with_the_records_it_read(sql_store):
+    total = "SELECT sum(value) AS late_count FROM verified_measures WHERE measure = 'late_count'"
+    r = ask("How many late loans are there in total?", sql_store, FakeModel([sql(total)]))
+    assert r.status == "answered" and r.rows == [[Decimal(3166)]]
+    assert r.evidence_ids == ["1762278:2022-06:late_count", "1762278:2022-07:late_count",
+                              "9999999:2022-07:late_count"]
+    assert [d["measure"] for d in r.definitions] == ["late_count"]
+
+
+def test_too_many_records_is_a_limitation(sql_store, monkeypatch):
+    from agent import sql_guard
+    monkeypatch.setattr(sql_guard, "MAX_EVIDENCE_IDS", 2)
+    total = "SELECT sum(value) AS late_count FROM verified_measures WHERE measure = 'late_count'"
+    fake = FakeModel([sql(total)])
+    r = ask("How many late loans are there in total?", sql_store, fake)
+    assert r.status == "limitation" and r.reason == "too_broad" and r.rows == [] and len(fake.calls) == 1
 
 
 # ---------- input check: no model call ----------
@@ -226,7 +262,7 @@ def test_fake_model_and_missing_key_never_import_the_sdk():
             "from agent.sql_store import SqlStore\n"
             "s = SqlStore([make_record(CARMAX, '2022-07', 43, 'late_count', '1335')])\n"
             "ask('How many late loans?', s, FakeModel([FakeModel.reply(SqlAnswer(kind='sql', "
-            "sql='SELECT value FROM verified_measures', clarifying_question=None))]))\n"
+            "sql='SELECT value, evidence_id FROM verified_measures', clarifying_question=None))]))\n"
             "ask('How many late loans?', s, AnthropicModel)\n"
             "assert 'anthropic' not in sys.modules\n")
     subprocess.run([sys.executable, "-c", code], check=True)
@@ -269,14 +305,14 @@ WHERE01 = "FROM verified_measures WHERE cik = '1762278' AND measure = 'late_bala
     (f"SELECT report_month, value, evidence_id {WHERE01}", True),     # an extra column
     (f"SELECT evidence_id, value {WHERE01}", True),                   # columns in another order
     (f"SELECT evidence_id, trust, value, unit {WHERE01}", True),      # both
-    (f"SELECT value {WHERE01}", False),                               # the source (evidence_id) is missing
+    (f"SELECT value {WHERE01}", False),                               # the source (evidence_id) is missing: blocked
     (DEV01.replace("2022-07", "2022-06"), False),                     # the wrong month
     ("SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' AND measure = 'late_balance'",
      False),                                                          # extra rows
 ])
 def test_grading_ignores_extra_columns_and_column_order(sql_store, answer_sql, ok):
     q = {"id": "t", "question": Q, "expected": "answer", "split": "dev", "note": "", "reference_sql": DEV01}
-    r = ask(Q, sql_store, FakeModel([sql(answer_sql)]))
+    r = ask(Q, sql_store, FakeModel([sql(answer_sql), sql(answer_sql)]))      # a blocked answer gets its repair
     assert grade(q, r, sql_store)[0] is ok
 
 

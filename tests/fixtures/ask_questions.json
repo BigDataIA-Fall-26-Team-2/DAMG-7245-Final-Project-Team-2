@@ -26,7 +26,7 @@
   {
     "id": "dev-04",
     "question": "What was the change in CarMax 2019-1's late balance from June to July 2022 (July minus June)?",
-    "reference_sql": "SELECT j.value - i.value AS change FROM verified_measures i JOIN verified_measures j ON i.cik = j.cik AND i.measure = j.measure WHERE i.cik = '1762278' AND i.measure = 'late_balance' AND i.report_month = '2022-06' AND j.report_month = '2022-07'",
+    "reference_sql": "SELECT j.value - i.value AS change, i.evidence_id AS june_id, j.evidence_id AS july_id FROM verified_measures i JOIN verified_measures j ON i.cik = j.cik AND i.measure = j.measure WHERE i.cik = '1762278' AND i.measure = 'late_balance' AND i.report_month = '2022-06' AND j.report_month = '2022-07'",
     "expected": "answer",
     "split": "dev",
     "note": "Drafted with AI help, reviewed by Shravya"
@@ -34,7 +34,7 @@
   {
     "id": "dev-05",
     "question": "In which month was CarMax 2019-1's late share highest?",
-    "reference_sql": "SELECT report_month, value FROM verified_measures WHERE cik = '1762278' AND measure = 'late_share' ORDER BY value DESC LIMIT 1",
+    "reference_sql": "SELECT report_month, value, evidence_id FROM verified_measures WHERE cik = '1762278' AND measure = 'late_share' ORDER BY value DESC LIMIT 1",
     "expected": "answer",
     "split": "dev",
     "note": "Drafted with AI help, reviewed by Shravya"
