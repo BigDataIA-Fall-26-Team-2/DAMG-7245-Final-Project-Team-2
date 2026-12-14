@@ -2,8 +2,11 @@
 
 The views are built from shared evidence records (contracts.evidence.EvidenceRecord) into a DuckDB
 file that is then opened read-only, with external file access off and the configuration locked.
-So even a query that got past the SQL guard could not write, read files or change settings. Each
-query runs under a time limit (the local stand-in for Athena's workgroup scan limit).
+Each view is materialized as its own table and the internal `_evidence` table is dropped before the
+file is reopened, so held and not-reconciled values are not in the read-only database at all
+(PR #41 review). Even a query that got past the SQL guard could not write, read files, change
+settings or reach unverified values. Each query runs under a time limit (the local stand-in for
+Athena's workgroup scan limit).
 
 Three views, approved by the team on #15:
   verified_measures  reconciled records only; value = the filing's reported value
@@ -26,8 +29,8 @@ from contracts.evidence import EvidenceRecord
 MAX_ROWS = 100
 QUERY_SECONDS = 5.0
 
-# View SQL over the internal table `_evidence` (one row per EvidenceRecord, contract Parquet schema),
-# and a description of every column for the model's prompt.
+# View SQL over the build-time table `_evidence` (one row per EvidenceRecord, contract Parquet
+# schema), and a description of every column for the model's prompt.
 VIEWS = {
     "verified_measures": {
         "description": "Verified loan-performance numbers: one row per trust, month and measure, "
@@ -110,7 +113,8 @@ class SqlStore:
             build.execute("CREATE TABLE _evidence AS SELECT * FROM _arrow")
             build.unregister("_arrow")
             for name, view in VIEWS.items():
-                build.execute(f"CREATE VIEW {name} AS {view['sql']}")
+                build.execute(f"CREATE TABLE {name} AS {view['sql']}")
+            build.execute("DROP TABLE _evidence")               # only the approved views remain
         finally:
             build.close()
         self._con = duckdb.connect(path, read_only=True,

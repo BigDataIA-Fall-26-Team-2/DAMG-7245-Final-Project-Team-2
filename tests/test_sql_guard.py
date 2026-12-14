@@ -146,3 +146,86 @@ def test_store_stops_a_slow_query(evidence_records):
             s.run("SELECT count(*) FROM range(100000000000)")
     finally:
         s.close()
+
+
+# ---------- PR #41 review (Lokesh): WITH names resolved by scope ----------
+
+LOKESH_CTE = ("WITH q AS (\n  WITH _evidence AS (SELECT * FROM verified_measures)\n  SELECT * FROM _evidence\n)\n"
+              "SELECT * FROM _evidence")
+
+
+@pytest.mark.parametrize("sql, why", [
+    (LOKESH_CTE, "WITH name '_evidence' is not allowed"),                       # the exact review query
+    ("WITH q AS (WITH secrets AS (SELECT * FROM verified_measures) SELECT * FROM secrets) SELECT * FROM secrets",
+     "'secrets' is not an approved view"),                                      # same shape, legal name
+    ("SELECT * FROM (WITH t AS (SELECT value FROM verified_measures) SELECT value FROM t) s, t",
+     "'t' is not an approved view"),                                            # WITH part out of scope
+    ("WITH a AS (SELECT * FROM (WITH hidden AS (SELECT 1 AS x) SELECT x FROM hidden) z) SELECT * FROM hidden",
+     "'hidden' is not an approved view"),                                       # deeper nesting
+    ("WITH verified_measures AS (SELECT * FROM measure_status) SELECT * FROM verified_measures",
+     "must not start with '_' or reuse an approved view name"),                 # shadows an approved view
+    ("WITH measure_status AS (SELECT value FROM verified_measures) SELECT value FROM measure_status",
+     "reuse an approved view name"),
+    ("WITH _x AS (SELECT value FROM verified_measures) SELECT value FROM _x", "must not start with '_'"),
+])
+def test_with_names_are_resolved_in_their_own_scope(sql_store, sql, why):
+    with pytest.raises(Blocked, match=re.escape(why)):
+        check_sql(sql, sql_store.schema)
+    assert not run_guarded_sql(sql, sql_store).ok
+
+
+def test_visible_with_parts_are_still_allowed(sql_store):
+    sql = ("WITH a AS (SELECT measure, value FROM verified_measures WHERE cik = '1762278'), "
+           "b AS (SELECT measure, value FROM a WHERE measure = 'late_count') SELECT measure, value FROM b")
+    out = run_guarded_sql(sql, sql_store)
+    assert out.ok and len(out.rows) == 2
+
+
+def test_unverified_values_cannot_be_reached_through_the_guard(sql_store):
+    """Held (3.1000) and not-reconciled ($2,000,000.00) values must never come back."""
+    attempts = [LOKESH_CTE.replace("_evidence", "e"), "SELECT * FROM verified_measures",
+                "SELECT * FROM measure_status", "SELECT * FROM _evidence",
+                "WITH e AS (SELECT * FROM verified_measures) SELECT * FROM e"]
+    for sql in attempts:
+        out = run_guarded_sql(sql, sql_store)
+        values = {v for row in out.rows for v in row}
+        assert Decimal("3.1") not in values and Decimal("2000000") not in values, sql
+
+
+def test_the_internal_table_is_gone_from_the_read_only_database(sql_store):
+    """Second layer: even SQL that skipped the guard cannot read _evidence; it no longer exists."""
+    with pytest.raises(QueryFailed, match="_evidence"):
+        sql_store.run("SELECT * FROM _evidence")
+    names = {r[0] for r in sql_store.run("SELECT table_name FROM information_schema.tables").rows}
+    assert names == set(VIEWS)
+
+
+# ---------- PR #41 review (Lokesh): every answer value read from the views ----------
+
+@pytest.mark.parametrize("sql", [
+    "SELECT 999999 AS late_count",                                              # the exact review queries
+    "SELECT 999999 AS late_count FROM verified_measures",
+    "WITH c AS (SELECT 999999 AS x FROM verified_measures) SELECT x FROM c",     # hidden in a WITH part
+    "SELECT value FROM verified_measures UNION ALL SELECT 999999",               # one branch made up
+    "SELECT '2022-07' AS report_month, value FROM verified_measures",           # a text constant
+    "SELECT * FROM (SELECT 999999 AS late_count FROM verified_measures) s",      # in a subquery
+])
+def test_values_written_into_the_query_are_blocked(sql_store, sql):
+    with pytest.raises(Blocked, match="not read from an approved view"):
+        check_sql(sql, sql_store.schema)
+
+
+def test_two_output_columns_with_one_name_are_blocked(sql_store):
+    with pytest.raises(Blocked, match="its own name"):
+        check_sql("SELECT value, 999 AS value FROM verified_measures", sql_store.schema)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT count(*) AS n FROM verified_measures WHERE measure = 'late_count'",   # rows of a view
+    "SELECT max(value) - min(value) AS spread FROM verified_measures WHERE measure = 'late_count'",
+    "SELECT value * 100 AS v FROM verified_measures",                            # arithmetic on a value
+    "SELECT measure, count(*) AS n FROM measure_status GROUP BY measure",
+    "SELECT CASE WHEN status = 'reconciled' THEN 'verified' ELSE 'not verified' END AS label FROM measure_status",
+])
+def test_values_derived_from_the_views_are_allowed(sql_store, sql):
+    assert run_guarded_sql(sql, sql_store).ok

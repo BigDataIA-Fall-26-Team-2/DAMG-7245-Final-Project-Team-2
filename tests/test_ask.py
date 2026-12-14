@@ -87,6 +87,22 @@ def test_unsupported_question_gets_the_fixed_limitation(sql_store):
     assert r.status == "limitation" and r.reason == "unsupported" and "Dashboard" in r.message
 
 
+@pytest.mark.parametrize("made_up", ["SELECT 999999 AS late_count",
+                                     "SELECT 999999 AS late_count FROM verified_measures"])
+def test_a_made_up_number_is_never_presented_as_verified(sql_store, made_up):
+    """PR #41 review: the model writing the answer's number into the SQL is blocked, not answered."""
+    log = CallLog()
+    r = ask("How many late loans were there?", sql_store, FakeModel([sql(made_up), sql(made_up)]), log=log)
+    assert r.status == "limitation" and r.rows == [] and "verified" not in r.message
+    assert [x.outcome for x in log.records] == ["blocked", "blocked", "no_safe_query"]
+
+
+def test_counts_and_real_values_still_answer(sql_store):
+    r = ask("How many verified CarMax numbers are there?", sql_store,
+            FakeModel([sql("SELECT count(*) AS n FROM verified_measures WHERE cik = '1762278'")]))
+    assert r.status == "answered" and r.rows == [[6]]
+
+
 # ---------- input check: no model call ----------
 
 @pytest.mark.parametrize("question, reason", [
