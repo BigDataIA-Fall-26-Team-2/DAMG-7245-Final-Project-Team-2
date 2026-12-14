@@ -106,13 +106,13 @@ Each entry covers: tool and task; what the AI contributed; how it was verified; 
   - The guard also showed a made-up constant (999999) as a verified answer, including when it was hidden in a CASE or in `value * 0 + 999999`.
   - The guard checks where each value comes from, not whether the query answers the right question (for example, the wrong month in WHERE).
   - An aggregate with exactly 100 groups is refused as too broad.
-  - PR CI fails until #42 merges. No live model run yet.
+  - PR CI failed until #42 merged (2026-12-14). No live model run yet.
 - **Confidence:** medium-high for the guard against the tested attacks, medium for answer quality, until Lokesh re-reviews and a live dev run is done.
 - **Responsibility:** I can explain, modify, test and defend this code.
 
 ---
 
-## 4. #42 CI fix (open)
+## 4. #42 CI fix (merged 2026-12-14)
 
 **Work:** install sqlglot in CI and run tests on `agent/**` changes (4fb958f).
 
@@ -122,6 +122,6 @@ Each entry covers: tool and task; what the AI contributed; how it was verified; 
 - **What I changed and why:** I kept the CI change out of the #16 branch and in a small PR of its own. When the install step was described as "same packages as environment.yml", I added sqlglot to `environment.yml` too, so that description stays true.
 - **Failure / limitation:**
   - After #40 merged, the workflow conflicted with main. Lokesh resolved it (bdfbf53), so the last pusher is him, and GitHub needs another reviewer.
-  - Approved by Lokesh, waiting on a second approval.
+  - Approved by Lokesh and Guna; merged on 2026-12-14.
 - **Confidence:** high. It is a small change and the checks pass.
 - **Responsibility:** I can explain, modify, test and defend this change.
