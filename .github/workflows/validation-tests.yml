@@ -2,11 +2,11 @@ name: Tests
 
 on:
   push:
-    paths: ["validation/**", "contracts/**", "pipeline/**", "tests/**", "environment.yml",
-            ".github/workflows/validation-tests.yml"]
+    paths: ["validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
+            "environment.yml", ".github/workflows/validation-tests.yml"]
   pull_request:
-    paths: ["validation/**", "contracts/**", "pipeline/**", "tests/**", "environment.yml",
-            ".github/workflows/validation-tests.yml"]
+    paths: ["validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
+            "environment.yml", ".github/workflows/validation-tests.yml"]
 
 jobs:
   test:
