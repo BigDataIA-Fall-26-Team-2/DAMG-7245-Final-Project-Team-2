@@ -689,6 +689,40 @@ Every target number in this table is a goal until we measure it, and results wil
 - **Reader:** the exported memo states which measure it uses and links to the source filings.
 - **What we cannot claim yet:** that analysts would pay for this or that it saves time at scale. The reviewer test is our first evidence either way.
 
+### 9.3 Results measured before the code freeze (December 15)
+
+These are first measurements, each with its sample size. None of them should be read as more than it shows.
+
+**Reviewer test (5.7, row 15).** Two comparable memos about CarMax 2019-1 in June and July 2022 (`validation/samples/reviewer_memos.json`). Each memo has 8 sentences: 5 correct and 3 planted errors (a wrong month, a wrong direction and a typo). Each reviewer checked one memo by hand against the SEC filings and the other memo with the claim checker's output, and the order alternated between the two reviewers. Sessions were timed. Results are in `validation/samples/reviewer_results.csv` and scored with `python -m validation.reviewer_test score`.
+
+| Mode | Sessions | Reviewers | Missed errors | False alarms | Minutes per memo (mean) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| By hand | 2 | 2 | 2 of 6 | 0 of 10 correct sentences | 5.15 |
+| With the tool | 2 | 2 | 0 of 6 | 0 of 10 correct sentences | 3.25 |
+
+- With the tool, both reviewers found all 3 planted errors. By hand, one reviewer found all 3 (memo B, 5.5 minutes) and one found 1 of 3 (memo A, 4.8 minutes): the wrong direction (A6) and the typo (A8) were missed.
+- No reviewer flagged a correct sentence in either mode.
+- Each reviewer was faster with the tool (5.5 → 4.0 and 4.8 → 2.5 minutes).
+
+**The claim checker on its own, on the same 16 sentences** (rules only, no model; evidence run `20261212T190355Z`, rules `rules-v2.e6`): 16 of 16 correct verdicts. All 6 planted errors were contradicted with a suggested correction, and all 10 correct sentences were supported. An earlier wording of A2, "That is four more late loans than at the end of June", got *insufficient evidence*. The checker reads one sentence at a time, so it took "That" to mean June and compared June with May, a month held for CarMax. A2 was reworded to name both months before any session. A sentence that points back to an earlier sentence is a known limitation.
+
+**Limits of these results.**
+- The sample is two reviewers, both team members who know the data.
+- The test covers one trust and two months, with 6 planted errors in total.
+- Each reviewer saw both memos, so the second memo may have been easier. The order alternated, so the tool did not always get the second turn.
+- This is a first signal, not proof that the tool saves time at scale (9.2).
+- The tool gives verdicts only from verified records. A held month, such as a CarMax month with late loans below $0, gives *insufficient evidence*, never a verdict.
+
+**Athena check (5.7, "Before each release").** The fixed fixture (`athena/`) has 2 trust-months and 19 loans, with day-30 and day-31 loans, every group edge, $0 and below-$0 balances, loans that left the pool, 8 decimals and empty fields. In DuckDB (laptop and CI) it gives every hand-recorded count, balance and share exactly, and the same numbers as `pipeline/evidence.py`. The same SQL and table definitions are ready for Amazon Athena (`python -m athena.parity athena`), but the Athena run itself had not been made at the freeze.
+
+**Comparing lenders.** Each lender decides differently when a short payment counts as missed (`data/reference/trust_late_rules.csv`):
+- CarMax: more than $50 short.
+- AmeriCredit: less than 90% paid.
+- Santander: "the required portion", amount not stated.
+- Ally: not stated.
+
+Within one lender, our numbers mean what its report means. Across lenders, "late" is not exactly the same thing.
+
 ## 10. Token and cost report
 
 **Total tokens consumed.** Every model call logs model ID, input and output tokens, retries, latency, cost and the reason for any fallback. We report totals per reviewed memo, per Ask the Data question and for the full evaluation. Totals and per-item caps include all calls, retries and repair attempts.

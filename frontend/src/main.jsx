@@ -6,6 +6,7 @@ import { downloadMeasures, monthLabel, readApi } from './evidence.js';
 import { AccountMenu, AccountPage, readAccount, SignIn, TrustPicker } from './workspace.jsx';
 import { Brand, Landing } from './landing.jsx';
 import { MemoWorkspace } from './memo.jsx';
+import { AmeriCreditShare } from './americredit-share.jsx';
 import { AskData } from './ask.jsx';
 import './styles.css';
 
@@ -125,6 +126,8 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         {payload && <>
           <Trend periods={trust.periods} rows={payload.measures} selected={selectedPeriod} openEvidence={openEvidence} />
           <Measures rows={monthlyRows} openEvidence={openEvidence} />
+          {selectedPeriod && trust.name.startsWith("AmeriCredit") && <AmeriCreditShare
+            key={trust.trust_id + ":" + selectedPeriod} cik={trust.trust_id} period={selectedPeriod} getToken={getToken} />}
         </>}
         </>}
       </main>
