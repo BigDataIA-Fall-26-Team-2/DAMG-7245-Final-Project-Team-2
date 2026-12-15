@@ -31,11 +31,13 @@ class ClaimCheck:
     clarifying_question: str | None = None
     manual_review: bool = False        # the tool could not check it: a person must (README 5.6 "Approval")
     log: CallLog = field(default_factory=CallLog)
+    model_stop: str | None = None      # why the model gave no claim or question: model_unavailable, model_error,
+                                       # refusal, budget_*, invalid_answer (agent/loop.py stop reasons)
 
 
-def _unchecked(reason: str, log: CallLog) -> ClaimCheck:
+def _unchecked(reason: str, log: CallLog, model_stop: str | None = None) -> ClaimCheck:
     return ClaimCheck(status="checked", verdict=ClaimVerdict(verdict="insufficient_evidence", reason=reason),
-                      manual_review=True, log=log)
+                      manual_review=True, log=log, model_stop=model_stop)
 
 
 def _checked(claim: StructuredClaim, source, ctx, store, log) -> ClaimCheck:
@@ -60,12 +62,14 @@ def check_claim(sentence: str, ctx: MemoContext, store: EvidenceStore,
         try:
             model = model()
         except ModelUnavailable as e:
-            return _unchecked(f"The rules could not read the sentence; model unavailable ({e}).", log)
+            return _unchecked(f"The rules could not read the sentence; model unavailable ({e}).", log,
+                              "model_unavailable")
     result = run_agent(sentence, ctx, store, model, budget, log, clock)
     if result.clarifying_question:
         return ClaimCheck(status="clarify", clarifying_question=result.clarifying_question, source="llm", log=log,
                           verdict=ClaimVerdict(verdict="insufficient_evidence",
                                                reason="Waiting for the analyst to answer a clarifying question."))
     if result.claim is None:
-        return _unchecked(f"The rules could not read the sentence; the claim agent stopped: {result.reason}.", log)
+        return _unchecked(f"The rules could not read the sentence; the claim agent stopped: {result.reason}.", log,
+                          result.reason)
     return _checked(result.claim, "llm", ctx, store, log)

@@ -185,5 +185,15 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .trace-figure[aria-pressed="true"]{background:#ffe782;color:#3b2600}
 .trace-preview-head{align-items:baseline}
 
+.trace-values{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.trace-values div,.trace-fraction{border:1px solid #9baec1;border-radius:8px;padding:10px}
+.trace-values dt,.trace-fraction span{font-size:.79rem;font-weight:650}
+.trace-values dd{font-size:clamp(1rem,2vw,1.45rem);font-weight:750;margin:4px 0 0}
+.trend-calculated .trend-basis-note{margin:8px 0 0;padding:8px 11px;border-left:3px solid #7451ac;background:#f2ecfb;color:#4b317b;font-size:.82rem;border-radius:0 6px 6px 0}
+.trend-calculated .bar{background:#7451ac}
+.trend-calculated .trend-row > .figure{color:#593c91}
+[data-theme="dark"] .trend-calculated .trend-basis-note{background:#302543;color:#e5d5ff;border-color:#bd9bf4}
+[data-theme="dark"] .trend-calculated .bar{background:#bd9bf4}
+[data-theme="dark"] .trend-calculated .trend-row > .figure{color:#d9bdff}
 .loan-table{max-height:25rem;overflow:auto}
 .loan-table thead th{position:sticky;top:0}
