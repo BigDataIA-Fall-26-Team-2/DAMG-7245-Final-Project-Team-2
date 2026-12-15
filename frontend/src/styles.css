@@ -184,3 +184,11 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .trace-figure{justify-self:start;border-radius:5px;padding:4px 8px!important}
 .trace-figure[aria-pressed="true"]{background:#ffe782;color:#3b2600}
 .trace-preview-head{align-items:baseline}
+
+.ask-card{max-width:850px;margin-inline:auto}
+.ask-form,.ask-form label,.ask-answer{display:grid;gap:12px}
+.ask-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ask-answer{margin-top:16px}
+.ask-answer details{border:1px solid #9baec1;border-radius:8px;padding:9px 12px}
+.ask-answer ul{max-height:13rem;overflow:auto}
+.ask-answer pre{overflow:auto;font-size:.82rem;white-space:pre-wrap;overflow-wrap:anywhere}

@@ -53,3 +53,7 @@ For a local-only walkthrough without sign-in, explicitly set `RTL_AUTH_MODE=loca
 Report previews use `RTL_SEC_ARCHIVE_DIR` (default `data/raw`) or the configured S3 report cache. Production code never reads the test fixture directory. Put local reports at `<archive>/<cik>/<accession>/ex991.htm`; compact and dashed accession folders are supported. Missing reports return 404 when no cache is configured. The cache's host-local file locking requires Linux/macOS; its tests are skipped on Windows when `fcntl` is unavailable.
 
 Cell highlighting is a viewer convenience, separate from the pipeline's reconciliation status. Unsupported report layouts still display the full filing and explain that highlighting is unavailable.
+
+### Ask the Data
+
+Sign in with an assigned Clerk role and open **Ask the Data**. Set `ANTHROPIC_API_KEY` on FastAPI to enable live queries. A missing key returns a visible limitation. The server uses Shravya’s guarded SQL workflow and builds the read-only query store from the same Lantern publication as the dashboard. The workspace shows query rows, source references, definitions and the SQL that ran. Each submission is independent and keeps the existing per-question model budget.

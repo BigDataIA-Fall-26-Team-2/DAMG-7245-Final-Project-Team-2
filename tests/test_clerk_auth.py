@@ -7,7 +7,9 @@ from docx import Document
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from api import auth
+from agent.ask import SqlAnswer
+from agent.model_client import FakeModel
+from api import ask as ask_api, auth
 from api.main import create_app
 from contracts.evidence import to_table
 from test_evidence_api import publication
@@ -18,6 +20,7 @@ import pyarrow.parquet as pq
 def test_hosted_auth_requires_a_verified_session(monkeypatch, tmp_path, publication):
     issuer = "https://example.clerk.accounts.dev"
     origin = "http://127.0.0.1:5173"
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setenv("RTL_AUTH_MODE", "clerk")
     monkeypatch.delenv("CLERK_ISSUER", raising=False)
     monkeypatch.delenv("CLERK_AUTHORIZED_PARTIES", raising=False)
@@ -68,6 +71,21 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
 
     for endpoint in ("/memo", "/memo/export?version=0"):
         assert client.get(endpoint, headers=session()).status_code == 403
+    assert client.post("/ask", json={"question": "Late balances?"}).status_code == 401
+    assert client.post("/ask", headers=session(), json={"question": "Late balances?"}).status_code == 403
+    assert client.post("/ask", headers=viewer, json={"question": "Late balances?"}).json()["reason"] == "no_model"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-only")
+    query = "SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' AND measure = 'late_balance'"
+    model = FakeModel([FakeModel.reply(SqlAnswer(kind="sql", sql=query, clarifying_question=None))])
+    monkeypatch.setattr(ask_api, "AnthropicModel", lambda: model)
+    with TestClient(create_app()) as ask_client:
+        response = ask_client.post("/ask", headers=analyst, json={"question": "Show CarMax late balances"})
+        answer = response.json()
+        assert response.status_code == 200 and answer["status"] == "answered"
+        assert answer["snapshot_id"] == "lantern-test-run"
+        assert answer["rows"] and answer["evidence_ids"]
+        assert answer["sql"] and len(model.calls) == 1
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
     assert client.get("/memo").status_code == 401
     assert client.get("/memo/export?version=0").status_code == 401
     assert client.get("/memo/export?version=0", headers=viewer).status_code == 409

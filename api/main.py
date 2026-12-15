@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, computed_field
 
 from contracts.evidence import EvidenceRecord
+from .ask import router as ask_router
 from .auth import require_session
 from .dashboard import dashboard_router
 from .memos import memo_router
@@ -85,7 +86,16 @@ def create_app() -> FastAPI:
             trusts.setdefault(r.cik, {"name": r.trust, "periods": set()})["periods"].add(r.report_month)
         app.state.trusts = {cik: Trust(cik=cik, name=t["name"], periods=sorted(t["periods"]))
                             for cik, t in trusts.items()}
-        yield
+        app.state.ask_store = None
+        if os.getenv("ANTHROPIC_API_KEY"):
+            from agent.sql_store import SqlStore
+
+            app.state.ask_store = SqlStore(list(snapshot.records.values()))
+        try:
+            yield
+        finally:
+            if app.state.ask_store is not None:
+                app.state.ask_store.close()
 
     app = FastAPI(title="Read the Loans Evidence API", version="0.2.0", lifespan=lifespan,
                   description="Shared pipeline evidence from local Parquet or S3. Decimal values are strings.")
@@ -126,6 +136,7 @@ def create_app() -> FastAPI:
             raise HTTPException(503, "Hosted sign-in is not configured on the API")
         return session
 
+    app.include_router(ask_router)
     app.include_router(dashboard_router())
     app.include_router(memo_router())
     return app
