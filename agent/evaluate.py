@@ -10,6 +10,9 @@ In CI, tests/test_claim_rules.py runs the same scoring on records built in code.
 
 Without --live the score is rules only and no model is called. With --live each sentence goes through
 check_claim: rules first, then the claim agent (AnthropicModel) for sentences the rules cannot read.
+A sentence whose model path ends without a claim or a question (model error, timeout, bad key, budget
+stop, refusal) is a model error: it is never scored correct, even when the label is insufficient_evidence.
+A clarifying question gives no verdict, so it is counted separately and never scored correct either.
 A live run costs money, so it needs --live and ANTHROPIC_API_KEY; calls are logged to
 logs/model_calls.jsonl (gitignored, no prompt text).
 
@@ -64,28 +67,45 @@ def rules_only(split: str, store: EvidenceStore, ctx: MemoContext = CARMAX) -> l
     return rows
 
 
+def _model_error(r, new_records) -> str | None:
+    """Why the model path failed, with the failed call's kind when there is one, e.g. "model_error: http_401"."""
+    if r.model_stop is None:
+        return None
+    kinds = [c.outcome.removeprefix("error:") for c in new_records if c.outcome.startswith("error:")]
+    return f"{r.model_stop}: {kinds[-1]}" if r.model_stop == "model_error" and kinds else r.model_stop
+
+
 def with_model(split: str, store: EvidenceStore, model: ModelClient, log: CallLog,
                ctx: MemoContext = CARMAX) -> list[dict]:
     """One row per labeled sentence through check_claim (rules first, then the claim agent)."""
     rows = []
     for c in _claims(split):
+        before = len(log.records)
         r = check_claim(c.text, ctx, store, model=model, log=log)
         rows.append({"id": c.id, "text": c.text, "expected": c.expected, "verdict": r.verdict.verdict,
                      "to_model": r.source != "rules", "clarify": r.status == "clarify",
-                     "manual_review": r.manual_review})
+                     "manual_review": r.manual_review, "model_error": _model_error(r, log.records[before:])})
     return rows
+
+
+def _correct(r: dict) -> bool:
+    return r["verdict"] == r["expected"] and not r.get("model_error") and not r.get("clarify")
 
 
 def _score(rows: list[dict], title: str) -> None:
     n = len(rows)
-    right = sum(r["verdict"] == r["expected"] for r in rows)
+    right = sum(_correct(r) for r in rows)
     print(f"\n{title}: {right}/{n} verdicts correct ({right / n:.0%})")
 
 
 def _misses(rows: list[dict]) -> None:
     print("  Expected verdicts:", dict(Counter(r["expected"] for r in rows)))
     for r in rows:
-        if r["verdict"] != r["expected"]:
+        if r.get("model_error"):
+            print(f"  MODEL ERROR #{r['id']:<3} ({r['model_error']}) expected {r['expected']:21} {r['text']}")
+        elif r.get("clarify"):
+            print(f"  CLARIFY #{r['id']:<3} expected {r['expected']:21} {r['text']}")
+        elif not _correct(r):
             print(f"  MISS #{r['id']:<3} expected {r['expected']:21} got {r['verdict']:21} {r['text']}")
 
 
@@ -102,8 +122,11 @@ def report_live(rows: list[dict], log: CallLog, split: str) -> None:
     calls = [c for c in log.records if c.event == "call"]
     cost = sum(Decimal(c.cost_usd) for c in calls if c.cost_usd)
     _score(rows, f"Rules + model, {split} split")
-    print(f"  Sent to the model: {sum(r['to_model'] for r in rows)}/{n} "
-          f"(clarifying questions: {sum(r['clarify'] for r in rows)})")
+    errors = Counter(r["model_error"] for r in rows if r["model_error"])
+    print(f"  Sent to the model: {sum(r['to_model'] for r in rows)}/{n}")
+    print(f"  Model errors (never scored correct): {sum(errors.values())}" + (f" {dict(errors)}" if errors else ""))
+    print(f"  Clarifying questions (never scored correct): {sum(r['clarify'] for r in rows)} "
+          f"{[r['id'] for r in rows if r['clarify']] or ''}".rstrip())
     print(f"  Manual review: {sum(r['manual_review'] for r in rows)}/{n}")
     print(f"  Model calls: {len(calls)}; cost: ${cost} (logged to {log.path})")
     _misses(rows)

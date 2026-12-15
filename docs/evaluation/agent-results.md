@@ -17,7 +17,7 @@ Final evaluation of the memo claim checker (#16) and Ask the Data (#15), run on 
 | --- | --- | --- |
 | Rules only | 14/20 (70%) | 32/40 (80%) |
 | Rules + model | 15/20 (75%) | 33/40 (82.5%) |
-| Claims not about an unapproved measure | 15/15 | 33/33 |
+| Claims not about an unapproved measure | 15/15 | 32/32 |
 | Wrong "supported" verdicts | 0 | 0 |
 | Sentences sent to the model | 1 (2 calls: one repair after an invalid reply) | 3 (3 calls) |
 | Manual review | 9 | 15 |
@@ -42,7 +42,8 @@ ambiguous). Held-out #53 and #59 also went to the model and kept their correct v
 | Model latency per call | median 1.00 s, p95 about 1.81 s, max 2.02 s |
 | Tokens per question | about 2,100 input and 94 output |
 
-Latency is the model call only (from `logs/model_calls.jsonl`), not the whole request.
+Latency is the model call only, not the whole request. The latency and token numbers come from the local
+call log `logs/model_calls.jsonl`, which is gitignored, so they cannot be re-checked from the repository.
 
 ## Caveats
 
