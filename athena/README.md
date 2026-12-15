@@ -44,10 +44,10 @@ The result, the Athena engine version and the bytes scanned are saved to `athena
 
 ```bash
 python -m athena.parity ddl --location s3://BUCKET/athena_check/fixture/ \
-  --production-location s3://BUCKET/curated/loan_month_v2
+  --production-location s3://BUCKET/final-project/curated/loan_month_v2/
 ```
 
-This prints `loan_month_v2`, partitioned by `cik`, with partition projection over the 12 cohort trusts.
+This prints `loan_month_v2`, partitioned by `cik`, with injected partition projection. Every query must filter `cik` by explicit values. Run both printed statements separately in Athena: CREATE handles new tables; ALTER upgrades existing enum-projection tables, so new trust IDs need no DDL edit.
 
 ## Dashboard loan tape
 
@@ -67,3 +67,10 @@ rather than inventing transitions. The preview returns 60 rows plus totals;
 CSV exports stop above 150,000 rows. The CSV also includes payment, charge-off
 and zero-balance fields from the filing. Import the asset ID column as text
 when opening the CSV in a spreadsheet to retain any leading zeros.
+
+
+The transition summary uses `days_late > 30 AND zero_balance_code IS NULL`, without excluding zero or negative balances. Became-late includes newly observed late loans; stopped-being-late is caught-up plus left-pool. Caught-up requires an active current row at most 30 days late; left-pool requires a previously late loan now absent or with a zero-balance code. Unknown active delinquency values remain unavailable. Closed-in-both-months rows sort with unchanged rows, behind transitions. Raw day changes remain in the detailed movement column.
+
+CSV asset IDs are preserved exactly, including leading `+`, `=`, and zeros. Import the CSV through a spreadsheet's text import flow and explicitly set `asset_number` to Text; direct opening can interpret IDs as formulas. Other exported text retains formula escaping.
+
+The 30-second query deadline includes result pagination and row consumption. It is checked before and after each result page and for every row; individual AWS operations retain bounded connection/read timeouts and retries, so an in-flight operation may finish after the deadline before the error is returned. A timeout returns HTTP 504, discards the incomplete export, and releases the request slot.

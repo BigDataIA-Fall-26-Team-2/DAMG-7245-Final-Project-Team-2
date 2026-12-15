@@ -43,11 +43,6 @@ COUNTS = ("loan_rows", "late_count", "n_31_60", "n_61_90", "n_91_120", "n_121_pl
           "empty_days_late_n", "empty_balance_n")
 MONEY = ("late_balance", "b_31_60", "b_61_90", "b_91_120", "b_121_plus", "pool_balance_loan_file")
 
-# The 12 cohort trusts (data/reference/trust_late_rules.csv), for the production table's partition list.
-COHORT_CIKS = ("1762278", "1796587", "1825300", "1765880", "1784564", "1829012",
-               "1763799", "1785489", "1793667", "1765910", "1807634", "1830976")
-
-
 def sql(table):
     return SQL.read_text(encoding="utf-8").replace("{loans}", table)
 
@@ -178,14 +173,16 @@ def fixture_ddl(database, location):
 
 def production_ddl(database, location):
     """The real loan table (data/curated/loan_month_v2 in S3, folders cik=<cik>/seq=NNN.parquet). cik is the
-    partition, so a query for one trust reads only its folder; partition projection lists the 12 cohort trusts,
-    so no crawler or MSCK REPAIR is needed. Add a CIK here when a trust is added."""
+    partition; injected projection uses the CIK filter in each query without a fixed trust list.
+    The ALTER statement also upgrades an existing enum-projection table without recreating it."""
     location = location.rstrip("/") + "/"
     return (f"CREATE EXTERNAL TABLE IF NOT EXISTS {database}.loan_month_v2 (\n{_columns(skip=('cik',))}\n)\n"
             f"PARTITIONED BY (`cik` string)\nSTORED AS PARQUET\nLOCATION '{location}'\nTBLPROPERTIES (\n"
-            f"  'projection.enabled' = 'true',\n  'projection.cik.type' = 'enum',\n"
-            f"  'projection.cik.values' = '{','.join(COHORT_CIKS)}',\n"
-            f"  'storage.location.template' = '{location}cik=${{cik}}/'\n)")
+            f"  'projection.enabled' = 'true',\n  'projection.cik.type' = 'injected',\n"
+            f"  'storage.location.template' = '{location}cik=${{cik}}/'\n);\n"
+            f"ALTER TABLE {database}.loan_month_v2 SET TBLPROPERTIES (\n"
+            f"  'projection.enabled' = 'true', 'projection.cik.type' = 'injected',\n"
+            f"  'storage.location.template' = '{location}cik=${{cik}}/')")
 
 
 # ---------------------------------------------------------------- run

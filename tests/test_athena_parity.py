@@ -88,4 +88,6 @@ def test_table_definitions_use_the_converters_exact_types():
     prod = P.production_ddl("rtl_check", "s3://bucket/curated/loan_month_v2")
     assert "PARTITIONED BY (`cik` string)" in prod and "\n  `cik` string" not in prod   # cik only as the partition
     assert "'storage.location.template' = 's3://bucket/curated/loan_month_v2/cik=${cik}/'" in prod
-    assert "1762278" in prod and prod.count(",") > 70
+    assert "projection.cik.values" not in prod and prod.count(",") > 70
+    assert prod.count("'projection.cik.type' = 'injected'") == 2
+    assert "ALTER TABLE rtl_check.loan_month_v2 SET TBLPROPERTIES" in prod
