@@ -1,6 +1,6 @@
 # Final project proposal
 
-[Revised proposal video](https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQAhTZUE2UQISp728cDzeKvDAaTJLojqxqwsz2kklNn641M?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=Ringoa)
+[Revised proposal video](https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQAhTZUE2UQISp728cDzeKvDAaTJLojqxqwsz2kklNn641M?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=Ringoa) · [Proposal Codelab](https://bigdataia-fall-26-team-2.github.io/DAMG-7245-Final-Project-Team-2/read-the-loans/)
 
 ## Team and attestation
 
@@ -305,6 +305,8 @@ flowchart TD
     I --> R
 ```
 
+Note for Diagrams 5–7: today this runs on read-only DuckDB views of the evidence snapshot; Athena is a later step.
+
 #### Diagram 8: Review and approval (human in the loop)
 
 ```mermaid
@@ -425,10 +427,10 @@ The model is used only where the problem is language. Memo sentences and analyst
 | Task | Why code alone is not enough | What the model returns | What code does next |
 | --- | --- | --- | --- |
 | Map a memo sentence to a measure, when the rules cannot | Analysts phrase the same claim many ways ("more borrowers fell behind", "delinquency rose") | A structured claim: measure, unit, months, direction, value, and the exact words it relied on | Pydantic checks the structure, then Python compares the claim with the evidence (Diagram 7) |
-| Answer a plain-English data question (Ask the Data) | The question has to be turned into a correct query on our tables | One SQL query on the approved views | The sqlglot guard checks the query, Athena runs it, and the result is shown with the SQL and sources (Diagram 5) |
+| Answer a plain-English data question (Ask the Data) | The question has to be turned into a correct query on our tables | One SQL query on the approved views | The sqlglot guard checks the query, it runs on read-only DuckDB views of the evidence snapshot (Athena is a later step), and the result is shown with the SQL and sources (Diagram 5) |
 | Ask for clarification | Some sentences leave out the trust or the months | A clarifying question to the analyst | No check runs until the analyst answers |
-| Answer a follow-up question about a selected claim | Reviewers ask "why is this ambiguous?" in their own words | A short answer that cites evidence IDs | Every number in the answer must match the cited evidence, or the answer is blocked (5.6) |
-| Propose a definition from filing text | Lenders describe their measures in prose | A draft definition with a quoted citation | A person must approve it before it is used anywhere |
+| Answer a follow-up question about a selected claim | Reviewers ask "why is this ambiguous?" in their own words | A short answer that cites evidence IDs | Not built in the final delivery. Planned: every number in the answer must match the cited evidence, or the answer is blocked (5.6) |
+| Propose a definition from filing text | Lenders describe their measures in prose | A draft definition with a quoted citation | Not built in the final delivery. Planned: a person must approve it before it is used anywhere |
 
 Suggested wording for an ambiguous claim is filled in from a template with the measured values, for example "four more loans were over 30 days late, but their balance fell by $415,179.38". The model never writes the numbers in it.
 
@@ -437,7 +439,7 @@ Suggested wording for an ambiguous claim is filled in from a template with the m
 - **Short fixed instructions.** Each task has its own instruction text. It states the task, the list of approved measures, the output format and four rules: never calculate a number, never invent a measure, ask when the sentence is unclear, and return "insufficient evidence" when unsure.
 - **Only the needed context.** A call receives the selected sentence, the trust and months of the memo, the reviewed definitions for the measures involved and, for Ask the Data, the approved view schemas with column descriptions. It never receives raw loan rows.
 - **Structured output.** The model's answer must follow a JSON schema generated from our Pydantic models, requested through the SDK's structured-output call (`messages.parse`), and is validated again by Pydantic before any code uses it. No temperature or other sampling setting is sent, because the budgeting reference model, Claude Haiku 5.5, accepts only the default values.
-- **Examples from the development set only.** A few labeled examples, such as the CarMax July 2022 sentence, are included in the instructions. They come from the development part of the labeled set, never from the held-out test part (5.7).
+- **Examples.** The claim prompt has no labeled examples. The Ask the Data prompt has one SQL pattern: a change between months as a self-join that keeps both months' evidence IDs. Nothing from the held-out set is used (5.7).
 - **Versioned prompts.** Each prompt has a version ID, stored with every call, so each evaluation result is tied to the exact prompt that produced it.
 
 **Retrieval (RAG)**
@@ -446,16 +448,17 @@ The model answers from retrieved records, not from its own memory. Retrieval in 
 
 **Agentic workflow**
 
-The agent is a plain Python loop. The model chooses a tool, our code runs it, the result goes back to the model, and the loop ends when the model returns a structured answer or a clarifying question. All four tools are read-only:
+The agent is a plain Python loop. The model chooses a tool, our code runs it, the result goes back to the model, and the loop ends when the model returns a structured answer or a clarifying question. All three tools are read-only:
 
 | Tool | Input | Returns | Reads from |
 | --- | --- | --- | --- |
-| `get_measures` | Trust, measure, months | Values with their status and evidence IDs | `measures` table |
-| `get_evidence` | Evidence ID | Formula, input values, report line, filing link, status | `evidence` table |
-| `get_definition` | Trust, measure | Reviewed definition, version, citation | `definitions` table |
-| `run_guarded_sql` | One SQL query | Result rows, or the reason the query was blocked | Approved read-only views, through the sqlglot guard and Athena |
+| `get_measures` | Trust, measure, months | Values with their status and evidence IDs | Evidence records |
+| `get_evidence` | Evidence ID | Formula, input values, report line, filing link, status | Evidence records |
+| `get_definition` | Trust, measure | Reviewed definition, version, citation | Evidence records |
 
-An agent is used, rather than one fixed prompt, because the steps differ by case. A sentence about a share needs the definition and two months of measures. A question that leaves out the months needs a clarifying question first. The loop stays short and bounded. Our starting limits are 4 tool calls, 3 model calls and 30 seconds per claim or question, plus the token caps in §10. We will tune these limits during evaluation.
+Ask the Data is not a tool in this loop: `ask()` makes one model call that returns one SQL query or a clarifying question, the sqlglot guard checks the query, and a blocked query gets at most one repair (Diagram 5).
+
+An agent is used, rather than one fixed prompt, because the steps differ by case. A sentence about a share needs the definition and two months of measures. A question that leaves out the months needs a clarifying question first. The loop stays short and bounded. The limits are 4 tool calls, 3 model calls, 8,000 input / 1,000 output tokens and 30 seconds per claim, and 3 model calls, 10,000 / 1,000 tokens and 30 seconds per Ask the Data question.
 
 **API usage pattern**
 
@@ -463,8 +466,8 @@ An agent is used, rather than one fixed prompt, because the steps differ by case
 - Rules run first. Only claims the rules cannot map, and Ask the Data questions, reach the model.
 - Each call has a timeout and at most one retry for a temporary error. After that, the fallback in 5.6 applies.
 - Every call is logged with model ID, prompt version, input and output tokens, latency, cost, retries and the reason for any fallback (§10).
-- The same sentence or question, on the same data version and prompt version, reuses the saved validated result instead of calling the model again.
-- LiteLLM is used only in evaluation, to run the same test set against several candidate models. We choose the model with the best accuracy, then compare cost and latency. Claude Haiku 5.5 is our budgeting reference.
+- Planned, not built in the final delivery: the same sentence or question, on the same data version and prompt version, reuses the saved validated result instead of calling the model again.
+- The final evaluation used Claude Haiku 5.5 only. LiteLLM appears only in the proposal notebooks; no comparison across models was run.
 
 ### 5.6 Guardrails and fallbacks
 
@@ -476,13 +479,13 @@ Code decides; the model only reads language. Every number, verdict and approval 
 | --- | --- | --- |
 | Data coming in | Audits before any calculation: the loan file covers the report's collection period, no duplicate loan IDs, required fields present, corrected filings used when they exist | The trust-month is held with a reason and never published; missing values stay null, never zero |
 | Published measures | A measure is shown as verified only if it matches its report line under the [validation spec](docs/validation_spec.md); a rate needs all its inputs verified; trusts with different definitions cannot be compared | The dashboard can show both values with their status. The verified views used for SQL answers and memo checks exclude the unmatched measure and any derived measure that depends on it. A claim about a reported value can cite the filing with that source clearly labeled |
-| User input | Only supported trusts, periods and measures; length limit; a per-user limit on requests per minute; requests for investment advice, bond prices or predictions are refused; input that matches a blocked-word list is rejected, and the model provider's own safety filters stay on | A clear limitation is returned with no model call |
+| User input | Length limit (300 characters for a claim, 500 for a question); requests for investment advice, bond prices or predictions are refused; the model provider's own safety filters stay on. A per-user request limit and a blocked-word list are not built in the final delivery | A clear limitation is returned with no model call |
 | What the model sees | Only the selected sentence, the reviewed definitions it needs and the approved view schema. No raw loan rows, no credentials, no other users' memos. Memo text and filing text are passed as data in marked fields and are never followed as instructions | Anything outside these inputs is not sent |
 | What the model can do | Read-only tools only. It cannot write SQL that changes data, edit a memo, change a status or approve anything | An attempt to call any other action is rejected and logged |
-| Generated SQL | sqlglot allows only a single SELECT on approved views and columns, with a row limit; a read-only database role; an Athena workgroup scan limit | The query is blocked; one repair attempt, then a clear limitation |
+| Generated SQL | sqlglot allows only a single SELECT on the three approved views (`verified_measures`, `measure_status`, `definitions`). Each output must be a view column, an aggregate of one, one column minus another, or round() of these; every verified value shown needs its `evidence_id`, and an aggregate lists its evidence IDs (more than 1,000 is too broad); window functions are blocked anywhere in the query; LIMIT 100 and a 5-second timeout on a read-only DuckDB store with external access off. An Athena workgroup scan limit is a later step | The query is blocked; one repair attempt, then a clear limitation |
 | Model output | Pydantic schema for every answer: the measure must be an approved one, the unit and direction must be allowed values, the months must exist in our data, values are decimals, and quoted words must appear exactly in the memo sentence; every number must come from a tool result for the same trust, period, measure and unit; every evidence ID must exist; a citation counts only if trust, period, measure, unit and direction all match | One repair attempt; otherwise the claim is marked insufficient evidence and the rejected answer is not shown |
 | Answer content | Answers stay on the selected claim or question: no investment advice, no fraud allegations, no numbers that are not in the evidence; a possible cause is labeled as a hypothesis | The answer is withheld and replaced with a limitation |
-| Cost and time | Cumulative token caps per claim or question, including all model calls, retries and repairs (8,000 in / 1,000 out per claim, 10,000 in / 1,000 out per question, §10), a limit on model calls and retries, a time limit per request, and a daily model budget; every call is logged with model, tokens, cost and latency | Model calls stop and the rules-based checks continue |
+| Cost and time | Cumulative token caps per claim or question, including all model calls, retries and repairs (8,000 in / 1,000 out per claim, 10,000 in / 1,000 out per question, §10), a limit on model calls and retries and a time limit per request (a daily model budget is not built); every call is logged with model, tokens, cost and latency | Model calls stop and the rules-based checks continue |
 | Approval | Only a reviewer can approve a memo version; editing a material claim cancels its approval; sentences the tool cannot check are labeled for manual review, never marked verified; an ambiguous claim stays open until the analyst accepts the suggested wording or rewrites it; a definition proposed from filing text is used only after a person approves it | Export is allowed only for an approved version |
 
 **Where each required layer is**
@@ -490,7 +493,7 @@ Code decides; the model only reads language. Every number, verdict and approval 
 - **Input moderation:** the "User input" and "What the model sees" rows. Off-topic, oversized or abusive input is stopped before any model call.
 - **Output validation and schema enforcement:** Pydantic models in the "Model output" row, and the sqlglot guard in the "Generated SQL" row.
 - **Hallucination detection:** every number in an answer must equal a value returned by a tool for the same trust, period, measure and unit, and every evidence ID must exist ("Model output" and "Answer content" rows). An answer that fails is never shown.
-- **Toxicity:** analyst memos are professional text, so we do not build a toxicity model. The blocked-word list and the provider's safety filters cover it ("User input" row).
+- **Toxicity:** analyst memos are professional text, so we do not build a toxicity model. The provider's safety filters cover it ("User input" row).
 - **Human approval:** the "Approval" row and Diagram 8.
 - **Fallbacks:** the table below.
 
@@ -536,7 +539,7 @@ Every stage is tested against answers we worked out **before** running the code,
 | Expected measures | Late count 1,331 → 1,335; late balance $14,433,950.26 → $14,018,770.88 (−$415,179.38); late-balance share 5.7598% → 5.9794% (ending pool balance $250,598,410.03 → $234,449,903.54) | Measure and claim tests |
 | Synthetic loan files | Small hand-made XML files, each with one planted problem: duplicate loan ID, missing balance, missing days late, missing date, wrong month, amount in brackets, empty file | Audit and hold rules ([validation spec](docs/validation_spec.md)) |
 | Labeled claim set | About 60 memo sentences, each labeled by hand as supported, contradicted, ambiguous or insufficient evidence: wrong direction, wrong month, wrong unit, mixed measures, and a correct number from the wrong month. A held-out part is never used while building | Agent and rules evaluation |
-| Text-to-SQL question set | About 40 plain-English questions, each with a hand-written SQL query and its known result, run on a fixed sample database (the CarMax Parquet files plus synthetic rows) | Ask the Data evaluation |
+| Text-to-SQL question set | 10 development questions, each with a hand-written SQL query, run on the evidence snapshot; no held-out question set yet | Ask the Data evaluation |
 | Comparison memos | Pairs of similar memos with planted errors and correct sentences | Reviewer test |
 
 **What we test at each stage**
@@ -561,12 +564,14 @@ Every stage is tested against answers we worked out **before** running the code,
 
 **How the AI is graded**
 
+Final results and caveats: [docs/evaluation/agent-results.md](docs/evaluation/agent-results.md).
+
 - **Automatic grader.** The model returns structured fields, so a Python script compares each field (measure, unit, months, direction, value) and the verdict with the hand label. No language model grades another model.
-- **Held-out wording.** About one third of the labeled claims are used while writing prompts. The other two thirds use different wording and are never shown to the prompt writers. All reported accuracy comes from this held-out part.
+- **Held-out wording.** About one third of the labeled claims are used while writing prompts. The other two thirds use different wording and are never shown to the prompt writers. All reported accuracy comes from this held-out part. In the final evaluation the AI coding session had seen the held-out sentences, so that set is not fully blind.
 - **Rules baseline.** The same held-out claims are run with rules only. The model stays only if it beats the rules on unseen wording.
-- **Repeated runs.** Each live evaluation runs three times, and we report the average and the worst run.
-- **Model choice.** The same sets are run on several candidate models through LiteLLM. We pick on accuracy first, then cost and latency.
-- **Follow-up answers.** Each is scored with a short rubric: it cites evidence, every number matches the evidence, and it makes no unsupported statement.
+- **Repeated runs.** Planned three runs; the held-out set was run once.
+- **Model choice.** Planned across several models through LiteLLM; only Claude Haiku 5.5 was run.
+- **Follow-up answers.** Not built in the final delivery, so not scored.
 - **Attack set for Ask the Data.** Besides the guard tests in stage 8, questions ask the agent to show the database schema, query tables outside the approved views, scan far too much data, or follow instructions hidden in the question. Every one must be blocked.
 
 **When the tests run**
@@ -575,7 +580,7 @@ Every stage is tested against answers we worked out **before** running the code,
 - **After the tests pass on `main`:** Docker images are built, pushed to Docker Hub and deployed to EC2 through the OIDC role (Diagram 3). Nothing is deployed from a failing commit.
 - **Before each release:** an Athena check, in which a fixed fixture is run through the deployed Athena queries and its counts, balances and shares are compared with the hand-recorded expected values using the stage 5 pass rules, so differences between DuckDB and Athena in SQL behavior, decimal precision or Parquet types are caught; live model runs for stages 7 and 8 on the held-out sets; the interface checklist; the Word export check; and the deploy test.
 - **Before the code freeze (December 15):** the end-to-end run and the reviewer test. Results go into §9 with their sample sizes.
-- **Live model runs** cost money, so a person starts them as a separate GitHub Actions workflow. Results are saved in the repository with the prompt version and model ID.
+- **Live model runs** cost money, so a person starts them by hand (`--live`). Results are saved in [docs/evaluation/agent-results.md](docs/evaluation/agent-results.md) with the prompt version and model ID.
 
 **Metrics**
 
@@ -591,7 +596,7 @@ Every stage is tested against answers we worked out **before** running the code,
 - **Filing ingestion.** The [data notebook](notebooks/proof_of_concept.ipynb) demonstrates SEC filing ingestion, XML parsing and reconciliation. Its [saved manifest](notebooks/outputs/manifest.json) and [check records](notebooks/outputs/check_records.json) document the earlier proposal run.
 - **Conversion audit.** The [CarMax memo demo notebook](notebooks/memo_review_demo.ipynb) records 51,983 XML rows in each of the June and July 2022 loan files. Saved outputs show matching Parquet row counts and loan IDs, zero duplicate IDs, field-by-field agreement on five sampled loans per month, and equal XML and Parquet ending-balance totals. Missing days-late values were found on 15,272 June rows and 16,094 July rows. None had a positive outstanding balance.
 - **Reconciliation and claim review.** Loan-level late counts and balances match the servicer certificates for both months. Ending pool balances differ in both months, and July's recalculated share is 5.9790% versus 5.9794% reported. The demo uses the published shares when it evaluates a claim about the filings. Under the planned validation rule, the loan-derived rate cannot be marked verified while its denominator is unreconciled. The notebook flags the broad July claim as ambiguous and traces the late-balance decrease of $415,179.38 to both reports.
-- **Small AI and SQL demonstration.** Saved results show 8 of 9 claims classified correctly by rules and 9 of 9 with one model fallback. One generated query in local DuckDB reproduced the hand-written result for the late-balance change. These are saved prototype results. The held-out evaluation and AWS tests are planned in §5.7.
+- **Small AI and SQL demonstration.** Saved results show 8 of 9 claims classified correctly by rules and 9 of 9 with one model fallback. One generated query in local DuckDB reproduced the hand-written result for the late-balance change. These are saved prototype results. The held-out evaluation results are in [docs/evaluation/agent-results.md](docs/evaluation/agent-results.md); the AWS tests are planned in §5.7.
 
 ## 6. Project plan and timeline
 
@@ -602,11 +607,11 @@ Every stage is tested against answers we worked out **before** running the code,
 | M0 Proposal frozen | Revised README, notebook and CarMax worked example on the frozen submission branch or commit agreed by the team | All | Branch frozen and every link opens |
 | M1 Shared contracts | Evidence record format (measure, inputs, formula, report line, status); definitions for late count, late balance and late-balance share; matching rule; memo store chosen (SQLite or PostgreSQL) | Dhruvi (definitions), Sai Lokesh (store), all agree | Sample evidence record for CarMax June–July committed and used by every component |
 | M2 Data pipeline for the final delivery | Daily filing check, download with manifest, pairing by collection period, parallel XML-to-Parquet, audits, conversion check against source XML | Guna | Record counts, sampled loan IDs, dates and balances match the source XML; amended filings handled |
-| M3 Agent and Ask the Data | Three evidence tools, guarded text-to-SQL tool, rules-first claim mapping, sqlglot guard, Athena scan limit, Pydantic outputs, model limits | Shravya | CarMax claims return the expected verdicts; guard tests block every non-SELECT or out-of-scope query |
+| M3 Agent and Ask the Data | Three evidence tools, guarded text-to-SQL, rules-first claim mapping, sqlglot guard, Pydantic outputs, model limits (Athena scan limit is a later step) | Shravya | CarMax claims return the expected verdicts; guard tests block every non-SELECT or out-of-scope query |
 | M4 Reviewer app | FastAPI endpoints, React Dashboard, Ask the Data and Memo Review screens, versioned approval, Word export | Sai Lokesh | A reviewer opens the evidence for a loan-performance number, approves a memo version and exports it with working filing links |
 | M5 Cloud deployment | S3, Glue, Athena, EC2 with Docker Compose, Docker Hub images, GitHub Actions, CloudWatch and SNS | Sai Lokesh, Guna | Pipeline and app run on AWS from a clean deploy; a forced failure sends an alert |
 | M6 First complete case | Filing → Parquet → measures → claim check → review → Word export | All | The ambiguous July sentence is flagged, corrected, approved and exported. The dashboard and a plain-English question return the same expected measures for a supported cross-trust comparison |
-| M7 Evaluation | Labeled claim set, AI vs rules comparison, text-to-SQL question set, manual vs assisted reviewer test, cost log | Dhruvi, Shravya | Results recorded with sample sizes |
+| M7 Evaluation | Labeled claim set, AI vs rules comparison, text-to-SQL question set, manual vs assisted reviewer test, cost log | Dhruvi, Shravya | Results recorded with sample sizes; AI results in [docs/evaluation/agent-results.md](docs/evaluation/agent-results.md) |
 | M8 Code freeze | Fixes only | All | Tests pass on the frozen commit |
 | M9 Final delivery | Codelab, video, README results, cost report | All | Submitted December 18 |
 
@@ -655,7 +660,7 @@ The main risks are incorrect or stale filing data, unsupported answers, unsafe o
 | Missing or duplicate loan records produce a believable total | Audit nulls and duplicate IDs before any sum | Mark the measure held or unavailable, never zero | Guna, Dhruvi |
 | A claim means a different measure from the one checked (count, dollars or share) | Rules or the agent map the sentence to one approved measure | Return ambiguous with the possible meanings and suggested wording | Shravya |
 | A correct-looking number belongs to the wrong trust, month or measure | Verdict checks trust, period, measure, unit and direction together | Return contradicted or insufficient evidence | Shravya, Dhruvi |
-| Generated SQL is wrong, too expensive or tries to change data | sqlglot guard (single SELECT, approved views and columns, row limit), read-only role, Athena workgroup scan limit; answers compared with hand-written SQL | Block the query, allow one repair attempt, then return a clear limitation | Shravya |
+| Generated SQL is wrong, too expensive or tries to change data | sqlglot guard (single SELECT on approved views, allowed output shapes, an evidence ID for every verified value, no window functions, row limit), read-only DuckDB with a 5-second timeout (Athena scan limit is a later step); answers compared with hand-written SQL | Block the query, allow one repair attempt, then return a clear limitation | Shravya |
 | Two trusts compared under different definitions | Definition check before any comparison | Block the comparison and explain why | Dhruvi, Sai Lokesh |
 | Model error, timeout or cost overrun | Per-call log of tokens, cost and latency; caps per claim and per question | Stop model calls and return a limitation; evidence and rules-based checks still work | Shravya |
 | An edited claim keeps an old approval | Approval stored with the memo version | Any edit to a material claim cancels approval | Sai Lokesh |
@@ -713,6 +718,8 @@ These are first measurements, each with its sample size. None of them should be 
 - This is a first signal, not proof that the tool saves time at scale (9.2).
 - The tool gives verdicts only from verified records. A held month, such as a CarMax month with late loans below $0, gives *insufficient evidence*, never a verdict.
 
+**AI evaluation (5.7, stages 7–8).** With Claude Haiku 5.5 on the evidence snapshot, the claim checker got 33 of 40 held-out sentences right with rules and the model (82.5%, below the 90% target). Every miss is a measure that is not approved yet, and no claim was wrongly marked supported. Ask the Data answered 10 of 10 development questions (no held-out set yet), at about $0.0003 per question. Setup, caveats and the other numbers: [docs/evaluation/agent-results.md](docs/evaluation/agent-results.md).
+
 **Athena check (5.7, "Before each release").** The fixed fixture (`athena/`) has 2 trust-months and 19 loans, with day-30 and day-31 loans, every group edge, $0 and below-$0 balances, loans that left the pool, 8 decimals and empty fields. In DuckDB (laptop and CI) it gives every hand-recorded count, balance and share exactly, and the same numbers as `pipeline/evidence.py`. The same SQL and table definitions are ready for Amazon Athena (`python -m athena.parity athena`), but the Athena run itself had not been made at the freeze.
 
 **Comparing lenders.** Each lender decides differently when a short payment counts as missed (`data/reference/trust_late_rules.csv`):
@@ -742,8 +749,8 @@ Within one lender, our numbers mean what its report means. Across lenders, "late
 
 **Caching and batching**
 - Measures and evidence are computed in the daily batch and saved, so routine clicks read prepared records
-- Repeated questions on the same data version reuse the validated answer
-- The evaluation runs as one batch job
+- Repeated questions on the same data version reuse the validated answer (planned, not built in the final delivery)
+- The evaluation runs as one command per split (`--live`)
 
 **Model estimate** (budgeting reference: Claude Haiku 5.5 at $0.10 per million input tokens and $0.50 per million output tokens; confirm before use)
 
@@ -753,6 +760,8 @@ Within one lender, our numbers mean what its report means. Across lenders, "late
 | One Ask the Data question | 4,000 / 300 | about $0.0006 | 10,000 / 1,000 tokens, about $0.0015 |
 
 At the reference rates, one model evaluated on up to 60 claims and 40 questions over three runs costs about $0.41 at the cumulative caps. Report the cost separately for each candidate model and add them for the full evaluation total. We keep a $10 model reserve for tuning and retries.
+
+**Measured (final evaluation).** About $0.0003 per Ask the Data question, below the estimate above; details in [docs/evaluation/agent-results.md](docs/evaluation/agent-results.md). The prices come from the reference table in `agent/model_client.py` and still need checking against Anthropic's pricing page.
 
 **Developer effort.** The team estimates 65–90 person-hours across data engineering, AI, application development, deployment, integration and testing (§6.2). Track actual hours by task and owner. If labor needs a dollar estimate, multiply those hours by an agreed hourly rate and report it separately.
 
