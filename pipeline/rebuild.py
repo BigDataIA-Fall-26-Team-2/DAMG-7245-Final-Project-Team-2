@@ -71,10 +71,10 @@ def plan():
 
     A month appears once, unless a later line says which file it replaces ("replaces": the earlier url): that is
     how `run.py refresh` records the right month's loan file after `run.py replan` found it. The earlier line stays in
-    the manifest as history. Two lines for one month without "replaces" still stop the run."""
+    the manifest as history. Two lines for one month without "replaces" still stop the run.
+    No manifest yet (a new machine, before the first download) means no loan files, not an error."""
     months = {}
-    for line in (config.STATE / "manifest.jsonl").read_text(encoding="utf-8").splitlines():
-        r = json.loads(line)
+    for r in _read_jsonl(config.STATE / "manifest.jsonl"):
         if r["kind"] == "ex102":
             key = (r["cik"], int(r["seq"]))
             row = {"cik": r["cik"], "seq": int(r["seq"]), "url": r["url"], "sha256": r["sha256"],
