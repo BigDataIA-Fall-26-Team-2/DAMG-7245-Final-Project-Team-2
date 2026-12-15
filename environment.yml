@@ -14,4 +14,12 @@ dependencies:
   - uvicorn
   - streamlit
   - requests
+  - sqlglot
+  - boto3>=1.35,<2
+  - pyjwt>=2.10,<3
+  - cryptography
+  - python-docx>=1.2,<2
+  - pip
+  - pip:
+      - httpx2
 # create inside the project:  conda env create -p ./.conda-env -f environment.yml

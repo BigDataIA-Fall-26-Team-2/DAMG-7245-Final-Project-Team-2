@@ -2,10 +2,10 @@ name: Tests
 
 on:
   push:
-    paths: ["validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
+    paths: ["athena/**", "validation/**", "contracts/**", "pipeline/**", "agent/**", "api/**", "frontend/**", "tests/**", "data/reference/**",
             "environment.yml", ".github/workflows/validation-tests.yml"]
   pull_request:
-    paths: ["validation/**", "contracts/**", "pipeline/**", "agent/**", "tests/**", "data/reference/**",
+    paths: ["athena/**", "validation/**", "contracts/**", "pipeline/**", "agent/**", "api/**", "frontend/**", "tests/**", "data/reference/**",
             "environment.yml", ".github/workflows/validation-tests.yml"]
 
 jobs:
@@ -19,11 +19,28 @@ jobs:
           cache: pip
       - name: Install (the same packages as environment.yml)
         run: >
-          pip install pandas pyarrow "pydantic>=2" duckdb scikit-learn statsmodels scipy pytest
-          fastapi uvicorn streamlit requests
+          pip install pandas pyarrow "pydantic>=2" duckdb scikit-learn statsmodels scipy
+          streamlit requests sqlglot -r api/requirements-test.txt
+
       - name: Run all tests (contracts, pipeline, validation, claims)
         run: python -m pytest -q tests/
       - name: Run CarMax demo
         run: python -m validation.demo
       - name: Check the labeled claim set
         run: python -m validation.claims
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

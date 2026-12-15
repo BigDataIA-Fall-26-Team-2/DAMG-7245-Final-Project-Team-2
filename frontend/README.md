@@ -1,0 +1,55 @@
+# Trust dashboard
+
+The React client lives in `frontend/`. FastAPI and its Python requirements live in `api/`. Backend tests live in `tests/`.
+
+Start the API from the repository root in a Python environment with the API dependencies installed.
+
+```sh
+python -m pip install -r api/requirements.txt
+RTL_AUTH_MODE=local python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+Start the frontend in a second terminal from the repository root. Use Node 22.12 or later.
+
+```sh
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1
+```
+
+Open [the product page](http://127.0.0.1:5173/). It includes a saved CarMax example and links to the demo sign-in. Vite forwards local `/api` requests to FastAPI. A production web server must route `/api` to the API and remove that prefix.
+
+The client uses the trust, measure and evidence endpoints in [the Evidence API guide](../docs/evidence_api.md). The API loads the configured shared Parquet snapshot; available trusts and months come from that publication. The trend uses reconciled report-basis values and identifies unavailable or unreconciled periods. The monthly table shows both bases and their statuses.
+
+Run `npm test` and `npm run build` in `frontend/`.
+
+Use `analyst`, `reviewer`, or `viewer` for the local walkthrough. The demo password matches the username. These role labels and session state are browser-only. Before deployment, connect identity and enforce authorization on the API. Keep the public-data demo on localhost.
+
+The top-right account menu opens Profile and Settings and includes sign-out. Settings holds appearance preferences. The trust field suggests names and SEC trust IDs returned by FastAPI as you type. The month picker uses the periods advertised for the selected trust. The CSV exports all measures for that trust and month, including statuses, denominator details and evidence IDs. Additional trusts become available when the backend serves their measures and evidence.
+
+Open **Credit memo** in the workspace. Sign in as Analyst to save a draft, attach Evidence API figures and submit a revision. Sign out and use Reviewer in the same browser to inspect the linked evidence, request changes or approve. Viewer has read-only controls. This walkthrough stores one memo and its review history in browser storage. Automated claim-check verdicts require backend integration.
+
+## Connect your Clerk application
+
+1. In Clerk Dashboard, open the development instance and copy its **publishable** key into `frontend/.env.local` as `VITE_CLERK_PUBLISHABLE_KEY`. Use `.env.example` as the template. Never place a Clerk secret key in the frontend. This API verifies sessions with the application's public signing keys.
+2. Start FastAPI with `RTL_AUTH_MODE=clerk`, `CLERK_ISSUER=https://<your-Clerk-frontend-API-domain>`, and `CLERK_AUTHORIZED_PARTIES=http://127.0.0.1:5173`. The issuer is the exact Clerk Frontend API origin for that instance. In deployment, use the deployed web origin and enable SPA fallback for `/sign-in`, `/sign-up`, and `/workspace`.
+3. Configure email/password in Clerk to enable its recovery flow. Use Clerk Dashboard to assign optional server-managed user public metadata such as `{"rtl_role":"reviewer"}`. Customize the default session token with `{"rtl_role":"{{user.public_metadata.rtl_role}}"}`. Assign one of `analyst`, `reviewer`, or `viewer` explicitly. FastAPI denies accounts without a recognized assignment.
+4. Restart Vite and open `/sign-in`. Verify account creation or an invited account, password recovery, sign-out, and the workspace. The API defaults to protected access for `/session`, `/trusts`, measures, and evidence; missing Clerk configuration fails closed. The existing browser-only credit memo demo is available in localhost demo mode. In Clerk mode the Credit memo tab uses the FastAPI memo route.
+
+### Shared credit memo in Clerk mode
+
+The workspace shares one memo with its review history. FastAPI allows Analysts to save and submit, Reviewers to request changes or approve a submitted revision, and Viewers to read. An edit creates a new draft revision, and a stale write is rejected. Evidence references resolve against the Evidence API snapshot.
+
+SQLite defaults to `data/state/credit-memo.sqlite3`. Set `RTL_MEMO_DB` to a writable persistent path when running the app outside this local checkout. Browser-only demo drafts are not imported into the shared record.
+
+In Clerk mode, **Download approved Word memo** appears when the current revision is approved. FastAPI checks the revision again before exporting and includes the cited figures and SEC hyperlinks. The evidence panel opens the full SEC report in a sandboxed iframe and highlights only verified source cells. Unsupported or ambiguous layouts still show the full filing. Saved memo citations and their inputs are retained in SQLite under their original Lantern publication ID.
+
+## Authentication defaults and report previews
+
+The backend defaults to Clerk authentication. With auth settings absent, protected evidence, dashboard and memo requests fail closed (503); `/health` remains available. Deployed hosts must set `RTL_AUTH_MODE=clerk`, a valid HTTPS `CLERK_ISSUER`, and `CLERK_AUTHORIZED_PARTIES` containing their exact frontend origin. Missing sessions receive 401 once Clerk is configured. Provision an explicit supported role for each account.
+
+For a local-only walkthrough without sign-in, explicitly set `RTL_AUTH_MODE=local` and leave both Clerk settings unset; bind the API to `127.0.0.1`. Never use local mode on the deployed host. Partial Clerk configuration does not enable local bypass. Memo approval and export still require a signed-in role.
+
+Report previews use `RTL_SEC_ARCHIVE_DIR` (default `data/raw`) or the configured S3 report cache. Production code never reads the test fixture directory. Put local reports at `<archive>/<cik>/<accession>/ex991.htm`; compact and dashed accession folders are supported. Missing reports return 404 when no cache is configured. The cache's host-local file locking requires Linux/macOS; its tests are skipped on Windows when `fcntl` is unavailable.
+
+Cell highlighting is a viewer convenience, separate from the pipeline's reconciliation status. Unsupported report layouts still display the full filing and explain that highlighting is unavailable.
