@@ -118,6 +118,9 @@ def run_agent(sentence: str, ctx: MemoContext, store: EvidenceStore, model: Mode
             needed = model.count_tokens(system, messages, AgentStep)
         except ModelError:
             needed = len(system) + sum(len(m["content"]) for m in messages)   # counting failed: 1 token per char
+        seconds_left = budget.seconds - (clock() - start)
+        if seconds_left <= 0:
+            return stop("budget_time")
         if used_in + needed > budget.max_input_tokens:
             return stop("budget_input")
 

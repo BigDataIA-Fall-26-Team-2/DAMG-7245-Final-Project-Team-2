@@ -354,3 +354,15 @@ def test_row_matching_keeps_values_of_one_row_together():
 def test_row_comparison_ignores_order_only_without_order_by():
     a, b = [[1, Decimal("2.0")], [3, 4]], [[3, 4], [1, Decimal("2")]]
     assert same_rows(a, b, ordered=False) and not same_rows(a, b, ordered=True)
+
+
+def test_token_count_timeout_consumes_question_budget(sql_store):
+    clock = FakeClock()
+    model = FakeModel([], clock=clock)
+    def count(*args):
+        clock.advance(31)
+        return 1
+    model.count_tokens = count
+    result = ask('Show late balances', sql_store, model=model, clock=clock)
+    assert result.status == 'limitation' and result.reason == 'budget_time'
+    assert model.calls == []

@@ -343,7 +343,7 @@ stateDiagram-v2
 | `GET /trusts/{trust_id}/measures` | Dashboard | Monthly values of each measure with its verification status |
 | `GET /compare` | Dashboard | Compare a measure across trusts that use the same definition |
 | `GET /evidence/{evidence_id}` | All | Calculation, inputs, reported value, report line, filing link and verification status |
-| `POST /data/questions` | Ask the Data | Plain-English question; returns the validated SQL, the result, definitions and sources, or a clear limitation |
+| `POST /ask` | Ask the Data | Plain-English question; returns the validated SQL, the result, definitions and sources, or a clear limitation |
 | `POST /memos` | Memo Review | Create a memo, blank or drafted from selected loan-performance numbers |
 | `PUT /memos/{memo_id}` | Memo Review | Save a new memo version; edited claims lose their approval |
 | `POST /memos/{memo_id}/versions/{version}/check` | Memo Review | Check every supported claim; returns verdicts with evidence IDs |

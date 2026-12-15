@@ -8,6 +8,7 @@ import { Brand, Landing } from './landing.jsx';
 import { MemoWorkspace } from './memo.jsx';
 import { AmeriCreditShare } from './americredit-share.jsx';
 import { LoanTape } from './loan-tape.jsx';
+import { AskData } from './ask.jsx';
 import './styles.css';
 
 function useApi(path, getToken) {
@@ -57,7 +58,7 @@ function DemoApp() {
 }
 
 function Workspace({ account, theme, setTheme, signOut, getToken }) {
-  const [page, setPage] = useState(() => sessionStorage.getItem('rtl.workspace.page') === 'memo' ? 'memo' : 'dashboard');
+  const [page, setPage] = useState(() => ['memo', 'ask'].includes(sessionStorage.getItem('rtl.workspace.page')) ? sessionStorage.getItem('rtl.workspace.page') : 'dashboard');
   useEffect(() => { sessionStorage.setItem('rtl.workspace.page', page); }, [page]);
   const [trustId, setTrustId] = useState('');
   const [period, setPeriod] = useState('');
@@ -86,11 +87,13 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         <nav aria-label="Workspace">
           <button type="button" aria-current={page === 'dashboard' ? 'page' : undefined} onClick={() => setPage('dashboard')}>Trust dashboard</button>
           <button type="button" aria-current={page === 'memo' ? 'page' : undefined} onClick={() => setPage('memo')}>Credit memo</button>
+          <button type="button" aria-current={page === 'ask' ? 'page' : undefined} onClick={() => setPage('ask')}>Ask the Data</button>
         </nav>
         <AccountMenu account={account} onNavigate={setPage} signOut={signOut} />
       </header>
       <main className="workspace-content">
-        {page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence}
+        {page === 'ask' ? <AskData freshness={payload?.freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod} /> :
+        page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence}
           getToken={getToken} /> :
         page === 'profile' && getToken ? <UserProfile routing="hash" /> :
         page !== 'dashboard' ? <AccountPage page={page} account={account} theme={theme}

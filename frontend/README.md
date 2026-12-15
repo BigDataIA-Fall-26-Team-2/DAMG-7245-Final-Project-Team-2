@@ -53,3 +53,23 @@ For a local-only walkthrough without sign-in, explicitly set `RTL_AUTH_MODE=loca
 Report previews use `RTL_SEC_ARCHIVE_DIR` (default `data/raw`) or the configured S3 report cache. Production code never reads the test fixture directory. Put local reports at `<archive>/<cik>/<accession>/ex991.htm`; compact and dashed accession folders are supported. Missing reports return 404 when no cache is configured. The cache's host-local file locking requires Linux/macOS; its tests are skipped on Windows when `fcntl` is unavailable.
 
 Cell highlighting is a viewer convenience, separate from the pipeline's reconciliation status. Unsupported report layouts still display the full filing and explain that highlighting is unavailable.
+
+### Ask the Data
+
+Sign in with an assigned Clerk role and open **Ask the Data**. Set `ANTHROPIC_API_KEY` on FastAPI to enable live queries. A missing key returns a visible limitation. The server uses Shravya’s guarded SQL workflow and builds the read-only query store from the same Lantern publication as the dashboard. The workspace shows query rows, source references, definitions and the SQL that ran. Each submission is independent and keeps the existing per-question model budget.
+
+
+Ask the Data remains available to signed-in analysts, reviewers, and viewers through the same guarded read-only query workflow. Viewer access does not grant memo editing or approval permissions. The suggested question uses the approved term “late share.” Result `value` cells use each row’s unit (or its measure/evidence ID when the unit is omitted): USD with two decimal places, percentages with four, and whole-number loan counts. Identifiers and query outputs without a known unit remain unchanged; arbitrary SQL aliases are not assigned guessed units.
+
+The API passes a persistent `CallLog` to the agent, appending model usage to `logs/model_calls.jsonl` independently of the server’s INFO log settings. Records contain token usage, cost when known, outcome, and a question hash—not the question text, API key, or authorization token. Run the API from the repository root and keep `logs/` writable and on persistent storage if logs must survive container replacement. Model budgets and allowed agent tools remain unchanged.
+
+
+The implemented endpoint is `POST /ask` on FastAPI (`/api/ask` through the frontend proxy). The shared query store accepts one active question per API process. While it is busy, another request receives HTTP 429 with `Retry-After: 1` and a visible retry message; retry manually after the running question finishes. Rejected requests do not call the model. This is query-store concurrency protection, not a per-user quota or a daily spending cap. Viewer access remains enabled.
+
+Clarification responses show the agent's question; limitation responses show the reason message. Neither displays a results table or evidence links. HTTP regressions exercise both response types, concurrent rejection/retry, and recovery after a query error. Frontend tests render these response states using Vite SSR and React's server renderer without starting a listening server.
+
+The Ask integration dependencies in `api/requirements.txt` are pinned to the locally validated versions: DuckDB 2.0.1, sqlglot 30.40.0, and Anthropic SDK 2.21.0. Install that requirements file for API deployments. The project conda environment includes the same pinned Anthropic SDK. SDK construction and structured-output method signatures are checked locally; a paid provider call is not part of the offline test suite.
+
+Usage-file write failures preserve the paid answer and emit the sanitized call record to the server ERROR log as a fallback. Monitor that error and restore writable persistent log storage. `environment.yml` now includes the pinned Anthropic SDK; a missing SDK returns a no-model limitation instead of a server error. The SDK uses a 30-second request timeout with automatic retries disabled, and token-count time is charged to the per-question budget before generation proceeds.
+
+Joined results, duplicate metadata columns and conflicting measure/unit metadata are left as exact unformatted strings rather than risking a loan count displayed as currency. Before a question is answered, the Ask tab shows the selected trust's latest reporting period and evidence-check timestamp. Returned answers carry the timing and latest coverage of the whole publication, labeled separately; this does not imply every trust reports through that month.

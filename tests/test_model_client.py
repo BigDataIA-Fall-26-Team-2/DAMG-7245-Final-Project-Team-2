@@ -234,3 +234,31 @@ def test_sentence_is_data_in_tags_and_oversized_or_tag_breaking_input_is_not_sen
 def test_model_answer_with_no_measure_is_insufficient(store):
     r = check_claim(TWO_VALUES, CTX, store, model=FakeModel([answer(measure=None)]))
     assert r.source == "llm" and r.verdict.verdict == "insufficient_evidence"
+
+
+def test_missing_sdk_is_model_unavailable(monkeypatch):
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-only')
+    monkeypatch.setitem(sys.modules, 'anthropic', None)
+    with pytest.raises(ModelUnavailable, match='SDK is not installed'):
+        AnthropicModel()
+
+
+def test_sdk_client_has_bounded_timeout_and_no_hidden_retries(monkeypatch):
+    from types import SimpleNamespace
+    options = {}
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-only')
+    monkeypatch.setitem(sys.modules, 'anthropic', SimpleNamespace(
+        Anthropic=lambda **kwargs: options.update(kwargs)))
+    AnthropicModel()
+    assert options['timeout'] == 30.0 and options['max_retries'] == 0
+
+
+def test_token_count_time_cannot_start_an_over_budget_generation(store):
+    clock = FakeClock()
+    model = FakeModel([], clock=clock)
+    def count(*args):
+        clock.advance(31)
+        return 1
+    model.count_tokens = count
+    result = run_agent(TWO_VALUES, CTX, store, model, clock=clock)
+    assert result.reason == 'budget_time' and model.calls == []
