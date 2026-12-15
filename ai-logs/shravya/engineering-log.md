@@ -91,6 +91,7 @@ Each entry covers: tool and task; what the AI contributed; how it was verified; 
   - the fixes for Lokesh's first review: WITH names resolved by scope, lineage grounding, and `_evidence` dropped from the store (e708282);
   - the fixes for his second review: a strict allowlist of output shapes, `evidence_id` required for every verified value shown, and evidence IDs for aggregates (0fef0b9);
   - the main merge (bf6791e).
+  - the fix for his third review (a P2) (d744d63): window functions are blocked everywhere in the query, and a month-to-month change uses a self-join that selects both months' evidence IDs.
 - **How it was verified:**
   - Parser behaviour was probed with sqlglot and DuckDB before the guard was written.
   - Lokesh's exact attack queries are tests.
