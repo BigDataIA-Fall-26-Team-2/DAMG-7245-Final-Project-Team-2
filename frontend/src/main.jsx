@@ -7,6 +7,7 @@ import { AccountMenu, AccountPage, readAccount, SignIn, TrustPicker } from './wo
 import { Brand, Landing } from './landing.jsx';
 import { MemoWorkspace } from './memo.jsx';
 import { AmeriCreditShare } from './americredit-share.jsx';
+import { LoanTape } from './loan-tape.jsx';
 import { AskData } from './ask.jsx';
 import './styles.css';
 
@@ -128,6 +129,8 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
           <Measures rows={monthlyRows} openEvidence={openEvidence} />
           {selectedPeriod && trust.name.startsWith("AmeriCredit") && <AmeriCreditShare
             key={trust.trust_id + ":" + selectedPeriod} cik={trust.trust_id} period={selectedPeriod} getToken={getToken} />}
+          {selectedPeriod && <LoanTape key={trust.trust_id + ":" + selectedPeriod}
+            cik={trust.trust_id} period={selectedPeriod} getToken={getToken} />}
         </>}
         </>}
       </main>

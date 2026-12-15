@@ -12,6 +12,7 @@ from contracts.evidence import EvidenceRecord
 from .ask import router as ask_router
 from .auth import require_session
 from .dashboard import dashboard_router
+from .loan_tape import router as loan_tape_router
 from .memos import memo_router
 from .lantern import Snapshot, evidence_id, read_s3_snapshot, read_snapshot
 
@@ -139,6 +140,7 @@ def create_app() -> FastAPI:
     app.include_router(ask_router)
     app.include_router(dashboard_router())
     app.include_router(memo_router())
+    app.include_router(loan_tape_router)
     return app
 
 
