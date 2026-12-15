@@ -10,7 +10,7 @@ import agent.evaluate as evaluate
 from agent.check import check_claim
 from agent.evaluate import CARMAX
 from agent.evidence_store import EvidenceStore
-from agent.model_client import CallLog, FakeModel
+from agent.model_client import CallLog, FakeModel, ModelError, ModelUnavailable
 from agent.prompts import AgentStep, ModelClaim
 from conftest import CARMAX as CARMAX_TRUST, make_record
 from contracts.evidence import to_table
@@ -159,7 +159,8 @@ def test_live_run_prints_the_counts_logs_the_calls_and_never_the_key(parquet, tm
     evaluate.main(["--evidence", parquet, "--live"])
     out = capsys.readouterr().out
     assert "Rules + model, dev split: 15/20 verdicts correct (75%)" in out
-    assert "Sent to the model: 1/20 (clarifying questions: 0)" in out
+    assert ("Sent to the model: 1/20\n  Model errors (never scored correct): 0\n"
+            "  Clarifying questions (never scored correct): 0\n") in out
     assert "Manual review: 9/20" in out and "Model calls: 1;" in out    # 5 misses + 4 rightly insufficient
     lines = (tmp_path / "logs" / "model_calls.jsonl").read_text().splitlines()
     assert len(lines) == 1 and json.loads(lines[0])["event"] == "call"
@@ -179,3 +180,67 @@ def test_without_live_no_model_is_created(parquet, monkeypatch, capsys):
     evaluate.main(["--evidence", parquet])
     out = capsys.readouterr().out
     assert "Rules only, dev split: 14/20 verdicts correct (70%)" in out and FAKE_KEY not in out
+
+
+# ---------- a model path that fails is a model error, never a correct verdict (Guna's #54 review) ----------
+
+HELD_OUT_TO_MODEL = [41, 53, 59]        # the held-out sentences the rules cannot read; #53 and #59 expect
+                                        # insufficient_evidence, so a failed call would otherwise score right
+
+
+def no_key():
+    raise ModelUnavailable("ANTHROPIC_API_KEY is not set")
+
+
+@pytest.mark.parametrize("model, reason", [
+    (FakeModel([ModelError("http_401", False)] * 3), "model_error: http_401"),            # bad key
+    (FakeModel([ModelError("timeout", True)] * 6), "model_error: timeout"),               # timeout after one retry
+    (FakeModel([FakeModel.reply(None, stop_reason="refusal")] * 3), "refusal"),
+    (FakeModel([], input_tokens=100_000), "budget_input"),                                # budget stop, no call
+    (no_key, "model_unavailable"),                                                         # no key at all
+])
+def test_a_failed_model_path_is_a_model_error_and_never_correct(store, model, reason):
+    rows = evaluate.with_model("held_out", store, model, CallLog())
+    failed = [r for r in rows if r["model_error"]]
+    assert [r["id"] for r in failed] == HELD_OUT_TO_MODEL
+    assert {r["model_error"] for r in failed} == {reason}
+    for r in failed:
+        assert not evaluate._correct(r)
+    assert [r["verdict"] == r["expected"] for r in failed if r["id"] in (53, 59)] == [True, True]  # labels match
+
+
+CLARIFY = AgentStep(action="clarify", tool_calls=[], claim=None, clarifying_question="Which measure do you mean?")
+
+
+def test_a_clarifying_question_is_counted_separately_and_never_correct(store):
+    rows = evaluate.with_model("held_out", store, FakeModel([FakeModel.reply(CLARIFY)] * 3), CallLog())
+    asked = [r for r in rows if r["clarify"]]
+    assert [r["id"] for r in asked] == HELD_OUT_TO_MODEL
+    assert all(r["model_error"] is None and not evaluate._correct(r) for r in asked)
+    assert [r["verdict"] == r["expected"] for r in asked if r["id"] in (53, 59)] == [True, True]  # labels match
+
+
+def test_live_report_lists_clarifying_questions_and_does_not_count_them(parquet, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    monkeypatch.setattr(evaluate, "AnthropicModel", lambda: FakeModel([FakeModel.reply(CLARIFY)] * 3))
+    monkeypatch.setattr(evaluate, "LOG_PATH", tmp_path / "logs" / "model_calls.jsonl")
+    evaluate.main(["--evidence", parquet, "--live", "--split", "held_out"])
+    out = capsys.readouterr().out
+    assert "Rules + model, held_out split: 30/40" in out          # 32/40 if #53 and #59 counted as right
+    assert "Clarifying questions (never scored correct): 3 [41, 53, 59]" in out
+    assert "Model errors (never scored correct): 0" in out
+    for i in HELD_OUT_TO_MODEL:
+        assert f"CLARIFY #{i:<3}" in out
+
+
+def test_live_report_prints_the_model_errors_and_their_reasons(parquet, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    monkeypatch.setattr(evaluate, "AnthropicModel", lambda: FakeModel([ModelError("http_401", False)] * 3))
+    monkeypatch.setattr(evaluate, "LOG_PATH", tmp_path / "logs" / "model_calls.jsonl")
+    evaluate.main(["--evidence", parquet, "--live", "--split", "held_out"])
+    out = capsys.readouterr().out
+    assert "Rules + model, held_out split: 30/40" in out          # 32/40 before: #53 and #59 counted as right
+    assert "Model errors (never scored correct): 3 {'model_error: http_401': 3}" in out
+    for i in HELD_OUT_TO_MODEL:
+        assert f"MODEL ERROR #{i:<3} (model_error: http_401)" in out
+    assert FAKE_KEY not in out
