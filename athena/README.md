@@ -48,3 +48,22 @@ python -m athena.parity ddl --location s3://BUCKET/athena_check/fixture/ \
 ```
 
 This prints `loan_month_v2`, partitioned by `cik`, with partition projection over the 12 cohort trusts.
+
+## Dashboard loan tape
+
+Set `RTL_ATHENA_DATABASE` to the Glue database hosting `loan_month_v2` and
+`RTL_ATHENA_WORKGROUP` to a workgroup in the same AWS Region. Create the table
+with `athena.parity ddl` using the project S3 loan-month prefix. Use a workgroup
+with an enforced private result location, encryption, a bytes-scanned limit and
+short result retention. The service role needs query start/status/results/stop
+permissions for that workgroup, Glue table read access, S3 read access to the
+loan data and read/write access to the results prefix.
+
+The API selects only the requested trust and the exact loan accessions pinned
+by the dashboard publication for the selected and previous calendar months.
+A missing prior month produces a current-only tape. If a listed file has no
+rows or asset IDs are missing or duplicated, the comparison reports an error
+rather than inventing transitions. The preview returns 60 rows plus totals;
+CSV exports stop above 150,000 rows. The CSV also includes payment, charge-off
+and zero-balance fields from the filing. Import the asset ID column as text
+when opening the CSV in a spreadsheet to retain any leading zeros.

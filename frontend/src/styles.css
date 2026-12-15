@@ -184,3 +184,6 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .trace-figure{justify-self:start;border-radius:5px;padding:4px 8px!important}
 .trace-figure[aria-pressed="true"]{background:#ffe782;color:#3b2600}
 .trace-preview-head{align-items:baseline}
+
+.loan-table{max-height:25rem;overflow:auto}
+.loan-table thead th{position:sticky;top:0}
