@@ -30,7 +30,8 @@ def ask_data(question: Question, request: Request, session=Depends(require_sessi
         return DashboardAnswer(status="limitation", reason="no_model", message=MESSAGES["no_model"],
                                snapshot_id=state.snapshot.snapshot_id)
     if not active_request.acquire(blocking=False):
-        raise HTTPException(429, "Another data question is running. Try again shortly.")
+        raise HTTPException(429, "Another data question is running. Try again shortly.",
+                            headers={"Retry-After": "1"})
     calls = CallLog(path=LOG_PATH)
     try:
         result = ask(question.question, state.ask_store, model=AnthropicModel, log=calls)

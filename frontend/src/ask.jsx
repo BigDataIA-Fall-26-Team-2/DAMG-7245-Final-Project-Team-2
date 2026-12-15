@@ -44,7 +44,12 @@ export function AskData({ getToken, openEvidence, trust, period }) {
     </form>
     {busy && <p role="status">Checking the question and running the query…</p>}
     {error && <p role="alert">{error}</p>}
-    {answer && <div className="ask-answer" aria-live="polite">
+    {answer && <AskAnswer answer={answer} openEvidence={openEvidence} />}
+  </section>;
+}
+
+export function AskAnswer({ answer, openEvidence }) {
+  return <div className="ask-answer" aria-live="polite">
       <p>{answer.clarifying_question || answer.message}</p>
       {answer.status === 'answered' && <>
         {answer.rows.length > 0 ? <div className="table-scroll"><table>
@@ -64,6 +69,5 @@ export function AskData({ getToken, openEvidence, trust, period }) {
         </ul></details>}
         {answer.sql && <details><summary>SQL that ran</summary><pre>{answer.sql}</pre></details>}
       </>}
-    </div>}
-  </section>;
+    </div>;
 }
