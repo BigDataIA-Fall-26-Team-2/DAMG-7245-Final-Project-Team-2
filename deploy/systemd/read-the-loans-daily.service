@@ -1,0 +1,32 @@
+# The daily run (python -m pipeline.run daily), started once a day by read-the-loans-daily.timer.
+# It runs in the "pipeline" service of the Docker Compose project in WorkingDirectory, so the compose
+# file there needs a service named "pipeline" with the repository's data folder mounted.
+# The service runs as root, so check first that `sudo docker compose version` works on the host.
+#
+# Install on the EC2 host (change WorkingDirectory first if the project is somewhere else):
+#   sudo cp read-the-loans-daily.service read-the-loans-daily.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now read-the-loans-daily.timer
+# Next start:  systemctl list-timers read-the-loans-daily.timer
+# Last result: systemctl status read-the-loans-daily.service
+# Output:      journalctl -u read-the-loans-daily.service
+# Run by hand: sudo systemctl start read-the-loans-daily.service
+#   Start it through systemd, not with docker compose directly: systemd runs one copy at a time,
+#   so a run by hand and a timer run never write the same files together.
+#
+# The command exits with a non-zero code when anything went wrong (see journalctl and
+# data/state/daily/runs.jsonl); systemd then marks this service "failed", which is what an alert can watch.
+
+[Unit]
+Description=Read the Loans daily run: new SEC filings, loan file checks, evidence
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/read-the-loans
+ExecStart=/usr/bin/docker compose run --rm -T pipeline python -m pipeline.run daily
+# A normal day takes seconds to a few minutes. A run still going after 2 hours is stopped,
+# so it cannot block the next day's run.
+TimeoutStartSec=2h

@@ -646,12 +646,12 @@
   "value": null,
   "unit": null,
   "expected": "insufficient_evidence",
-  "note": "month not in evidence",
+  "note": "August 2022 is not reconciled (the count differs from the report by 1), so it gives no verdict",
   "split": "held_out"
  },
  {
   "id": 50,
-  "text": "Santander 2019-1 delinquency rose in July 2022.",
+  "text": "Santander 2021-1 delinquency rose in July 2022.",
   "measure": "delinquency",
   "kind": "change",
   "from_period": "2022-06",
@@ -660,8 +660,8 @@
   "value": null,
   "unit": null,
   "expected": "insufficient_evidence",
-  "note": "other trust",
-  "trust": "Santander 2019-1",
+  "note": "other trust: Santander 2021-1 is not one of our 12 trusts, so there is no evidence",
+  "trust": "Santander 2021-1",
   "split": "held_out"
  },
  {
@@ -675,7 +675,7 @@
   "value": null,
   "unit": null,
   "expected": "insufficient_evidence",
-  "note": "month not in evidence",
+  "note": "April and May 2022 are held for CarMax (late loans below $0), so they give no verdict",
   "split": "dev"
  },
  {
@@ -739,20 +739,20 @@
   "value": null,
   "unit": null,
   "expected": "insufficient_evidence",
-  "note": "other trust",
+  "note": "CarMax 2020-1 June 2022 is not reconciled (the count differs from the report by 1), so it gives no verdict",
   "trust": "CarMax 2020-1",
   "split": "held_out"
  },
  {
   "id": 57,
-  "text": "Late loans in December 2022 totalled 1,400.",
+  "text": "Late loans in December 2023 totalled 1,400.",
   "measure": "late_count",
   "kind": "level",
-  "period": "2022-12",
+  "period": "2023-12",
   "value": "1400",
   "unit": "count",
   "expected": "insufficient_evidence",
-  "note": "month not in evidence",
+  "note": "month not in evidence: the trust's last report is for January 2023",
   "split": "dev"
  },
  {
@@ -790,7 +790,7 @@
   "value": "6",
   "unit": "percent",
   "expected": "insufficient_evidence",
-  "note": "month not in evidence",
+  "note": "month not in evidence: the trust's last report is for January 2023",
   "split": "dev"
  }
 ]
