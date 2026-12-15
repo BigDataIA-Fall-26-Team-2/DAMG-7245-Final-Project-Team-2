@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findTrusts, formatValue, measuresCsv, reportBasisTrend } from '../src/evidence.js';
+import { findTrusts, formatValue, lateShareTrendValue, measuresCsv, reportBasisTrend } from '../src/evidence.js';
 
 test('formats CarMax values at the precision used by the evidence API', () => {
   assert.equal(formatValue('14018770.88', 'USD'), '$14,018,770.88');
@@ -34,4 +34,14 @@ test('trust suggestions match partial names and SEC IDs, with or without extra s
   assert.deepEqual(findTrusts([carmax, other], '  car 2019 '), [carmax]);
   assert.deepEqual(findTrusts([carmax, other], '6227'), [carmax]);
   assert.deepEqual(findTrusts([carmax, other], 'unknown'), []);
+});
+
+test('AmeriCredit trend keeps the ending-balance calculation and leaves a zero-balance gap', () => {
+  const row = { report_share_basis: 'beginning of period', status: 'no_comparable_evidence',
+    calculated_value: '16.78162646', reported_value: '15.82', denominator: { value: '136934564' } };
+  assert.equal(lateShareTrendValue(row, true), '16.78162646');
+  assert.equal(lateShareTrendValue(row, false), null);
+  assert.equal(lateShareTrendValue({ ...row, denominator: { value: '0' } }, true), null);
+  assert.equal(lateShareTrendValue({ ...row, status: 'held' }, true), null);
+  assert.equal(lateShareTrendValue({ ...row, status: 'reconciled' }, false), '16.78162646');
 });

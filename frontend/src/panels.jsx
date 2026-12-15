@@ -1,28 +1,31 @@
 import { verifiedFilingCells } from './filing-cells.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { formatValue, monthLabel, names, readApi, reportBasisTrend, statuses } from './evidence.js';
+import { evidenceStatus, formatValue, lateShareTrendValue, measureLabel, monthLabel, readApi, reportBasisTrend } from './evidence.js';
 
-function Badge({ status }) {
-  return <span className={'badge ' + status}>{statuses[status] ?? status}</span>;
+function Badge({ row }) {
+  return <span className={'badge ' + row.status}>{evidenceStatus(row)}</span>;
 }
 
 export function Trend({ periods, rows, selected, openEvidence }) {
-  const trend = reportBasisTrend(periods, rows);
-  const max = Math.max(1, ...trend.filter(({ row }) => row?.status === 'reconciled')
-    .map(({ row }) => Number(row.calculated_value)));
+  const differentBasis = rows.some((row) => row.report_share_basis === 'beginning of period');
+  const trend = reportBasisTrend(periods, rows).map((entry) => ({
+    ...entry, value: lateShareTrendValue(entry.row, differentBasis),
+  }));
+  const max = Math.max(1, ...trend.map(({ value }) => Number(value)));
   return (
-    <section className="card" aria-labelledby="trend-title">
-      <h2 id="trend-title">Late balance share over time</h2>
-      <p className="muted">Reconciled share using the servicer’s reported ending pool balance.</p>
+    <section className={differentBasis ? "card trend-calculated" : "card"} aria-labelledby="trend-title">
+      <h2 id="trend-title">{differentBasis ? 'Ending-balance share over time' : 'Late balance share over time'}</h2>
+      {differentBasis ? <p className="trend-basis-note"><strong>Calculated ending-balance share</strong> · AmeriCredit’s filing uses the beginning balance and adds rounded bucket rates.</p>
+        : <p className="muted">Reconciled share using the servicer’s reported ending pool balance.</p>}
       <div className="trend">
-        {trend.map(({ period, row }) => (
+        {trend.map(({ period, row, value }) => (
           <div key={period} className={period === selected ? 'trend-row selected' : 'trend-row'}>
             <span>{monthLabel(period)}</span>
-            {row?.status === 'reconciled' ? <>
-              <span className="bar-track" aria-hidden="true"><span className="bar" style={{ width: (Number(row.calculated_value) / max * 100) + '%' }} /></span>
-              <button className="figure" aria-label={monthLabel(period) + ' late share ' + formatValue(row.calculated_value, row.unit)} onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{formatValue(row.calculated_value, row.unit)}</button>
+            {value != null ? <>
+              <span className="bar-track" aria-hidden="true"><span className="bar" style={{ width: (Number(value) / max * 100) + '%' }} /></span>
+              <button className="figure" aria-label={monthLabel(period) + ' late share ' + formatValue(value, row.unit)} onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{formatValue(value, row.unit)}</button>
             </> : <span className="gap">{row
-              ? <button className="figure" onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{statuses[row.status]}</button>
+              ? <button className="figure" onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{evidenceStatus(row)}</button>
               : 'No filing data'}</span>}
           </div>
         ))}
@@ -41,12 +44,12 @@ export function Measures({ rows, openEvidence }) {
         <thead><tr><th scope="col">Measure</th><th scope="col">Reported</th><th scope="col">Calculated</th><th scope="col">Status</th></tr></thead>
         <tbody>{rows.map((row) => (
           <tr key={row.evidence_id}>
-            <th scope="row">{names[row.measure]}</th>
+            <th scope="row">{measureLabel(row)}</th>
             {['reported', 'calculated'].map((kind) => {
               const value = formatValue(row[kind + '_value'], row.unit);
-              return <td key={kind}><button className="figure" aria-label={kind + ' ' + names[row.measure] + ' ' + value} onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{value}</button></td>;
+              return <td key={kind}><button className="figure" aria-label={kind + ' ' + measureLabel(row) + ' ' + value} onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{value}</button></td>;
             })}
-            <td><Badge status={row.status} />{row.reason && row.status !== 'reconciled' && <p className="muted measure-reason">{row.reason}</p>}</td>
+            <td><Badge row={row} />{row.reason && row.status !== 'reconciled' && <p className="muted measure-reason">{row.reason}</p>}</td>
           </tr>
         ))}</tbody>
       </table></div> : <p>No figures are available for this month.</p>}
@@ -151,7 +154,7 @@ export function EvidencePanel({ request, close, getToken }) {
 
   return <dialog ref={dialog} className="evidence evidence-with-source" aria-labelledby="evidence-title" onClose={close}>
     <div className="drawer-head">
-      <div><h2 id="evidence-title">{detail ? names[detail.measure] : 'Figure details'}</h2>
+      <div><h2 id="evidence-title">{detail ? measureLabel(detail) : 'Figure details'}</h2>
         {detail && <p className="muted">{monthLabel(detail.period)}</p>}</div>
       <button type="button" className="close" aria-label="Close evidence" onClick={() => dialog.current.close()}>×</button>
     </div>
@@ -161,7 +164,7 @@ export function EvidencePanel({ request, close, getToken }) {
       <section aria-label="Figure and inputs">
         <p className="trace-result">{result}</p>
         {detail.status !== 'reconciled' && detail.reported_value != null && <p className="muted">Reported {formatValue(detail.reported_value, detail.unit)}</p>}
-        {detail.status !== 'reconciled' && <><Badge status={detail.status} /><p className="muted">{detail.reason}</p></>}
+        {detail.status !== 'reconciled' && <><Badge row={detail} /><p className="muted">{detail.reason}</p></>}
         {detail.denominator ? <div className="trace-inputs">
           <div><span>Late loan balance</span>
             <button type="button" className="figure trace-figure" aria-pressed={preview?.input === 'numerator'} disabled={!numeratorRecord} onClick={() => {
