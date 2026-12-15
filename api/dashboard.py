@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field, HttpUrl
 
 from .auth import require_session
@@ -57,6 +58,7 @@ class DashboardEvidence(Result):
     calculation: str
     input_evidence_ids: list[str]
     sources: list[Source]
+    report_share_basis: str | None = None
 
 
 def dashboard_id(snapshot, record, measure):
@@ -83,7 +85,7 @@ def project(snapshot, record):
         unit=record.unit, reported_value=record.reported_value, calculated_value=record.computed_value,
         status=record.status, reason=record.reason, reason_code=record.reason_code,
         explanation=record.explanation, report_excerpt=record.report_text, denominator=denominator,
-        definition=record.definition, calculation=record.formula,
+        definition=record.definition, calculation=record.formula, report_share_basis=record.report_share_basis,
         input_evidence_ids=[dashboard_id(snapshot, record, "late_balance")] if measure == "late_share_report_basis_pct" else [],
         sources=[source for source in (report, loan) if source],
     )
@@ -100,6 +102,36 @@ def active_evidence(request, key):
         return None
     result = project(snapshot, record)
     return result if result.evidence_id == key else None
+
+
+def report_html(record):
+    source = next((s for s in record.sources if s.kind == "servicer_report"), None) if record else None
+    accession = (source.accession or "").replace("-", "") if source else ""
+    if not source or not re.fullmatch(r"[0-9]{18}", accession) or not record.trust_id.isdecimal():
+        raise HTTPException(404, "No archived report preview for this filing")
+    root = Path(os.getenv("RTL_SEC_ARCHIVE_DIR", "data/raw"))
+    paths = [
+        root / record.trust_id / accession / "ex991.htm",
+        root / record.trust_id / f"{accession[:10]}-{accession[10:12]}-{accession[12:]}" / "ex991.htm",
+    ]
+    exhibit = next((path for path in paths if path.is_file()), None)
+    bucket = os.getenv("RTL_REPORT_CACHE_BUCKET")
+    if exhibit:
+        html = exhibit.read_text(encoding="utf-8", errors="replace")
+    elif bucket:
+        from api.filing_cache import PreviewUnavailable, load_report
+
+        try:
+            html = load_report(bucket, record.trust_id, accession, str(source.url))
+        except PreviewUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+    else:
+        raise HTTPException(404, "No archived report preview for this filing")
+    if "<TEXT>" in html:
+        html = html.partition("<TEXT>")[2].partition("</TEXT>")[0]
+    if not html.strip():
+        raise HTTPException(404, "Archived filing preview is unavailable")
+    return html, source
 
 
 def dashboard_router():
@@ -139,35 +171,30 @@ def dashboard_router():
             raise HTTPException(404, "Evidence record not found")
         return record
 
+    @router.get("/trusts/{cik}/americredit-report-share")
+    def americredit_report_share(cik: str, period: str, request: Request, _session=Depends(require_session)):
+        from pipeline.americredit import report_basis_share
+
+        snapshot = request.app.state.snapshot
+        record = snapshot.records.get(f"{cik}:{period}:late_share")
+        if record is None or record.lender != "AmeriCredit":
+            raise HTTPException(404, "No AmeriCredit report measure for that trust and month")
+        html, source = report_html(project(snapshot, record))
+        try:
+            result = report_basis_share(html)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if result["reported_pct"] != record.reported_value or result["ending_balance"] != record.denominator_amount:
+            raise HTTPException(409, "This filing does not match the values in the active publication")
+        return jsonable_encoder({
+            "period": period, "source": source, "ending_share": record.computed_value,
+            "ending_status": record.status, "ending_reason": record.reason, **result,
+        }, custom_encoder={Decimal: str})
+
     @router.get("/evidence/{evidence_id}/report-preview", response_class=Response, tags=["Evidence"])
     def report_preview(evidence_id: str, request: Request, _session=Depends(require_session)):
         record = dashboard_evidence(request, evidence_id)
-        source = next((s for s in record.sources if s.kind == "servicer_report"), None) if record else None
-        accession = (source.accession or "").replace("-", "") if source else ""
-        if not source or not re.fullmatch(r"[0-9]{18}", accession) or not record.trust_id.isdecimal():
-            raise HTTPException(404, "No archived report preview for this filing")
-        root = Path(os.getenv("RTL_SEC_ARCHIVE_DIR", "data/raw"))
-        paths = [
-            root / record.trust_id / accession / "ex991.htm",
-            root / record.trust_id / f"{accession[:10]}-{accession[10:12]}-{accession[12:]}" / "ex991.htm",
-        ]
-        exhibit = next((path for path in paths if path.is_file()), None)
-        bucket = os.getenv("RTL_REPORT_CACHE_BUCKET")
-        if exhibit:
-            html = exhibit.read_text(encoding="utf-8", errors="replace")
-        elif bucket:
-            from api.filing_cache import PreviewUnavailable, load_report
-
-            try:
-                html = load_report(bucket, record.trust_id, accession, str(source.url))
-            except PreviewUnavailable as exc:
-                raise HTTPException(503, str(exc)) from exc
-        else:
-            raise HTTPException(404, "No archived report preview for this filing")
-        if "<TEXT>" in html:
-            html = html.partition("<TEXT>")[2].partition("</TEXT>")[0]
-        if not html.strip():
-            raise HTTPException(404, "Archived filing preview is unavailable")
+        html, _ = report_html(record)
         return Response(html, media_type="text/plain", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
     return router

@@ -15,6 +15,29 @@ export const statuses = {
   reported: 'Reported only',
 };
 
+export function measureLabel(row) {
+  return row.measure === 'late_share_report_basis_pct' && row.report_share_basis === 'beginning of period'
+    ? 'Late share · ending balance' : names[row.measure];
+}
+
+export function evidenceStatus(row) {
+  if (row.status === 'no_comparable_evidence' && row.measure === 'late_share_report_basis_pct' &&
+      row.report_share_basis === 'beginning of period') {
+    if (row.denominator?.value != null && Number(row.denominator.value) === 0) return 'Undefined · ending balance is $0';
+    return 'Different balance basis';
+  }
+  return statuses[row.status] ?? row.status;
+}
+
+export function lateShareTrendValue(row, useEndingBalance) {
+  if (!row) return null;
+  if (useEndingBalance) {
+    const basisMismatch = row.report_share_basis === 'beginning of period' && row.status === 'no_comparable_evidence';
+    return basisMismatch && Number(row.denominator?.value) > 0 ? row.calculated_value ?? null : null;
+  }
+  return row.status === 'reconciled' ? row.calculated_value ?? null : null;
+}
+
 export function monthLabel(period) {
   return new Intl.DateTimeFormat('en-US', {
     month: 'long', year: 'numeric', timeZone: 'UTC',
