@@ -199,6 +199,9 @@ def ask(question: str, store: SqlStore, model: ModelClient | Callable[[], ModelC
             needed = model.count_tokens(system, messages, SqlAnswer)
         except ModelError:
             needed = len(system) + len(messages[0]["content"])   # counting failed: assume 1 token per char
+        seconds_left = budget.seconds - (clock() - start)
+        if seconds_left <= 0:
+            return stop("budget_time", "budget")
         if used_in + needed > budget.max_input_tokens:
             return stop("budget_input", "budget")
 

@@ -13,6 +13,7 @@ the user's text.
 This file is shared by #16 and #15: edit it only on the #16 branch and copy it unchanged to #15.
 """
 import json
+import logging
 import os
 import time
 from dataclasses import asdict, dataclass, field
@@ -107,9 +108,14 @@ class CallLog:
     def add(self, record: CallRecord) -> None:
         self.records.append(record)
         if self.path:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a") as f:
-                f.write(json.dumps(asdict(record)) + "\n")
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with self.path.open("a") as f:
+                    f.write(json.dumps(asdict(record)) + "\n")
+            except OSError:
+                # Preserve the paid result and emit the same sanitized usage record at ERROR.
+                logging.getLogger(__name__).error("Model usage file unavailable; fallback record: %s",
+                                                 json.dumps(asdict(record)))
 
 
 class AnthropicModel:
@@ -121,9 +127,12 @@ class AnthropicModel:
         key = os.environ.get("ANTHROPIC_API_KEY")
         if not key:
             raise ModelUnavailable("ANTHROPIC_API_KEY is not set")
-        import anthropic                 # imported only when a real model is used
+        try:
+            import anthropic             # imported only when a real model is used
+        except ImportError as exc:
+            raise ModelUnavailable("Anthropic SDK is not installed; install the API requirements") from exc
         self._sdk = anthropic
-        self._client = anthropic.Anthropic(api_key=key, max_retries=0)
+        self._client = anthropic.Anthropic(api_key=key, max_retries=0, timeout=30.0)
         self.model = model
 
     def _error(self, e: Exception) -> ModelError:

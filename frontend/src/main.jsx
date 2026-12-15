@@ -90,7 +90,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         <AccountMenu account={account} onNavigate={setPage} signOut={signOut} />
       </header>
       <main className="workspace-content">
-        {page === 'ask' ? <AskData getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod} /> :
+        {page === 'ask' ? <AskData freshness={payload?.freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod} /> :
         page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence}
           getToken={getToken} /> :
         page === 'profile' && getToken ? <UserProfile routing="hash" /> :

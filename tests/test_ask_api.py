@@ -77,3 +77,27 @@ def test_exception_does_not_leave_query_slot_locked(client, monkeypatch):
     monkeypatch.setattr(ask_api, 'ask', lambda *a, **k: AskResult(
         status='limitation', reason='unsupported', message='Unsupported question'))
     assert client.post('/ask', json={'question': 'Try another question'}).status_code == 200
+
+
+def test_log_disk_failure_keeps_answer_and_emits_sanitized_usage(client, monkeypatch, tmp_path, caplog):
+    blocker = tmp_path / 'not-a-directory'
+    blocker.write_text('occupied')
+    monkeypatch.setattr(ask_api, 'LOG_PATH', blocker / 'usage.jsonl')
+    model = FakeModel([FakeModel.reply(SqlAnswer(kind='sql',
+        sql="SELECT value, evidence_id FROM verified_measures WHERE measure = 'late_count'",
+        clarifying_question=None))])
+    monkeypatch.setattr(ask_api, 'AnthropicModel', lambda: model)
+    response = client.post('/ask', json={'question': 'Show late balances'})
+    assert response.status_code == 200 and response.json()['status'] == 'answered'
+    assert response.json()['rows'] and response.json()['evidence_ids']
+    assert response.json()['checked_at'] and response.json()['latest_period']
+    assert 'fallback record' in caplog.text and 'input_tokens' in caplog.text
+    assert 'Show late balances' not in caplog.text and 'test-only' not in caplog.text
+
+
+def test_missing_sdk_returns_limitation_not_server_error(client, monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, 'anthropic', None)
+    response = client.post('/ask', json={'question': 'Show late balances'})
+    assert response.status_code == 200
+    assert response.json()['reason'] == 'no_model'

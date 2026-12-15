@@ -1,4 +1,5 @@
 """Authenticated HTTP adapter for the existing guarded Ask the Data workflow."""
+from datetime import datetime
 from threading import BoundedSemaphore
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -19,6 +20,8 @@ class Question(BaseModel):
 
 class DashboardAnswer(AskResult):
     snapshot_id: str
+    checked_at: datetime
+    latest_period: str
 
 
 @router.post("/ask", response_model=DashboardAnswer)
@@ -26,15 +29,17 @@ def ask_data(question: Question, request: Request, session=Depends(require_sessi
     if session is None:
         raise HTTPException(401, "Sign in to ask a data question")
     state = request.app.state
+    timing = dict(snapshot_id=state.snapshot.snapshot_id, checked_at=state.snapshot.checked_at,
+                  latest_period=max(p for t in state.trusts.values() for p in t.periods))
     if state.ask_store is None:
         return DashboardAnswer(status="limitation", reason="no_model", message=MESSAGES["no_model"],
-                               snapshot_id=state.snapshot.snapshot_id)
+                               **timing)
     if not active_request.acquire(blocking=False):
         raise HTTPException(429, "Another data question is running. Try again shortly.",
                             headers={"Retry-After": "1"})
     calls = CallLog(path=LOG_PATH)
     try:
         result = ask(question.question, state.ask_store, model=AnthropicModel, log=calls)
-        return DashboardAnswer(**result.model_dump(), snapshot_id=state.snapshot.snapshot_id)
+        return DashboardAnswer(**result.model_dump(), **timing)
     finally:
         active_request.release()

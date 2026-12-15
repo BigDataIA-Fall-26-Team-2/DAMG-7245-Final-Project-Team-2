@@ -30,3 +30,12 @@ test('suggested question names late share and includes the selected context', ()
   assert.equal(suggestedQuestion('CarMax 2019-1', '2022-07'),
     'What was the late share for CarMax 2019-1 in July 2022?');
 });
+
+test('joined or ambiguous results never borrow a dollar unit for a loan count', () => {
+  assert.equal(formatAskCell('1335', 0, ['1335', 'late_balance', 'late_count'],
+    ['value', 'measure', 'measure']), '1335');
+  assert.equal(formatAskCell('1335', 0, ['1335', 'USD'], ['value', 'unit'],
+    'SELECT c.value, b.unit FROM verified_measures c JOIN verified_measures b ON c.cik=b.cik'), '1335');
+  assert.equal(formatAskCell('1335', 0, ['1335', 'late_count', 'x:late_balance'],
+    ['value', 'measure', 'evidence_id']), '1335');
+});

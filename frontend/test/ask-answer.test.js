@@ -4,11 +4,11 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 
-let server, AskAnswer;
+let server, AskAnswer, AskTiming;
 before(async () => {
   server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false },
     optimizeDeps: { noDiscovery: true, include: [] }, appType: 'custom' });
-  ({ AskAnswer } = await server.ssrLoadModule('/src/ask.jsx'));
+  ({ AskAnswer, AskTiming } = await server.ssrLoadModule('/src/ask.jsx'));
 });
 after(async () => { await server?.close(); });
 
@@ -39,4 +39,13 @@ test('answered results still display formatted values and source controls', () =
   assert.match(html, /\$14,433,950\.26/);
   assert.match(html, /Filing evidence/);
   assert.match(html, /SQL that ran/);
+});
+
+test('Ask timing distinguishes publication coverage from the check date', () => {
+  const html = renderToStaticMarkup(React.createElement(AskTiming, {
+    checkedAt: '2026-12-12T19:03:57Z', latestPeriod: '2025-10',
+  }));
+  assert.match(html, /October 2025/);
+  assert.match(html, /Evidence checked:/);
+  assert.match(html, /UTC/);
 });

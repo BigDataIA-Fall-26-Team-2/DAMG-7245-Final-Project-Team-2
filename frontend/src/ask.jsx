@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { readApi } from './evidence.js';
+import { monthLabel, readApi } from './evidence.js';
 import { formatAskCell, suggestedQuestion } from './ask-format.js';
 
-export function AskData({ getToken, openEvidence, trust, period }) {
+export function AskData({ getToken, openEvidence, trust, period, freshness }) {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState(null);
   const [error, setError] = useState('');
@@ -32,6 +32,7 @@ export function AskData({ getToken, openEvidence, trust, period }) {
   return <section className="card ask-card" aria-labelledby="ask-title">
     <h1 id="ask-title">Ask the Data</h1>
     <p className="muted">Ask about a trust, a reporting month, or why a figure was held. Include the trust and period in each question.</p>
+    <AskTiming scope={answer ? "answer publication" : "selected trust"} checkedAt={answer?.checked_at ?? freshness?.checked_at} latestPeriod={answer?.latest_period ?? freshness?.latest_period} />
     {!getToken && <p role="status">Sign in with Clerk to ask a question.</p>}
     <form className="ask-form" onSubmit={submit}>
       <label>Your question<textarea maxLength={500} rows={3} value={question} disabled={busy || !getToken}
@@ -56,7 +57,7 @@ export function AskAnswer({ answer, openEvidence }) {
           <caption>Query results</caption>
           <thead><tr>{answer.columns.map((column, index) => <th scope="col" key={index}>{column}</th>)}</tr></thead>
           <tbody>{answer.rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>
-            {formatAskCell(value, column, row, answer.columns)}
+            {formatAskCell(value, column, row, answer.columns, answer.sql)}
           </td>)}</tr>)}</tbody>
         </table></div> : <p>No rows matched this question.</p>}
         {answer.truncated && <p>Showing the first {answer.rows.length} results.</p>}
@@ -70,4 +71,10 @@ export function AskAnswer({ answer, openEvidence }) {
         {answer.sql && <details><summary>SQL that ran</summary><pre>{answer.sql}</pre></details>}
       </>}
     </div>;
+}
+
+export function AskTiming({ checkedAt, latestPeriod, scope = 'selected trust' }) {
+  return <p className="muted">{checkedAt && latestPeriod
+    ? `Latest reporting period for ${scope}: ${monthLabel(latestPeriod)}. Evidence checked: ${new Date(checkedAt).toLocaleString('en-US', { timeZone: 'UTC' })} UTC.`
+    : 'Data timing is unavailable while the publication loads.'}</p>;
 }

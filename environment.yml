@@ -22,4 +22,5 @@ dependencies:
   - pip
   - pip:
       - httpx2
+      - anthropic==2.21.0
 # create inside the project:  conda env create -p ./.conda-env -f environment.yml
