@@ -1,14 +1,19 @@
 """check_claim: rules first, then the claim agent, then the Python verdict and template wording
 (README 5.5, 5.6). FakeModel only. Run: pytest -q
 """
+import json
+
+import pyarrow.parquet as pq
 import pytest
 
+import agent.evaluate as evaluate
 from agent.check import check_claim
 from agent.evaluate import CARMAX
 from agent.evidence_store import EvidenceStore
-from agent.model_client import FakeModel
+from agent.model_client import CallLog, FakeModel
 from agent.prompts import AgentStep, ModelClaim
 from conftest import CARMAX as CARMAX_TRUST, make_record
+from contracts.evidence import to_table
 
 CTX = CARMAX
 TWO_VALUES = "The late share of the pool rose from 5.7598% to 5.9794%."
@@ -122,3 +127,55 @@ def test_positive_controls_end_to_end(store):
     assert check_claim("The late balance fell in July 2022.", CTX, store).verdict.verdict == "supported"
     assert check_claim("Loans more than 30 days late totalled 1,335 in July 2022.", CTX, store).verdict.verdict \
         == "supported"
+
+
+# ---------- evaluate.py --live: rules first, then the model (FakeModel stands in for AnthropicModel) ----------
+
+FAKE_KEY = "sk-ant-test-not-a-real-key"
+
+
+def test_live_scoring_sends_only_the_sentences_the_rules_cannot_read(store):
+    log = CallLog()
+    rows = evaluate.with_model("dev", store, FakeModel([answer()]), log)   # a second model call would fail
+    assert len(rows) == 20
+    assert [r["id"] for r in rows if r["to_model"]] == [9]
+    assert next(r for r in rows if r["id"] == 9)["verdict"] == "supported"
+    assert sorted(r["id"] for r in rows if r["verdict"] != r["expected"]) == [12, 15, 18, 27, 36]
+    assert sum(r["manual_review"] for r in rows) == sum(r["verdict"] == "insufficient_evidence" for r in rows)
+    assert [c.event for c in log.records] == ["call"]
+
+
+@pytest.fixture
+def parquet(tmp_path, evidence_records):
+    path = tmp_path / "evidence.parquet"
+    pq.write_table(to_table(evidence_records), path)
+    return str(path)
+
+
+def test_live_run_prints_the_counts_logs_the_calls_and_never_the_key(parquet, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    monkeypatch.setattr(evaluate, "AnthropicModel", lambda: FakeModel([answer()]))
+    monkeypatch.setattr(evaluate, "LOG_PATH", tmp_path / "logs" / "model_calls.jsonl")
+    evaluate.main(["--evidence", parquet, "--live"])
+    out = capsys.readouterr().out
+    assert "Rules + model, dev split: 15/20 verdicts correct (75%)" in out
+    assert "Sent to the model: 1/20 (clarifying questions: 0)" in out
+    assert "Manual review: 9/20" in out and "Model calls: 1;" in out    # 5 misses + 4 rightly insufficient
+    lines = (tmp_path / "logs" / "model_calls.jsonl").read_text().splitlines()
+    assert len(lines) == 1 and json.loads(lines[0])["event"] == "call"
+    assert FAKE_KEY not in out and FAKE_KEY not in lines[0] and TWO_VALUES not in lines[0]
+
+
+def test_live_run_refuses_without_a_key(parquet, monkeypatch, capsys):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(SystemExit):
+        evaluate.main(["--evidence", parquet, "--live"])
+    assert "--live needs the real model: ANTHROPIC_API_KEY is not set" in capsys.readouterr().err
+
+
+def test_without_live_no_model_is_created(parquet, monkeypatch, capsys):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    monkeypatch.setattr(evaluate, "AnthropicModel", lambda: pytest.fail("no model without --live"))
+    evaluate.main(["--evidence", parquet])
+    out = capsys.readouterr().out
+    assert "Rules only, dev split: 14/20 verdicts correct (70%)" in out and FAKE_KEY not in out
