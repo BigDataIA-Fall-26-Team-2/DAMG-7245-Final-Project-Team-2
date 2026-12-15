@@ -1,1 +1,5 @@
 reviewer,memo,mode,minutes,flagged
+r1,A,hand,4.8,A3
+r1,B,tool,2.5,B3;B5;B8
+r2,B,hand,5.5,B3;B5;B8
+r2,A,tool,4,A3;A6;A8
