@@ -1,19 +1,16 @@
 """Authenticated HTTP adapter for the existing guarded Ask the Data workflow."""
-import logging
-from dataclasses import asdict
 from threading import BoundedSemaphore
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from agent.ask import AskResult, MAX_QUESTION_CHARS, MESSAGES, ask
-from agent.model_client import AnthropicModel, CallLog
+from agent.model_client import AnthropicModel, CallLog, LOG_PATH
 
 from .auth import require_session
 
 router = APIRouter(tags=["Ask the Data"])
 active_request = BoundedSemaphore(1)
-log = logging.getLogger(__name__)
 
 
 class Question(BaseModel):
@@ -34,11 +31,9 @@ def ask_data(question: Question, request: Request, session=Depends(require_sessi
                                snapshot_id=state.snapshot.snapshot_id)
     if not active_request.acquire(blocking=False):
         raise HTTPException(429, "Another data question is running. Try again shortly.")
-    calls = CallLog()
+    calls = CallLog(path=LOG_PATH)
     try:
         result = ask(question.question, state.ask_store, model=AnthropicModel, log=calls)
         return DashboardAnswer(**result.model_dump(), snapshot_id=state.snapshot.snapshot_id)
     finally:
         active_request.release()
-        for call in calls.records:
-            log.info("Ask the Data model usage %s", asdict(call))

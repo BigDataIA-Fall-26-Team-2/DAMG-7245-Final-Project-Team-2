@@ -1,3 +1,4 @@
+import json
 from io import BytesIO
 import time
 from types import SimpleNamespace
@@ -76,15 +77,27 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
     assert client.post("/ask", headers=viewer, json={"question": "Late balances?"}).json()["reason"] == "no_model"
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-only")
     query = "SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' AND measure = 'late_balance'"
-    model = FakeModel([FakeModel.reply(SqlAnswer(kind="sql", sql=query, clarifying_question=None))])
+    model = FakeModel([FakeModel.reply(SqlAnswer(kind="sql", sql=query, clarifying_question=None))
+                       for _ in range(3)])
+    usage_path = tmp_path / "logs" / "model_calls.jsonl"
+    monkeypatch.setattr(ask_api, "LOG_PATH", usage_path)
     monkeypatch.setattr(ask_api, "AnthropicModel", lambda: model)
     with TestClient(create_app()) as ask_client:
-        response = ask_client.post("/ask", headers=analyst, json={"question": "Show CarMax late balances"})
-        answer = response.json()
-        assert response.status_code == 200 and answer["status"] == "answered"
-        assert answer["snapshot_id"] == "lantern-test-run"
-        assert answer["rows"] and answer["evidence_ids"]
-        assert answer["sql"] and len(model.calls) == 1
+        for headers in (analyst, reviewer, viewer):
+            response = ask_client.post("/ask", headers=headers, json={"question": "Show CarMax late balances"})
+            answer = response.json()
+            assert response.status_code == 200 and answer["status"] == "answered"
+            assert answer["snapshot_id"] == "lantern-test-run"
+            assert answer["rows"] and answer["evidence_ids"]
+            assert answer["sql"] == query + " LIMIT 100"
+        assert len(model.calls) == 3
+    usage = usage_path.read_text()
+    calls = [json.loads(line) for line in usage.splitlines()]
+    assert len(calls) == 3 and all(call["event"] == "call" for call in calls)
+    assert all(call["input_tokens"] == 1000 and call["output_tokens"] == 100 for call in calls)
+    assert all("cost_usd" in call and call["outcome"] == "ok" for call in calls)
+    assert "Show CarMax late balances" not in usage and "test-only" not in usage
+    assert analyst["Authorization"] not in usage and viewer["Authorization"] not in usage
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     assert client.get("/memo").status_code == 401
     assert client.get("/memo/export?version=0").status_code == 401

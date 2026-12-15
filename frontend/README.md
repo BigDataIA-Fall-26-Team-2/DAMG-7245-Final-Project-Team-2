@@ -57,3 +57,8 @@ Cell highlighting is a viewer convenience, separate from the pipeline's reconcil
 ### Ask the Data
 
 Sign in with an assigned Clerk role and open **Ask the Data**. Set `ANTHROPIC_API_KEY` on FastAPI to enable live queries. A missing key returns a visible limitation. The server uses Shravya’s guarded SQL workflow and builds the read-only query store from the same Lantern publication as the dashboard. The workspace shows query rows, source references, definitions and the SQL that ran. Each submission is independent and keeps the existing per-question model budget.
+
+
+Ask the Data remains available to signed-in analysts, reviewers, and viewers through the same guarded read-only query workflow. Viewer access does not grant memo editing or approval permissions. The suggested question uses the approved term “late share.” Result `value` cells use each row’s unit (or its measure/evidence ID when the unit is omitted): USD with two decimal places, percentages with four, and whole-number loan counts. Identifiers and query outputs without a known unit remain unchanged; arbitrary SQL aliases are not assigned guessed units.
+
+The API passes a persistent `CallLog` to the agent, appending model usage to `logs/model_calls.jsonl` independently of the server’s INFO log settings. Records contain token usage, cost when known, outcome, and a question hash—not the question text, API key, or authorization token. Run the API from the repository root and keep `logs/` writable and on persistent storage if logs must survive container replacement. Model budgets and allowed agent tools remain unchanged.

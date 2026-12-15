@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { monthLabel, readApi } from './evidence.js';
+import { readApi } from './evidence.js';
+import { formatAskCell, suggestedQuestion } from './ask-format.js';
 
 export function AskData({ getToken, openEvidence, trust, period }) {
   const [question, setQuestion] = useState('');
@@ -38,7 +39,7 @@ export function AskData({ getToken, openEvidence, trust, period }) {
       <div className="ask-actions">
         <button className="primary" disabled={!getToken || busy || !question.trim()}>Run question</button>
         {trust && period && <button type="button" className="secondary" disabled={busy || !getToken}
-          onClick={() => setQuestion('What was the late balance share for ' + trust.name + ' in ' + monthLabel(period) + '?')}>Use selected trust and month</button>}
+          onClick={() => setQuestion(suggestedQuestion(trust.name, period))}>Use selected trust and month</button>}
       </div>
     </form>
     {busy && <p role="status">Checking the question and running the query…</p>}
@@ -50,7 +51,7 @@ export function AskData({ getToken, openEvidence, trust, period }) {
           <caption>Query results</caption>
           <thead><tr>{answer.columns.map((column, index) => <th scope="col" key={index}>{column}</th>)}</tr></thead>
           <tbody>{answer.rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>
-            {value == null ? 'Unavailable' : String(value)}
+            {formatAskCell(value, column, row, answer.columns)}
           </td>)}</tr>)}</tbody>
         </table></div> : <p>No rows matched this question.</p>}
         {answer.truncated && <p>Showing the first {answer.rows.length} results.</p>}
