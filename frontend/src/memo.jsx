@@ -2,15 +2,18 @@ import React, { useState } from 'react';
 import { formatValue, monthLabel, names, readApi, saveDownload, statuses } from './evidence.js';
 import { emptyMemo, memoKey, moveMemo, saveDraft } from './memo-state.js';
 
-const labels = { draft: 'Draft', submitted: 'Awaiting review', returned: 'Changes requested', approved: 'Approved' };
+const labels = { draft: 'Draft', submitted: 'Awaiting review', returned: 'Changes requested', approved: 'Approved', withdrawn: 'Withdrawn' };
 
-export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken }) {
+export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision }) {
   const [memo, setMemo] = useState(() => {
     if (initialMemo) return initialMemo;
     try { return JSON.parse(localStorage.getItem(memoKey)) ?? emptyMemo; }
     catch { return emptyMemo; }
   });
   const [draft, setDraft] = useState(() => ({ title: memo.title, text: memo.text, citations: memo.citations }));
+  const [assigned, setAssigned] = useState(initialMemo?.reviewers ?? []);
+  const [approvalRule, setApprovalRule] = useState(initialMemo?.approval_rule ?? 'all');
+  const [invite, setInvite] = useState('');
   const [chosen, setChosen] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -18,7 +21,11 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
   const analyst = (account.roleId ?? account.name.toLowerCase()) === 'analyst';
   const reviewer = (account.roleId ?? account.name.toLowerCase()) === 'reviewer';
   const dirty = saveDraft(memo, draft) !== memo;
-  const reviewable = reviewer && memo.status === 'submitted';
+  const submitted = memo.status === 'submitted';
+  const reviewable = reviewer && submitted && (!memo.id || memo.reviewers.includes(account.userId));
+  const reviewerName = id => reviewers.find(item => item.id === id)?.name ?? id;
+  const historical = requestedRevision && requestedRevision !== memo.revision
+    ? memo.history.findLast(event => event.revision === requestedRevision) : null;
   const citations = analyst ? draft.citations : memo.citations;
   const available = (measures ?? []).filter((row) => !citations.some((item) => item.id === row.evidence_id));
 
@@ -48,11 +55,14 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
     setBusy(true);
     setError('');
     try {
-      const data = await readApi('/memo', undefined, getToken, {
+      const data = await readApi(memo.id ? '/memo/items/' + memo.id : '/memo', undefined, getToken, {
         action, version: memo.version, title: draft.title, text: draft.text,
         citation_ids: draft.citations.map((item) => item.id), note,
+        ...(memo.id ? { reviewer_ids: action === 'invite' ? [invite] : assigned, approval_rule: approvalRule } : {}),
       });
       setMemo(data);
+      onUpdate?.(data);
+      setInvite('');
       setDraft({ title: data.title, text: data.text, citations: data.citations });
       setNote('');
     } catch (failure) {
@@ -66,7 +76,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
     setBusy(true);
     setError('');
     try {
-      const file = await readApi('/memo/export?version=' + memo.version, undefined, getToken, undefined, 'blob');
+      const file = await readApi('/memo/export?version=' + memo.version + (memo.id ? '&memo_id=' + memo.id : ''), undefined, getToken, undefined, 'blob');
       saveDownload(file, 'credit-memo-r' + memo.revision + '.docx');
     } catch (failure) {
       setError(failure.message);
@@ -97,24 +107,52 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
   return <>
     <header className="page-header">
       <div><h1>Credit memo</h1><p>Attach filing evidence, then hand the memo to a reviewer.</p></div>
-      <span role="status" className="badge">{labels[memo.status]} · {memo.revision ? 'Revision ' + memo.revision : 'New memo'}</span>
+      <div className="memo-header-tools">
+        <div className="memo-actions">
+          <span role="status" className="badge">{labels[memo.status]} · {memo.revision ? 'Revision ' + memo.revision : 'New memo'}</span>
+          <button type="button" className="secondary" onClick={downloadWord}
+            disabled={busy || !getToken || memo.status !== 'approved' || dirty}>Export to Word</button>
+        </div>
+        {!getToken ? <span className="muted">Sign in to export an approved memo.</span>
+          : memo.status !== 'approved' ? <span className="muted">Available after reviewer approval.</span>
+          : dirty && <span className="muted">Export is unavailable while you have unsaved edits.</span>}
+      </div>
     </header>
     <p className="muted memo-local">{getToken ? 'Drafts and review decisions are shared across signed-in workspace accounts.' : 'Local walkthrough. Drafts and review decisions are saved in this browser.'}</p>
     {error && <p role="alert">{error}</p>}
-    {getToken && memo.status === 'approved' && !dirty && <p>
-      <button type="button" className="primary" disabled={busy} onClick={downloadWord}>Download approved Word memo</button>
-    </p>}
+    {historical && <section className="card"><h2>Revision {historical.revision} · {historical.title}</h2>
+      <p className="memo-text">{historical.text}</p>
+      {historical.citations.map(item => <button className="figure" key={item.id}
+        onClick={event => openEvidence(item.id, event.currentTarget)}>{names[item.measure]} · {formatValue(item.value, item.unit)}</button>)}
+    </section>}
+    {memo.id && memo.reviewers?.length > 0 && <p className="muted">{memo.approval_rule === 'any' ? 'Any one' : 'All'} ·
+      {memo.reviewers.map(id => ` ${reviewerName(id)}${memo.approvals.includes(id) ? ' (approved)' : ''}`).join(',')}</p>}
     <div className="memo-layout">
       <section className="card memo-editor" aria-labelledby="memo-title">
         <h2 id="memo-title">{analyst ? 'Write the memo' : 'Read the memo'}</h2>
         {analyst ? <>
-          <label>Memo title<input name="title" disabled={busy} value={draft.title} onChange={updateField} /></label>
-          <label>Memo text<textarea name="text" disabled={busy} rows={9} value={draft.text} onChange={updateField} /></label>
+          <label>Memo title<input name="title" disabled={busy || (memo.id && submitted)} value={draft.title} onChange={updateField} /></label>
+          <label>Memo text<textarea name="text" disabled={busy || (memo.id && submitted)} rows={9} value={draft.text} onChange={updateField} /></label>
+          {memo.id && !submitted && <fieldset><legend>Reviewers</legend>
+            {!reviewers.length && <p>Reviewers appear after they sign in to the workspace.</p>}
+            {reviewers.filter(item => item.id !== account.userId).map(item => <label key={item.id}>
+              <input type="checkbox" checked={assigned.includes(item.id)} onChange={event =>
+                setAssigned(event.target.checked ? [...assigned, item.id] : assigned.filter(id => id !== item.id))} />
+              {item.name}</label>)}
+            <label>Approvals required<select value={approvalRule} onChange={event => setApprovalRule(event.target.value)}>
+              <option value="any">Any one reviewer</option><option value="all">All assigned reviewers</option>
+            </select></label>
+          </fieldset>}
           <div className="memo-actions">
-            <button className="secondary" disabled={busy || !dirty} onClick={() => runAction('save')}>Save draft</button>
+            {memo.id && submitted && <button className="secondary" disabled={busy}
+              onClick={() => runAction('withdraw')}>Withdraw submission</button>}
+            <button className="secondary" disabled={busy || !dirty || (memo.id && submitted)} onClick={() => runAction('save')}>Save draft</button>
             <button className="primary" disabled={busy || !draft.title.trim() || !draft.text.trim() || !citations.length ||
-              (!dirty && memo.status !== 'draft')}
+              (memo.id ? submitted || !assigned.length || (!dirty && memo.status === 'approved') : (!dirty && memo.status !== 'draft'))}
               onClick={() => runAction('submit')}>Submit for review</button>
+          </div>
+          <div role="status">
+            {submitted && <p>Revision {memo.revision} submitted for review. A reviewer can now approve it or request changes.</p>}
           </div>
           {dirty && <p className="muted">Unsaved edits. Saving creates a new revision and clears the current approval or review status.</p>}
         </> : <>
@@ -122,16 +160,22 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
           {memo.text && <p className="memo-text">{memo.text}</p>}
         </>}
         {reviewable && <div className="memo-review">
+          {memo.id && <label>Invite another reviewer<select value={invite} onChange={event => setInvite(event.target.value)}>
+            <option value="">Select a reviewer</option>
+            {reviewers.filter(item => item.id !== memo.owner && !memo.reviewers.includes(item.id)).map(item =>
+              <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select></label>}
+          {memo.id && <button className="secondary" disabled={busy || !invite} onClick={() => runAction('invite')}>Send invite</button>}
           <label>Reviewer note<textarea rows={3} disabled={busy} value={note} onChange={(event) => setNote(event.target.value)} /></label>
           <div className="memo-actions">
             <button className="secondary" disabled={busy || !note.trim()} onClick={() => runAction('return')}>Request changes</button>
-            <button className="primary" disabled={busy} onClick={() => runAction('approve')}>Approve revision</button>
+            <button className="primary" disabled={busy || memo.approvals?.includes(account.userId)} onClick={() => runAction('approve')}>Approve revision</button>
           </div>
         </div>}
       </section>
       <section className="card memo-evidence" aria-labelledby="memo-evidence">
         <h2 id="memo-evidence">Filing evidence</h2>
-        {analyst && <div className="memo-picker">
+        {analyst && !(memo.id && submitted) && <div className="memo-picker">
           <label>Choose a figure from the selected trust<select disabled={busy} value={chosen} onChange={(event) => setChosen(event.target.value)}>
             <option value="">{available.length ? 'Select a figure' : 'No additional figures available'}</option>
             {available.map((row) => <option key={row.evidence_id} value={row.evidence_id}>
@@ -146,7 +190,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
             <button className="figure" onClick={(event) => openEvidence(item.id, event.currentTarget)}>{item.label ?? names[item.measure]} · {item.amount ?? formatValue(item.value, item.unit)}</button>
             <small>{monthLabel(item.period)} · {statuses[item.status]}</small>
           </div>
-          {analyst && <button className="secondary" disabled={busy} aria-label={'Remove ' + (item.label ?? names[item.measure]) + ' for ' + monthLabel(item.period)}
+          {analyst && !(memo.id && submitted) && <button className="secondary" disabled={busy} aria-label={'Remove ' + (item.label ?? names[item.measure]) + ' for ' + monthLabel(item.period)}
             onClick={() => setDraft({ ...draft, citations: citations.filter((citation) => citation.id !== item.id) })}>Remove</button>}
         </li>)}</ul>
       </section>
@@ -155,7 +199,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
       <h2 id="history-title">Review history</h2>
       {!memo.history.length && <p className="muted">Submissions and decisions appear here.</p>}
       <ol className="memo-history">{[...memo.history].reverse().map((event, index) => <li key={memo.history.length - index}>
-        <strong>Revision {event.revision} · {labels[event.status]}</strong> <span className="muted">by {event.role}</span>
+        <strong>Revision {event.revision} · {event.action === 'invite' ? 'Reviewer invited' : event.action === 'approve' && event.status === 'submitted' ? 'Partial approval' : labels[event.status]}</strong> <span className="muted">by {event.role === 'Reviewer' && event.actor ? reviewerName(event.actor) : event.role}</span>
         {event.note && <p>{event.note}</p>}
       </li>)}</ol>
     </section>

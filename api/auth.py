@@ -41,4 +41,4 @@ def require_session(credentials: HTTPAuthorizationCredentials | None = Depends(b
     role = claims.get("rtl_role")
     if role not in ("analyst", "reviewer", "viewer"):
         raise HTTPException(403, "This account has not been granted workspace access")
-    return {"role": role}
+    return {"role": role, "user_id": claims["sub"]}

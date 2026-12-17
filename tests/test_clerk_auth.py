@@ -63,12 +63,16 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
     assert client.get("/trusts", headers=session(iss="https://another.example")).status_code == 401
 
     monkeypatch.setenv("RTL_MEMO_DB", str(tmp_path / "memo.sqlite3"))
-    analyst = session(rtl_role="analyst")
-    reviewer = session(rtl_role="reviewer")
-    viewer = session(rtl_role="viewer")
+    analyst = session(rtl_role="analyst", sub="analyst")
+    other_analyst = session(rtl_role="analyst", sub="other-analyst")
+    reviewer = session(rtl_role="reviewer", sub="reviewer")
+    other_reviewer = session(rtl_role="reviewer", sub="other-reviewer")
+    viewer = session(rtl_role="viewer", sub="viewer")
 
     def change(headers, action, version, **fields):
-        return client.post("/memo", headers=headers, json={"action": action, "version": version, **fields})
+        if action == "submit":
+            fields.setdefault("reviewer_ids", ["reviewer"])
+        return client.post(memo_path, headers=headers, json={"action": action, "version": version, **fields})
 
     for endpoint in ("/memo", "/memo/export?version=0"):
         assert client.get(endpoint, headers=session()).status_code == 403
@@ -103,11 +107,19 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
     assert client.get("/memo/export?version=0").status_code == 401
     assert client.get("/memo/export?version=0", headers=viewer).status_code == 409
     assert client.get("/memo", headers=viewer).json()["status"] == "draft"
+    assert client.post("/memo", headers=analyst, json={"action": "submit", "version": 0}).status_code == 410
+    assert client.post("/memo/reviewers", headers=reviewer, json={"name": "Reviewer"}).status_code == 200
+    assert client.post("/memo/reviewers", headers=other_reviewer, json={"name": "Other reviewer"}).status_code == 200
+    memo_id = client.post("/memo/items", headers=analyst).json()["id"]
+    memo_path = f"/memo/items/{memo_id}"
+    export = f"/memo/export?memo_id={memo_id}&version="
+    for identity in (viewer, reviewer, other_reviewer, other_analyst):
+        assert client.get(memo_path, headers=identity).status_code == 404
+    assert change(other_analyst, "save", 0).status_code == 404
     for action in ("save", "submit", "return", "approve"):
         assert change(viewer, action, 0).status_code == 403
     assert change(reviewer, "submit", 0).status_code == 403
     assert change(analyst, "approve", 0).status_code == 403
-    assert change(reviewer, "approve", 0).status_code == 409
     assert change(analyst, "submit", 0, title="CarMax", text="Insurance", citation_ids=["fake"]).status_code == 422
 
     trust = client.get("/dashboard/trusts", headers=analyst).json()[0]["trust_id"]
@@ -118,12 +130,16 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
     assert first.status_code == 200
     assert first.json()["status"] == "submitted"
     assert first.json()["revision"] == 1
-    assert client.get("/memo/export?version=1", headers=reviewer).status_code == 409
+    assert client.get(memo_path, headers=viewer).status_code == 404
+    assert client.get(memo_path, headers=reviewer).status_code == 200
+    assert change(other_reviewer, "approve", 1).status_code == 404
+    assert change(other_reviewer, "invite", 1, reviewer_ids=["other-reviewer"]).status_code == 404
+    assert client.get(export + "1", headers=reviewer).status_code == 409
     assert change(reviewer, "return", 1).status_code == 422
     returned = change(reviewer, "return", 1, note="Specify the basis").json()
     assert returned["status"] == "returned"
     assert returned["history"][-1]["note"] == "Specify the basis"
-    assert client.get("/memo/export?version=2", headers=reviewer).status_code == 409
+    assert client.get(export + "2", headers=reviewer).status_code == 409
     draft["text"] = "July review with cited basis"
     assert change(analyst, "submit", 1, **draft).status_code == 409
     assert change(analyst, "submit", 2, **draft).json()["revision"] == 2
@@ -138,13 +154,16 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
         assert fresh_client.get(old_path, headers=reviewer).json() == cited
         for input_id in cited["input_evidence_ids"]:
             assert fresh_client.get("/dashboard/evidence/" + input_id, headers=reviewer).status_code == 200
-        approval = fresh_client.post("/memo", headers=reviewer, json={"action": "approve", "version": 3})
+        approval = fresh_client.post(memo_path, headers=reviewer, json={"action": "approve", "version": 3})
         assert approval.status_code == 200
-        approved = fresh_client.get("/memo", headers=viewer).json()
+        approved = fresh_client.get(memo_path, headers=viewer).json()
         assert approved["status"] == "approved"
-        assert approved["history"][-1]["text"] == draft["text"]
+        assert approved["text"] == draft["text"]
+        assert approved["id"] == memo_id
+        assert approved["history"] == [{"revision": 2, "role": "Reviewer", "status": "approved"}]
+        assert "owner" not in approved and "reviewers" not in approved
         assert approved["citations"][0]["id"] == draft["citation_ids"][0]
-        response = fresh_client.get("/memo/export?version=4", headers=reviewer)
+        response = fresh_client.get(export + "4", headers=viewer)
         assert response.status_code == 200
         assert response.headers["content-disposition"] == 'attachment; filename="credit-memo-r2.docx"'
         assert response.headers["cache-control"] == "private, no-store"
@@ -155,14 +174,16 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
         assert any("Calculated" in paragraph.text and "Reported" in paragraph.text for paragraph in word.paragraphs)
         links = [link.url for paragraph in word.paragraphs for link in paragraph.hyperlinks]
         assert links == [src["url"] for src in cited["sources"]]
-        assert fresh_client.get("/memo/export?version=3", headers=reviewer).status_code == 409
+        assert fresh_client.get(export + "3", headers=reviewer).status_code == 409
 
     draft["text"] = "New revision"
     edited = change(analyst, "save", 4, **draft).json()
     assert edited["status"] == "draft"
     assert edited["revision"] == 3
+    for identity in (viewer, reviewer, other_analyst, other_reviewer):
+        assert client.get(memo_path, headers=identity).status_code == 404
     assert edited["history"][-1]["status"] == "approved"
-    assert client.get("/memo/export?version=4", headers=reviewer).status_code == 409
+    assert client.get(export + "4", headers=reviewer).status_code == 404
 
 
 def test_missing_auth_configuration_fails_closed(publication, monkeypatch):

@@ -60,6 +60,7 @@ function DemoApp() {
 function Workspace({ account, theme, setTheme, signOut, getToken }) {
   const [page, setPage] = useState(() => ['memo', 'ask'].includes(sessionStorage.getItem('rtl.workspace.page')) ? sessionStorage.getItem('rtl.workspace.page') : 'dashboard');
   useEffect(() => { sessionStorage.setItem('rtl.workspace.page', page); }, [page]);
+  const [memoTarget, setMemoTarget] = useState(null);
   const [trustId, setTrustId] = useState('');
   const [period, setPeriod] = useState('');
   const [selection, setSelection] = useState(null);
@@ -89,12 +90,17 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
           <button type="button" aria-current={page === 'memo' ? 'page' : undefined} onClick={() => setPage('memo')}>Credit memo</button>
           <button type="button" aria-current={page === 'ask' ? 'page' : undefined} onClick={() => setPage('ask')}>Ask the Data</button>
         </nav>
-        <AccountMenu account={account} onNavigate={setPage} signOut={signOut} />
+        <div className="workspace-account-tools">
+          {getToken && <MemoNotifications account={account} getToken={getToken}
+            onOpen={(item) => { setMemoTarget(item); setPage('memo'); }} />}
+          <AccountMenu account={account} onNavigate={setPage} signOut={signOut} />
+        </div>
+
       </header>
       <main className="workspace-content">
         {page === 'ask' ? <AskData freshness={payload?.freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod} /> :
         page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence}
-          getToken={getToken} /> :
+          target={memoTarget} getToken={getToken} /> :
         page === 'profile' && getToken ? <UserProfile routing="hash" /> :
         page !== 'dashboard' ? <AccountPage page={page} account={account} theme={theme}
           onTheme={setTheme} onBack={() => setPage('dashboard')} /> : <>
@@ -139,12 +145,85 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   );
 }
 
-function MemoPage({ account, measures, openEvidence, getToken }) {
-  const request = useApi(getToken ? '/memo' : null, getToken);
-  if (request?.error) return <p role="alert">{request.error.message}</p>;
-  if (getToken && !request?.data) return <p role="status">Loading credit memo…</p>;
-  return <MemoWorkspace account={account} measures={measures} openEvidence={openEvidence}
-    initialMemo={request?.data} getToken={getToken} />;
+function MemoNotifications({ account, getToken, onOpen }) {
+  const [items, setItems] = useState([]);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    const refresh = () => readApi('/memo/notifications', undefined, getToken)
+      .then(rows => { if (active) { setItems(rows); setError(''); } })
+      .catch(failure => { if (active) setError(failure.message); });
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [getToken]);
+  useEffect(() => {
+    if (account.roleId === 'reviewer') {
+      readApi('/memo/reviewers', undefined, getToken, { name: account.name })
+        .catch(failure => setError(failure.message));
+    }
+  }, [account.roleId, account.name, getToken]);
+  const unread = items.filter(item => !item.seen).length;
+  return <details className="memo-notifications">
+    <summary aria-label={`Inbox, ${unread} unread`}>
+      Inbox {unread > 0 && <span className="memo-unread" aria-hidden="true">{unread}</span>}
+    </summary>
+    <div className="card memo-inbox"><strong>Notifications</strong>
+      {error && <p role="alert">{error}</p>}
+      {!items.length && !error && <p>No notifications yet.</p>}
+      {items.map(item => <button key={item.id} type="button" className="secondary" onClick={async (event) => {
+        try {
+          await readApi(`/memo/notifications/${item.id}/read`, undefined, getToken, {});
+          setItems(current => current.map(row => row.id === item.id ? { ...row, seen: true } : row));
+        } catch (failure) { setError(failure.message); }
+        event.target.closest('details')?.removeAttribute('open');
+        onOpen(item);
+      }}>{item.seen ? '' : 'Unread · '}{item.message} · Revision {item.revision}</button>)}
+    </div>
+  </details>;
+}
+
+function MemoPage({ account, measures, openEvidence, getToken, target }) {
+  const [selected, select] = useState(target?.memo_id || '');
+  const [memos, setMemos] = useState([]);
+  const [error, setError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const request = useApi(getToken && selected ? (selected === 'legacy' ? '/memo' : '/memo/items/' + selected) : null, getToken);
+  const legacy = useApi(getToken ? '/memo' : null, getToken);
+  const directory = useApi(getToken ? '/memo/reviewers' : null, getToken);
+  useEffect(() => { if (target) select(target.memo_id); }, [target]);
+  useEffect(() => {
+    if (!getToken) return;
+    const controller = new AbortController();
+    readApi('/memo/items', controller.signal, getToken).then(setMemos)
+      .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [getToken, selected]);
+  if (!getToken) return <MemoWorkspace account={account} measures={measures} openEvidence={openEvidence} />;
+  return <>
+    <div className="memo-actions memo-selector">
+      <label>Memo <select value={selected} onChange={event => select(event.target.value)}>
+        <option value="">Select a memo</option>
+        {legacy?.data?.title && <option value="legacy">{legacy.data.title} (existing memo)</option>}
+        {memos.map(item => <option key={item.id} value={item.id}>{item.title || 'Untitled memo'}</option>)}
+      </select></label>
+      {account.roleId === 'analyst' && <button type="button" className="secondary" disabled={creating} onClick={async () => {
+        setCreating(true);
+        setError('');
+        try {
+          const memo = await readApi('/memo/items', undefined, getToken, {});
+          select(memo.id);
+        } catch (failure) { setError(failure.message); }
+        finally { setCreating(false); }
+      }}>New memo</button>}
+    </div>
+    {(error || request?.error || directory?.error) && <p role="alert">{error || request?.error?.message || directory?.error?.message}</p>}
+    {selected && !request && <p role="status">Loading credit memo…</p>}
+    {request?.data && <MemoWorkspace key={selected} account={selected === 'legacy' ? { ...account, roleId: 'viewer' } : account} measures={measures}
+      openEvidence={openEvidence} initialMemo={request.data} getToken={getToken} reviewers={directory?.data ?? []}
+      requestedRevision={target?.memo_id === selected ? target.revision : undefined}
+      onUpdate={memo => setMemos(items => items.map(item => item.id === memo.id ? memo : item))} />}
+  </>;
 }
 
 function useTheme() {
@@ -193,7 +272,7 @@ function HostedApp() {
   </main>;
   if (!session?.data) return <main className="workspace-content" role="status">Verifying workspace access…</main>;
   const role = session.data.role;
-  return <Workspace account={{ name: user?.fullName || user?.firstName || 'Account', role: roleLabels[role], roleId: role }}
+  return <Workspace account={{ name: user?.fullName || user?.firstName || 'Account', role: roleLabels[role], roleId: role, userId: user?.id }}
     getToken={getToken} theme={theme} setTheme={setTheme} signOut={() => signOut({ redirectUrl: '/' })} />;
 }
 
