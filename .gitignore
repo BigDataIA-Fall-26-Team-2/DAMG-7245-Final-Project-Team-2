@@ -238,3 +238,4 @@ logs/
 athena/results/
 
 /deploy/api.env
+/deploy/pipeline.env
