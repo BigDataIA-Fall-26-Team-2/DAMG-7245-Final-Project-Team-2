@@ -1,6 +1,8 @@
 # The daily run (python -m pipeline.run daily), started once a day by read-the-loans-daily.timer.
-# It runs in the "pipeline" service of the Docker Compose project in WorkingDirectory, so the compose
-# file there needs a service named "pipeline" with the repository's data folder mounted.
+# It runs in the "pipeline" service of compose.yaml in WorkingDirectory. That service first pulls the
+# pipeline's files from S3 and, after a run with no problem, publishes the changed files back to S3
+# (pipeline/s3sync.py, deploy/README.md). After such a run the API is restarted, because it reads the
+# evidence from S3 only when it starts.
 # The service runs as root, so check first that `sudo docker compose version` works on the host.
 #
 # Install on the EC2 host (change WorkingDirectory first if the project is somewhere else):
@@ -27,6 +29,8 @@ After=docker.service network-online.target
 Type=oneshot
 WorkingDirectory=/opt/read-the-loans
 ExecStart=/usr/bin/docker compose run --rm -T pipeline python -m pipeline.run daily
+# Runs only when the daily run succeeded (published to S3): load the new evidence into the app.
+ExecStartPost=/usr/bin/docker compose restart api
 # A normal day takes seconds to a few minutes. A run still going after 2 hours is stopped,
 # so it cannot block the next day's run.
 TimeoutStartSec=2h
