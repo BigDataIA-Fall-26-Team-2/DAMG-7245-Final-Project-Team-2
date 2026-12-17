@@ -58,7 +58,6 @@ COPIED = {
     "raw/ex102_zst/cik=111/seq=001.xml.zst": "zst",
     "raw/111/0000000111-19-000001/ex991.htm": "<html>report</html>",
     "curated/loan_month_v2/cik=111/seq=001.parquet": "parquet",
-    "curated/loan_month_v2_replaced/cik=111/seq=001.0000000111-19-000002.parquet": "older version",
     "curated/evidence/evidence.parquet": "evidence run 1",
     "curated/evidence/evidence_months.parquet": "months run 1",
 }
@@ -70,6 +69,7 @@ NOT_COPIED = {
     "raw/gold/111_001_ex102.xml": "gold test file",
     "raw/_rebuild_tmp/111_002.xml": "scratch",
     "curated/metrics_pool.parquet": "prototype",
+    "curated/loan_month_v2_replaced/cik=111/seq=001.0000000111-19-000002.parquet": "older version",
 }
 
 

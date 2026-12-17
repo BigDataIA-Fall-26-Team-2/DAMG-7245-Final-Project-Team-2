@@ -16,8 +16,9 @@ By hand:  python -m pipeline.s3sync pull       (needs RTL_PIPELINE_S3)
 What is copied (the path under data/ is the path under the S3 prefix):
   - the state the daily run needs: cohort, manifest, plans, rebuild and evidence records, daily records;
   - the compressed original loan files (raw/ex102_zst) and the cohort trusts' servicer reports (raw/<cik>/);
-  - the loan Parquet (curated/loan_month_v2, plus the earlier versions of replaced months) and the evidence.
-Logs, scratch folders, the prototype's other trusts and the gold-test files are not copied.
+  - the loan Parquet (curated/loan_month_v2) and the evidence.
+Logs, scratch folders, the prototype's other trusts, the gold-test files and the earlier versions of replaced
+months (curated/loan_month_v2_replaced, kept only on the machine that made them) are not copied.
 
 data/state/s3_sync.json remembers, for each file, the SHA-256 and S3 ETag (S3's own tag for the stored copy) of
 the copy in S3. A file is uploaded only when its SHA-256 differs from that copy. It is downloaded only when it is
@@ -43,8 +44,7 @@ ENV = "RTL_PIPELINE_S3"
 THREADS = 8
 STATE_FILES = ("state/cohort.csv", "state/manifest.jsonl", "state/plan_full_*.json",
                "state/rebuild/*.jsonl", "state/rebuild/checks/*.json", "state/evidence/*.jsonl", "state/daily/*")
-DATA_FILES = ("raw/ex102_zst/*/*", "curated/loan_month_v2/*/*", "curated/loan_month_v2_replaced/*/*",
-              "curated/evidence/*.parquet")
+DATA_FILES = ("raw/ex102_zst/*/*", "curated/loan_month_v2/*/*", "curated/evidence/*.parquet")
 EVIDENCE = ("curated/evidence/evidence.parquet", "curated/evidence/evidence_months.parquet")
 
 

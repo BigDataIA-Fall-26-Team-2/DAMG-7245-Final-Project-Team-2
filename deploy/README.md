@@ -66,8 +66,13 @@ Set-up on the server:
    `RTL_PIPELINE_WORKERS=2`.
 2. The instance role needs to list, read and write `final-project/` in the bucket. The
    container uses the instance role through IMDSv2, so it needs the same hop limit as the API.
-3. Build the image: `docker compose --profile pipeline build pipeline`. A published image
-   can be used instead by setting `RTL_PIPELINE_IMAGE` in `.env`.
+3. Build the image once from a clone of the repository (any folder on the server):
+   `docker build -f deploy/Dockerfile.pipeline -t read-the-loans-pipeline:local .`.
+   The service then uses this image. A published image can be used instead by setting
+   `RTL_PIPELINE_IMAGE` in `.env`. The timer runs plain `docker compose` in
+   `/opt/read-the-loans`, and compose reads the whole file for every command, so that
+   folder needs the `.env` with both image names and the API env file (web app steps 1
+   and 2 at the top of this file).
 4. Run it once by hand through systemd and read the log:
 
    ```sh
