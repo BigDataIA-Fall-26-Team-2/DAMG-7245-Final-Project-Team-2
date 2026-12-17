@@ -90,3 +90,8 @@ document and rollout script only accept digests from this repository.
 A failed replacement attempts to restore the
 previous deployment. A failed initial deployment removes the containers and
 preserves named volumes. The GitHub job reports the SSM command ID and status.
+
+Before the first automated rollout, keep the running manual deployment's
+original .env, API env file and pinned images available. The script validates
+that configuration before replacing running services and uses it to restart
+them if the first health check fails. Test the restored service after any failure.
