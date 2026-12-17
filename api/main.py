@@ -135,7 +135,7 @@ def create_app() -> FastAPI:
     def session_info(session=Depends(require_session)):
         if session is None:
             raise HTTPException(503, "Hosted sign-in is not configured on the API")
-        return session
+        return {"role": session["role"]}
 
     app.include_router(ask_router)
     app.include_router(dashboard_router())

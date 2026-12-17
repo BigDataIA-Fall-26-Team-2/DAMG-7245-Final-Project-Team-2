@@ -204,3 +204,14 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .ask-answer details{border:1px solid #9baec1;border-radius:8px;padding:9px 12px}
 .ask-answer ul{max-height:13rem;overflow:auto}
 .ask-answer pre{overflow:auto;font-size:.82rem;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.workspace-account-tools,.memo-selector{display:flex;align-items:center;gap:12px}
+.memo-selector{margin-bottom:20px}
+.memo-notifications{position:relative}
+.memo-notifications summary{display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none;padding:6px 10px;border:1px solid currentColor;border-radius:8px;font-size:.875rem}
+.memo-notifications summary::-webkit-details-marker{display:none}
+.memo-unread{display:inline-grid;place-items:center;min-width:1.25rem;padding:0 4px;border-radius:999px;background:#d9eee6;color:#164d3c;font-size:.75rem;font-weight:700}
+.memo-inbox{position:absolute;right:0;top:100%;z-index:10;width:min(320px,75vw);max-height:65vh;overflow:auto;color:var(--ink,#172437)}
+.memo-inbox button{display:block;width:100%;margin-top:8px;text-align:left}
+.memo-editor fieldset{margin:12px 0}
+.memo-editor input[type="checkbox"]{width:auto;margin-right:8px}
