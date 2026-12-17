@@ -50,11 +50,27 @@ if [[ $(readlink .env || true) != current/compose.env ]]; then
   fi
   ln -sfn current/compose.env .env.next
 fi
+# A manual installation has no current link. Refuse to replace running
+# services unless their original Compose configuration is usable.
+manual=false
+if [[ ! -L current ]]; then
+  running=$(compose "$release" ps --status running --services)
+  if [[ -n "$running" ]]; then
+    if [[ ! -f .env ]] || ! docker compose --env-file .env config --quiet; then
+      echo "Cannot restore the existing deployment. Check the original .env." >&2
+      exit 1
+    fi
+    manual=true
+  fi
+fi
 compose "$release" pull
 if ! compose "$release" up -d --wait --wait-timeout 120; then
   echo "Release did not become healthy. Restoring the previous state." >&2
   if [[ -L current ]]; then
     compose "$app/current" up -d --wait --wait-timeout 120
+  elif "$manual"; then
+    # .env is only switched after a healthy rollout.
+    docker compose --env-file .env up -d --wait --wait-timeout 120
   else
     compose "$release" down
   fi
