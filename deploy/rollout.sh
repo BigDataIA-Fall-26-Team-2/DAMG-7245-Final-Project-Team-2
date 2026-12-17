@@ -15,8 +15,9 @@ flock -n 9
 
 mkdir -p releases
 release=$(mktemp -d "$app/releases/release.XXXXXXXX")
-trap 'rm -f -- current.next; rm -rf -- "$release"' EXIT
-printf 'RTL_WEB_IMAGE=%s\nRTL_API_IMAGE=%s\n' "$1" "$2" > "$release/compose.env"
+trap 'rm -f -- current.next .env.next; rm -rf -- "$release"' EXIT
+printf 'RTL_WEB_IMAGE=%s\nRTL_API_IMAGE=%s\nRTL_API_ENV_FILE=%s/current/api.env\n' \
+  "$1" "$2" "$app" > "$release/compose.env"
 aws secretsmanager get-secret-value --region us-east-1 \
   --secret-id read-the-loans/production/api-env --query SecretString --output text > "$release/api.env"
 if ! grep -q '^CLERK_ISSUER=.' "$release/api.env" ||
@@ -37,6 +38,18 @@ if ! compose "$release" config --quiet >/dev/null 2>&1; then
 fi
 previous=$(readlink current || true)
 ln -sfn "$release" current.next
+if [[ $(readlink .env || true) != current/compose.env ]]; then
+  if [[ -e .env || -L .env ]]; then
+    if [[ ! -f .env ]]; then
+      echo "Existing .env must be a regular file or link to a regular file." >&2
+      exit 1
+    fi
+    backup=$(mktemp "$app/.env.before-rollout.XXXXXXXX")
+    install -m 0600 .env "$backup"
+    echo "Saved the previous Compose environment to $backup."
+  fi
+  ln -sfn current/compose.env .env.next
+fi
 compose "$release" pull
 if ! compose "$release" up -d --wait --wait-timeout 120; then
   echo "Release did not become healthy. Restoring the previous state." >&2
@@ -50,6 +63,9 @@ fi
 
 mv -Tf current.next current
 trap - EXIT
+if [[ -L .env.next ]]; then
+  mv -Tf .env.next .env
+fi
 if [[ "$previous" == "$app"/releases/release.* && "$previous" != "$release" ]]; then
   rm -rf -- "$previous"
 fi

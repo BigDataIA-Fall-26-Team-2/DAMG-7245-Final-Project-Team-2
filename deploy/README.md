@@ -78,6 +78,15 @@ following once before enabling the deploy job.
    `https://app.readtheloans.me/api/health` and sign in with each demo role.
 
 The host writes a root-only release configuration and keeps a `current` symlink
-to the last healthy deployment. A failed replacement attempts to restore the
+to the last healthy deployment. After the first successful rollout, `.env` points
+to `current/compose.env`, which selects `current/api.env`. Run normal Compose
+commands from `/opt/read-the-loans` with the deployment user's permissions.
+An existing manual `.env` is backed up as a root-only `.env.before-rollout.*`
+file before it is replaced.
+
+Set `DOCKERHUB_REPOSITORY` to `nandavarapus/read-the-loans`. The command
+document and rollout script only accept digests from this repository.
+
+A failed replacement attempts to restore the
 previous deployment. A failed initial deployment removes the containers and
 preserves named volumes. The GitHub job reports the SSM command ID and status.
