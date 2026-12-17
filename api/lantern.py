@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import pyarrow.parquet as pq
 
+from contracts.publication import generation
 from contracts.evidence import EvidenceRecord, read_parquet
 
 
@@ -37,8 +38,13 @@ def read_s3_snapshot(uri: str) -> Snapshot:
         raise ValueError("RTL_LANTERN_SNAPSHOT_S3 must be an s3://bucket/prefix URI")
     client = boto3.client("s3")
 
+    try:
+        folder = generation(client, location.netloc, prefix)
+    except (BotoCoreError, ClientError) as exc:
+        raise RuntimeError("Unable to load Lantern publication pointer") from exc
+
     def read(name):
-        key = f"{prefix}/{name}"
+        key = f"{prefix}/{folder}{name}"
         try:
             with closing(client.get_object(Bucket=location.netloc, Key=key)["Body"]) as body:
                 return BytesIO(body.read())
