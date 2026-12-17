@@ -1,0 +1,18 @@
+schemaVersion: '2.2'
+description: Deploy Read the Loans web and API images by digest
+parameters:
+  WebImage:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^nandavarapus/read-the-loans@sha256:[0-9a-f]{64}$'
+  ApiImage:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^nandavarapus/read-the-loans@sha256:[0-9a-f]{64}$'
+mainSteps:
+  - action: aws:runShellScript
+    name: deploy
+    inputs:
+      timeoutSeconds: '540'
+      runCommand:
+        - 'exec /opt/read-the-loans/rollout.sh "${SSM_WebImage:?Missing web image}" "${SSM_ApiImage:?Missing API image}"'
