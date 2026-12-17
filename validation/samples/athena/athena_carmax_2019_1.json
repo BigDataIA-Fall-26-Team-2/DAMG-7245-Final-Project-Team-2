@@ -1,0 +1,24 @@
+{
+  "check": "Athena run of athena/late_measures.sql on real data (README 5.7 'Before each release', issue #27)",
+  "query_id": "dc54eac5-028e-4883-b6b0-7a1fa9549b40",
+  "workgroup": "rtl-loan-tape",
+  "engine": "Athena v3",
+  "table": "rtl_analytics.loan_month_v2",
+  "trust": "CarMax Auto Owner Trust 2019-1",
+  "cik": "1762278",
+  "run_by": "IAM user Dhruvi-Bigdata (console)",
+  "run_date": "2026-12-17",
+  "run_time_seconds": 1.945,
+  "time_in_queue_ms": 106,
+  "data_scanned_mb": 20.32,
+  "rows": 49,
+  "sql_change": "only added WHERE cik = '1762278' (the table needs a cik filter)",
+  "compared_with": "evidence.parquet run 20261214T160217Z (s3://lantern-team2-dvc-fall-2026/final-project/curated/evidence/)",
+  "fields_compared": 735,
+  "mismatches": 0,
+  "sec_checks": {
+    "2022-06 (seq 42)": "late count 1331, late balance 14433950.26: matches the servicer report",
+    "2022-07 (seq 43)": "late count 1335, late balance 14018770.88; 31-60 days 835 loans, 8500588.72: matches the servicer report"
+  },
+  "not_run": "The 19-loan fixture was uploaded to s3://lantern-team2-dvc-fall-2026/athena_check/fixture/ but not run in Athena: the runtime policy is read-only (no CREATE DATABASE/TABLE). The fixture traps stay covered by DuckDB on every push."
+}
