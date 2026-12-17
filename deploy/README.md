@@ -6,7 +6,13 @@ Use an EC2 instance profile for S3 and Athena. If the API uses IMDSv2 over Docke
 bridge network, configure the instance metadata response hop limit for containers
 and verify that the API can use its scoped role.
 
-1. Copy `deploy/api.env.example` to `deploy/api.env` and fill runtime settings.
+1. From `/opt/read-the-loans`, copy `deploy/api.env.example` to `deploy/api.env`
+   and restrict it to the deployment user (`chmod 600 deploy/api.env`). Set
+   `RTL_REPORT_CACHE_BUCKET` and `RTL_SEC_USER_AGENT` from the GitHub repository
+   variables. Copy the actual SEC contact value before deploying. The instance
+   role needs read and write access to the report preview cache prefix. Supply
+   `ANTHROPIC_API_KEY` through runtime secret provisioning to enable Ask the Data.
+   GitHub's image publishing job does not copy these settings to the host.
 2. Copy `deploy/compose.env.example` to `.env` and set both image digest references.
 3. Point the app hostname to the EC2 endpoint and run:
 
@@ -34,4 +40,5 @@ then run `docker compose -f compose.yaml -f compose.build.yaml build`.
 The frontend publishable key is a build input. Runtime secrets belong in the API
 environment file or host secret management with restricted access.
 
-The daily pipeline and scheduled publishing are tracked separately in #57.
+The daily timer uses `/opt/read-the-loans` and requires a `pipeline` service.
+Adding that service and its SEC contact configuration is tracked in #57.
