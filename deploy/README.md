@@ -40,9 +40,6 @@ then run `docker compose -f compose.yaml -f compose.build.yaml build`.
 The frontend publishable key is a build input. Runtime secrets belong in the API
 environment file or host secret management with restricted access.
 
-The daily timer uses `/opt/read-the-loans` and requires a `pipeline` service.
-Adding that service and its SEC contact configuration is tracked in #57.
-
 ## Tag-triggered EC2 rollout
 
 The publication workflow passes both image digests to the `ReadTheLoansDeploy`
@@ -90,3 +87,67 @@ document and rollout script only accept digests from this repository.
 A failed replacement attempts to restore the
 previous deployment. A failed initial deployment removes the containers and
 preserves named volumes. The GitHub job reports the SSM command ID and status.
+
+## Daily data pipeline
+
+The `pipeline` service in `compose.yaml` runs the daily job (#57). `docker compose up`
+does not start it. The systemd timer in `deploy/systemd/` starts it every day at 6 AM
+New York time from `/opt/read-the-loans`.
+
+Each run does three things:
+
+1. **Pull.** It downloads the pipeline's files from
+   `s3://lantern-team2-dvc-fall-2026/final-project/`. A new machine gets everything; after
+   that, only files that changed in S3 are downloaded. The files are the state, the
+   compressed loan files, the servicer reports, the loan Parquet and the evidence.
+2. **Run.** It asks SEC for new filings and downloads, converts and checks them. Then it
+   checks every month again.
+3. **Publish.** This happens only when the run had no problem. It uploads the changed
+   files, and S3 checks each one against its SHA-256. The two evidence files go last.
+   systemd then restarts the API, which loads the new evidence from S3. After a run with a
+   problem, nothing is uploaded and the app keeps the last good results.
+
+Set-up on the server:
+
+1. Copy `deploy/pipeline.env.example` to `deploy/pipeline.env` (`chmod 600`). Put the
+   team's real SEC contact in `RTL_SEC_USER_AGENT`. On a machine with 4 GB of memory, set
+   `RTL_PIPELINE_WORKERS=2`.
+2. The instance role needs to list, read and write `final-project/` in the bucket. The
+   container uses the instance role through IMDSv2, so it needs the same hop limit as the API.
+3. Build the image once from a clone of the repository (any folder on the server):
+   `docker build -f deploy/Dockerfile.pipeline -t read-the-loans-pipeline:local .`.
+   The service uses this local image. The timer runs plain `docker compose` in
+   `/opt/read-the-loans`. For tag-triggered deployments, finish the first web and API
+   rollout so the generated `.env` points to the active release. For manual
+   deployments, use the `.env` and API env file from the web app setup above.
+4. Run it once by hand through systemd and read the log:
+
+   ```sh
+   sudo cp deploy/systemd/read-the-loans-daily.* /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl start read-the-loans-daily.service
+   journalctl -u read-the-loans-daily.service
+   ```
+
+   After verifying the run and its S3 output, enable the timer with
+   `sudo systemctl enable --now read-the-loans-daily.timer`.
+
+The disk needs room for the files (about 6.5 GB) plus 15 GB free, because downloads stop
+below that (`RTL_MIN_FREE_DISK_GB`). The files live in the Docker volumes `pipeline-raw`,
+`pipeline-curated` and `pipeline-state`. They can be deleted at any time: the next run
+downloads them from S3 again.
+
+### Evidence publication for #57
+
+Deploy the updated API reader before enabling this publisher. Under
+`curated/evidence/`, grant readers GetObject for `current.txt` and
+`runs/*` as well as the legacy pair. Allow ListBucket so a missing pointer
+returns NoSuchKey during migration. AccessDenied stops startup. Give the
+publisher write access to the new keys. Verify these permissions before rollout.
+
+Both readers resolve current.txt once, then read both files under the same
+content digest. Only a missing pointer selects the original flat files.
+After migration the flat files stay at their old version. External readers
+must follow current.txt too. Retain active and recently referenced generations
+for in-flight readers. Failed uploads may leave unreferenced objects.
+The pointer covers only the evidence pair, not the rest of the pipeline.

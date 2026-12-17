@@ -1,0 +1,12 @@
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+COPY pipeline/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt \
+    && useradd --uid 10001 --create-home app \
+    && install -d -o app -g app /app/data/raw /app/data/curated /app/data/state /app/reports
+COPY pipeline pipeline
+COPY contracts contracts
+COPY data/reference data/reference
+USER app
+CMD ["python", "-m", "pipeline.run", "daily"]

@@ -135,6 +135,8 @@ def test_s3_loads_once_and_closes_bodies(publication, monkeypatch):
     client = s3_client(monkeypatch)
     bodies = []
     with Stubber(client) as stub:
+        stub.add_client_error('get_object', service_error_code='NoSuchKey',
+                              expected_params={'Bucket': 'bucket', 'Key': 'prefix/current.txt'})
         for name in ['evidence.parquet', 'evidence_months.parquet']:
             data = (path / name).read_bytes()
             body = StreamingBody(BytesIO(data), len(data)); bodies.append(body)
@@ -153,6 +155,8 @@ def test_s3_error_fails_startup_without_fixture_fallback(publication, monkeypatc
     monkeypatch.setenv('RTL_LANTERN_SNAPSHOT_S3', 's3://bucket/prefix')
     client = s3_client(monkeypatch)
     with Stubber(client) as stub:
+        stub.add_client_error('get_object', service_error_code='NoSuchKey',
+                              expected_params={'Bucket': 'bucket', 'Key': 'prefix/current.txt'})
         stub.add_client_error('get_object', service_error_code=error,
                               expected_params={'Bucket': 'bucket', 'Key': 'prefix/evidence.parquet'})
         with pytest.raises(RuntimeError, match='Unable to load Lantern'):
@@ -186,6 +190,8 @@ def test_second_s3_object_failure_also_stops_startup(publication, monkeypatch):
     data = (path / 'evidence.parquet').read_bytes()
     body = StreamingBody(BytesIO(data), len(data))
     with Stubber(client) as stub:
+        stub.add_client_error('get_object', service_error_code='NoSuchKey',
+                              expected_params={'Bucket': 'bucket', 'Key': 'prefix/current.txt'})
         stub.add_response('get_object', {'Body': body}, {'Bucket': 'bucket', 'Key': 'prefix/evidence.parquet'})
         stub.add_client_error('get_object', service_error_code='NoSuchKey',
                               expected_params={'Bucket': 'bucket', 'Key': 'prefix/evidence_months.parquet'})

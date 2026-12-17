@@ -6,6 +6,7 @@ on:
       - ".dockerignore"
       - "compose*.yaml"
       - "deploy/**"
+      - "pipeline/requirements.txt"
       - ".github/workflows/docker-checks.yml"
 
 permissions:
@@ -31,3 +32,7 @@ jobs:
         run: docker run --rm --entrypoint caddy "$RTL_WEB_IMAGE" validate --config /etc/caddy/Caddyfile
       - name: Verify API image imports and runs as non-root
         run: docker run --rm --entrypoint python "$RTL_API_IMAGE" -c 'import os; import api.main; assert os.getuid() != 0'
+      - name: Build the pipeline image
+        run: docker compose --profile pipeline build pipeline
+      - name: Verify pipeline image imports and runs as non-root
+        run: docker run --rm --entrypoint python read-the-loans-pipeline:local -c 'import os; import pipeline.run, pipeline.rebuild, pipeline.evidence, pipeline.s3sync; assert os.getuid() != 0'
