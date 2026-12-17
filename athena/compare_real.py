@@ -18,12 +18,24 @@ GROUPS = {"31-60": ("n_31_60", "b_31_60"), "61-90": ("n_61_90", "b_61_90"),
 
 
 def compare(csv_path, evidence_path):
-    athena = {(r["cik"], int(r["seq"])): r for r in csv.DictReader(open(csv_path, newline=""))}
+    athena = {}
+    with open(csv_path, newline="", encoding="utf-8-sig") as source:
+        for row in csv.DictReader(source):
+            key = row["cik"], int(row["seq"])
+            if key in athena:
+                raise ValueError(f"Duplicate Athena month {key}")
+            athena[key] = row
+    if not athena:
+        raise ValueError("No Athena months to compare")
     ciks = {cik for cik, _ in athena}
     pipe = {}
     for r in pq.read_table(evidence_path).to_pylist():
         if r["cik"] in ciks:
-            pipe.setdefault((r["cik"], r["seq"]), {})[r["measure"]] = r
+            key = r["cik"], r["seq"]
+            measures = pipe.setdefault(key, {})
+            if r["measure"] in measures:
+                raise ValueError(f"Duplicate evidence measure {r['measure']} for {key}")
+            measures[r["measure"]] = r
     out = {"months_athena": len(athena), "months_pipeline": len(pipe),
            "same_months": set(athena) == set(pipe), "fields": 0, "mismatches": []}
 
@@ -45,14 +57,18 @@ def compare(csv_path, evidence_path):
         check(key, "empty_days_late", int(a["empty_days_late_n"]), inp["loans_in_pool_with_empty_days_late"]["loans"])
         check(key, "empty_balance", int(a["empty_balance_n"]), inp["loans_in_pool_with_empty_balance"])
         pool = p.get("late_share", {}).get("loan_file_pool_balance")
-        if pool is not None:
-            check(key, "pool_balance", Decimal(a["pool_balance_loan_file"]), pool)
+        if pool is None:
+            raise ValueError(f"Missing loan_file_pool_balance for {key}")
+        check(key, "pool_balance", Decimal(a["pool_balance_loan_file"]), pool)
     out["run_id"] = sorted({m["run_id"] for v in pipe.values() for m in v.values()})
     return out
 
 
 if __name__ == "__main__":
-    res = compare(sys.argv[1], sys.argv[2])
+    try:
+        res = compare(sys.argv[1], sys.argv[2])
+    except (ValueError, KeyError) as exc:
+        sys.exit(f"Invalid comparison input: {exc}")
     print(f"Months: Athena {res['months_athena']}, pipeline {res['months_pipeline']}, same months: {res['same_months']}")
     print(f"Evidence run: {', '.join(res['run_id'])}")
     print(f"Fields compared: {res['fields']}, mismatches: {len(res['mismatches'])}")
