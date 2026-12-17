@@ -37,7 +37,7 @@ from . import config, edgar
 
 STORE = config.RAW / "ex102_zst"
 DOWNLOADERS = 3
-WORKERS = 6
+WORKERS = int(os.getenv("RTL_PIPELINE_WORKERS", "6"))   # fewer on a small server (deploy/pipeline.env)
 ZSTD_LEVEL = 3
 log = logging.getLogger("rebuild")
 _wlock = threading.Lock()
@@ -188,6 +188,15 @@ def _done(log_rows):
                       else (m["cik"], m["seq"]) in passed)
 
 
+def _stored(rec, m):
+    """The compressed copy a store record names, or None. A record written on another machine (a Windows laptop
+    whose files were copied to S3) names a path that does not exist here: look in this machine's store instead."""
+    for path in (Path(rec["stored_at"]), store_path(m)):
+        if path.exists():
+            return path
+    return None
+
+
 def _sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -308,9 +317,8 @@ def run(limit=None, gold=False, workers=WORKERS, downloaders=DOWNLOADERS):
                         finished_download_failed({"cik": m["cik"], "seq": m["seq"], "status": "SHA_MISMATCH"})
                         continue
                     submit(m, src)
-                elif key in stored and Path(stored[key]["stored_at"]).exists() \
-                        and stored[key]["sha256"] == m["sha256"]:
-                    submit(m, stored[key]["stored_at"])      # already downloaded earlier: no new download
+                elif key in stored and _stored(stored[key], m) and stored[key]["sha256"] == m["sha256"]:
+                    submit(m, str(_stored(stored[key], m)))  # already downloaded earlier: no new download
                 else:
                     dl.submit(get, m)
         for f in list(futures):

@@ -11,6 +11,7 @@
   python -m pipeline.run replan          # plan the cohort again from SEC's list; show months whose files change
   python -m pipeline.run refresh         # download what replan changed; then pipeline.rebuild, pipeline.evidence
   python -m pipeline.run daily           # the daily run: new or corrected filings -> download, convert, check, evidence
+                                         # (with RTL_PIPELINE_S3 set: pull from S3 first, publish to S3 after a clean run)
 """
 import datetime as dt
 import json
@@ -411,13 +412,29 @@ EXTRA = {"trusts": step_trusts, "relabel": step_relabel, "gold": step_gold, "rep
 def main(argv):
     """Run the steps named in argv[0] (comma-separated; none or "all" = every step in STEPS) and return the exit
     code: 1 when `daily` had a problem or `refresh` could not download a file, so the timer or a shell chain such as
-    `refresh && python -m pipeline.rebuild` stops there; otherwise 0."""
+    `refresh && python -m pipeline.rebuild` stops there; otherwise 0.
+    With RTL_PIPELINE_S3 set (the server), `daily` first pulls the files from S3 and, only when the run had no
+    problem, publishes the changed files back (pipeline.s3sync); a failed pull or publish also exits with code 1."""
+    from . import s3sync
     which = argv[0] if argv else "all"
     allsteps = {**STEPS, **EXTRA}
     for name in (STEPS if which == "all" else which.split(",")):
         log.info("=== step %s", name)
-        out = allsteps[name]()
-        if (name == "daily" and not out["ok"]) or (name == "refresh" and out[2]):
+        cloud = name == "daily" and s3sync.target() is not None
+        try:
+            if cloud:
+                s3sync.pull()
+            out = allsteps[name]()
+            if (name == "daily" and not out["ok"]) or (name == "refresh" and out[2]):
+                if cloud:
+                    log.error("daily had a problem: nothing was published to S3; the app keeps the last results")
+                return 1
+            if cloud:
+                s3sync.publish()
+        except Exception:
+            if not cloud:
+                raise
+            log.exception("daily with S3 failed")
             return 1
     return 0
 

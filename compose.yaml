@@ -36,7 +36,31 @@ services:
       retries: 5
       start_period: 60s
     restart: unless-stopped
+  # The daily data run (#57). Not started by `up`: the systemd timer runs it once a day with
+  # `docker compose run --rm -T pipeline python -m pipeline.run daily` (deploy/systemd/).
+  pipeline:
+    profiles: ["pipeline"]
+    image: ${RTL_PIPELINE_IMAGE:-read-the-loans-pipeline:local}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.pipeline
+    env_file:
+      - path: ${RTL_PIPELINE_ENV_FILE:-./deploy/pipeline.env}
+        required: false
+    environment:
+      RTL_PIPELINE_S3: ${RTL_PIPELINE_S3:-s3://lantern-team2-dvc-fall-2026/final-project}
+    volumes:
+      - pipeline-raw:/app/data/raw
+      - pipeline-curated:/app/data/curated
+      - pipeline-state:/app/data/state
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 volumes:
   caddy-data:
   caddy-config:
   memo-data:
+  pipeline-raw:
+  pipeline-curated:
+  pipeline-state:
