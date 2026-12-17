@@ -1,0 +1,12 @@
+.git
+**/.env*
+**/.aws
+**/node_modules
+**/dist
+**/__pycache__
+data/*
+!data/reference
+*.pem
+*.key
+deploy/*.env
+**/*.sqlite3
