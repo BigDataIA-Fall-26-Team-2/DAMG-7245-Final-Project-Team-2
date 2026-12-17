@@ -46,3 +46,16 @@ def test_comparison_exit_status(tmp_path, case, expected):
                             capture_output=True, text=True)
     assert result.returncode == (0 if case == "match" else 1)
     assert expected in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("args,exit_code,expected", [
+    (["--help"], 0, "Pipeline evidence parquet file"),
+    (["athena.csv"], 2, "the following arguments are required: evidence_parquet"),
+    (["athena.csv", "evidence.parquet", "extra"], 2, "unrecognized arguments: extra"),
+])
+def test_comparison_cli_arguments(args, exit_code, expected):
+    result = subprocess.run([sys.executable, "-m", "athena.compare_real", *args],
+                            capture_output=True, text=True)
+    assert result.returncode == exit_code
+    assert expected in result.stdout + result.stderr
+    assert "Traceback" not in result.stderr

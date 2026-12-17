@@ -6,6 +6,7 @@ Every month in the CSV is compared field by field with the loan-file values the 
 loan rows, late count, late balance, the 4 day groups (loans and balance), late loans below $0,
 empty days-late and empty balance counts, and the loan-file pool balance. Exact equality, no tolerance.
 """
+import argparse
 import csv
 import json
 import sys
@@ -65,8 +66,12 @@ def compare(csv_path, evidence_path):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Compare Athena CSV results with pipeline evidence.")
+    parser.add_argument("athena_csv", help="Athena query result CSV")
+    parser.add_argument("evidence_parquet", help="Pipeline evidence parquet file")
+    args = parser.parse_args()
     try:
-        res = compare(sys.argv[1], sys.argv[2])
+        res = compare(args.athena_csv, args.evidence_parquet)
     except (ValueError, KeyError) as exc:
         sys.exit(f"Invalid comparison input: {exc}")
     print(f"Months: Athena {res['months_athena']}, pipeline {res['months_pipeline']}, same months: {res['same_months']}")
