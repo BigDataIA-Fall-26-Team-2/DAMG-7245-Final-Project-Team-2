@@ -31,7 +31,13 @@ class FakeS3:
                                         for k in keys[i:i + 3]]}
         return Pages()
 
+    def head_object(self, Bucket, Key):
+        return {"ETag": self.objects[Key][2]}
+
     def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            from botocore.exceptions import ClientError
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
         data, meta, etag = self.objects[Key]
         return {"Body": io.BytesIO(data), "Metadata": dict(meta), "ETag": etag}
 
@@ -109,9 +115,12 @@ def test_target_reads_the_bucket_and_prefix(monkeypatch):
 def test_publish_uploads_only_the_pipeline_files_with_the_evidence_last(laptop):
     s3 = FakeS3()
     assert s3sync.publish(s3) == {"uploaded": len(COPIED), "unchanged": 0}
-    assert set(s3.puts) == set(COPIED)
-    assert s3.puts[-2:] == list(s3sync.EVIDENCE)
+    assert set(s3.puts[:-3]) == set(COPIED) - set(s3sync.EVIDENCE)
+    assert s3.puts[-1] == "curated/evidence/current.txt"
+    folder = s3sync.generation(s3, BUCKET, f"{PREFIX}/curated/evidence")
     for rel, text in COPIED.items():
+        if rel in s3sync.EVIDENCE:
+            rel = "curated/evidence/" + folder + rel.split("/")[-1]
         data, meta, _ = s3.objects[f"{PREFIX}/{rel}"]
         assert data == text.encode() and meta["sha256"] == hashlib.sha256(data).hexdigest()
 
@@ -126,7 +135,8 @@ def test_publish_uploads_only_what_changed_and_both_evidence_files_together(lapt
         f.write('{"cik": "111", "seq": 2}\n')
     (laptop / "curated/evidence/evidence.parquet").write_text("evidence run 2", encoding="utf-8")
     s3sync.publish(s3)
-    assert s3.puts == ["state/manifest.jsonl", *s3sync.EVIDENCE]
+    assert [key.split("/")[-1] for key in s3.puts] == [
+        "manifest.jsonl", "evidence.parquet", "evidence_months.parquet", "current.txt"]
 
     # Rewritten with the same bytes (a new time, same SHA-256): nothing to upload.
     s3.puts.clear()
@@ -236,3 +246,44 @@ def test_a_loan_file_stored_on_another_machine_is_found_in_this_machines_store(t
     here.parent.mkdir(parents=True)
     here.write_bytes(b"zst")
     assert rebuild._stored(record, m) == here
+
+
+@pytest.mark.parametrize("failed", ["evidence.parquet", "evidence_months.parquet", "current.txt"])
+def test_failed_publication_keeps_previous_pair_until_retry(laptop, tmp_path, monkeypatch, failed):
+    import boto3
+    from api import lantern
+
+    s3 = FakeS3()
+    monkeypatch.setattr(boto3, "client", lambda service: s3)
+    monkeypatch.setattr(lantern, "_read_artifacts", lambda a, b: (a.read(), b.read()))
+    uri = f"s3://{BUCKET}/{PREFIX}/curated/evidence"
+    s3sync.publish(s3)
+    before = lantern.read_s3_snapshot(uri)
+    for rel in s3sync.EVIDENCE:
+        (laptop / rel).write_bytes(COPIED[rel].replace("1", "2").encode())
+    put = s3.put_object
+
+    def fail(**kwargs):
+        if kwargs["Key"].endswith("/" + failed):
+            raise IOError("interrupted")
+        return put(**kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(s3, "put_object", fail)
+        with pytest.raises(IOError, match="interrupted"):
+            s3sync.publish(s3)
+    assert lantern.read_s3_snapshot(uri) == before == (b"evidence run 1", b"months run 1")
+    with monkeypatch.context() as patch:
+        use(patch, tmp_path / "reader")
+        s3sync.pull(s3)
+        assert tuple((config.DATA / rel).read_bytes() for rel in s3sync.EVIDENCE) == before
+    s3sync.publish(s3)
+    assert lantern.read_s3_snapshot(uri) == (b"evidence run 2", b"months run 2")
+
+
+def test_missing_partner_stops_before_writes(laptop):
+    s3 = FakeS3()
+    (laptop / s3sync.EVIDENCE[1]).unlink()
+    with pytest.raises(ValueError, match="Incomplete evidence pair"):
+        s3sync.publish(s3)
+    assert not s3.puts

@@ -27,6 +27,7 @@ missing here or its ETag in S3 changed.
 import base64
 import csv
 import hashlib
+import io
 import json
 import logging
 import os
@@ -37,6 +38,7 @@ from contextlib import closing
 from fnmatch import fnmatchcase
 from urllib.parse import urlsplit
 
+from contracts.publication import generation
 from . import config
 
 log = logging.getLogger(__name__)
@@ -112,6 +114,12 @@ def _listing(client, bucket, prefix, patterns):
             rel = obj["Key"][len(prefix) + 1:]
             if _matches(rel, patterns):
                 found[rel] = obj
+    if _matches(EVIDENCE[0], patterns):
+        folder = generation(client, bucket, f"{prefix}/curated/evidence")
+        if folder:
+            for rel in EVIDENCE:
+                key = f"{prefix}/curated/evidence/{folder}{rel.split('/')[-1]}"
+                found[rel] = {"Key": key, "ETag": client.head_object(Bucket=bucket, Key=key)["ETag"]}
     return found
 
 
@@ -193,28 +201,43 @@ def publish(client=None):
             return None
         return sha
 
-    def put(item):
+    def put(item, destination=None):
         rel, sha = item
         local = config.DATA / rel
         stat = local.stat()
         with open(local, "rb") as f:
-            resp = client.put_object(Bucket=bucket, Key=f"{prefix}/{rel}", Body=f, Metadata={"sha256": sha},
+            resp = client.put_object(Bucket=bucket, Key=f"{prefix}/{destination or rel}", Body=f, Metadata={"sha256": sha},
                                      ChecksumSHA256=base64.b64encode(bytes.fromhex(sha)).decode())
+        entry = {"sha256": sha, "etag": resp["ETag"], "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+        if destination:
+            return entry
         with lock:
-            index[rel] = {"sha256": sha, "etag": resp["ETag"], "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+            index[rel] = entry
             counts["uploaded"] += 1
 
     try:
         files = _local_files(STATE_FILES + DATA_FILES + _cohort_reports())
         todo = {rel: sha for rel in files if (sha := changed(rel))}
         counts["unchanged"] = len(files) - len(todo)
+        if any(rel in files for rel in EVIDENCE) and not all(rel in files for rel in EVIDENCE):
+            raise ValueError("Incomplete evidence pair")
         _parallel(put, [(rel, sha) for rel, sha in todo.items() if rel not in EVIDENCE])
         if any(rel in todo for rel in EVIDENCE):
-            # Both evidence files carry one run id, and the app loads them only as a pair: upload both, one after
-            # the other, so S3 never keeps an evidence file from one run next to the month summary of another.
-            for rel in EVIDENCE:
-                if (config.DATA / rel).exists():
-                    put((rel, todo.get(rel) or _sha256(config.DATA / rel)))
+            hashes = {rel: _sha256(config.DATA / rel) for rel in EVIDENCE}
+            digest = hashlib.sha256("".join(hashes.values()).encode()).hexdigest()
+            pending = {}
+            for rel, sha in hashes.items():
+                key = f"curated/evidence/runs/{digest}/{rel.split('/')[-1]}"
+                pending[rel] = put((rel, sha), key)
+            # Only the single pointer PUT makes the new generation visible.
+            payload = digest.encode()
+            checksum = hashlib.sha256(payload)
+            client.put_object(Bucket=bucket, Key=f"{prefix}/curated/evidence/current.txt",
+                              Body=io.BytesIO(payload), Metadata={"sha256": checksum.hexdigest()},
+                              ChecksumSHA256=base64.b64encode(checksum.digest()).decode())
+            index.update(pending)
+            counts["uploaded"] += len(pending)
+            counts["unchanged"] = len(files) - counts["uploaded"]
     finally:
         _save_index(index)
     log.info("s3 publish to s3://%s/%s: %d files uploaded, %d unchanged", bucket, prefix,

@@ -136,3 +136,18 @@ The disk needs room for the files (about 6.5 GB) plus 15 GB free, because downlo
 below that (`RTL_MIN_FREE_DISK_GB`). The files live in the Docker volumes `pipeline-raw`,
 `pipeline-curated` and `pipeline-state`. They can be deleted at any time: the next run
 downloads them from S3 again.
+
+### Evidence publication for #57
+
+Deploy the updated API reader before enabling this publisher. Under
+`curated/evidence/`, grant readers GetObject for `current.txt` and
+`runs/*` as well as the legacy pair. Allow ListBucket so a missing pointer
+returns NoSuchKey during migration. AccessDenied stops startup. Give the
+publisher write access to the new keys. Verify these permissions before rollout.
+
+Both readers resolve current.txt once, then read both files under the same
+content digest. Only a missing pointer selects the original flat files.
+After migration the flat files stay at their old version. External readers
+must follow current.txt too. Retain active and recently referenced generations
+for in-flight readers. Failed uploads may leave unreferenced objects.
+The pointer covers only the evidence pair, not the rest of the pipeline.
