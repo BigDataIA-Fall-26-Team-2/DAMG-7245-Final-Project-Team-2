@@ -1,7 +1,9 @@
 name: Tests
 
 on:
+  workflow_call:
   push:
+    branches: ["**"]
     paths: ["athena/**", "validation/**", "contracts/**", "pipeline/**", "agent/**", "api/**", "frontend/**", "tests/**", "data/reference/**",
             "environment.yml", ".github/workflows/validation-tests.yml"]
   pull_request:

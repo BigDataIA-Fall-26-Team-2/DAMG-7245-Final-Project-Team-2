@@ -1,0 +1,78 @@
+name: Publish release images
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a version tag on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Use a release tag such as v1.0.0"
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+
+  tests:
+    needs: release-ref
+    uses: ./.github/workflows/validation-tests.yml
+
+  publish:
+    needs: tests
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY_USER: ${{ vars.DOCKERHUB_USERNAME }}
+      IMAGE_REPO: ${{ vars.DOCKERHUB_REPOSITORY }}
+      VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build both EC2 images
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$REGISTRY_USER"
+          [[ "$IMAGE_REPO" =~ ^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_-]*$ ]]
+          [[ "$VITE_CLERK_PUBLISHABLE_KEY" == pk_live_?* ]]
+          docker build --platform linux/amd64 --build-arg VITE_CLERK_PUBLISHABLE_KEY \
+            -t "$IMAGE_REPO:web-$GITHUB_REF_NAME" -f deploy/Dockerfile.web .
+          docker build --platform linux/amd64 \
+            -t "$IMAGE_REPO:api-$GITHUB_REF_NAME" -f deploy/Dockerfile.api .
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish and record image digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for service in web api; do
+            image="$IMAGE_REPO:$service-$GITHUB_REF_NAME"
+            docker push "$image"
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" >> image-digests.txt
+          done
+          test "$(grep -c '@sha256:' image-digests.txt)" -eq 2
+          cat image-digests.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-digests-${{ github.ref_name }}
+          path: image-digests.txt
+          if-no-files-found: error
