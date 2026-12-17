@@ -236,3 +236,5 @@ data/test_v2/
 # model call logs (agent/model_client.py); may hold usage data, never committed
 logs/
 athena/results/
+
+/deploy/api.env

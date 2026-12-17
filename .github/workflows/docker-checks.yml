@@ -1,0 +1,33 @@
+name: Docker checks
+
+on:
+  pull_request:
+    paths:
+      - ".dockerignore"
+      - "compose*.yaml"
+      - "deploy/**"
+      - ".github/workflows/docker-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      RTL_WEB_IMAGE: rtl-web:ci
+      RTL_API_IMAGE: rtl-api:ci
+      RTL_API_ENV_FILE: ./deploy/api.env.example
+      VITE_CLERK_PUBLISHABLE_KEY: pk_test_ci-placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate production Compose
+        run: docker compose config --quiet
+      - name: Build both release images
+        run: docker compose -f compose.yaml -f compose.build.yaml build
+      - name: Validate Caddy configuration
+        run: docker run --rm --entrypoint caddy "$RTL_WEB_IMAGE" validate --config /etc/caddy/Caddyfile
+      - name: Verify API image imports and runs as non-root
+        run: docker run --rm --entrypoint python "$RTL_API_IMAGE" -c 'import os; import api.main; assert os.getuid() != 0'
