@@ -42,3 +42,51 @@ environment file or host secret management with restricted access.
 
 The daily timer uses `/opt/read-the-loans` and requires a `pipeline` service.
 Adding that service and its SEC contact configuration is tracked in #57.
+
+## Tag-triggered EC2 rollout
+
+The publication workflow passes both image digests to the `ReadTheLoansDeploy`
+Systems Manager command document. The host retrieves its API configuration using
+its instance profile and runs Compose with the two pinned images. Configure the
+following once before enabling the deploy job.
+
+1. Use the existing Docker Hub read-only login under the root account on EC2.
+   Install AWS CLI v2 on EC2. Verify the host identity with
+   `sudo aws sts get-caller-identity`. It should be the EC2 instance role.
+2. As an AWS administrator, place the complete production API env file in
+   the Secrets Manager plaintext secret `read-the-loans/production/api-env`
+   in `us-east-1`. Use `deploy/api.env.example` as the starting point.
+   Include the team's SEC contact and the Anthropic key. Give the instance
+   role `secretsmanager:GetSecretValue` on that secret's exact ARN. If using
+   a customer-managed key, grant scoped `kms:Decrypt` for that key.
+3. Copy `compose.yaml` and `deploy/rollout.sh` from the reviewed revision
+   to `/opt/read-the-loans/compose.yaml` and
+   `/opt/read-the-loans/rollout.sh`. Keep them root-owned and make the script
+   executable with mode 0750. Register `deploy/ssm-deploy.yaml` as a
+   Systems Manager Command document named `ReadTheLoansDeploy` in
+   `us-east-1`.
+4. Configure GitHub's AWS OIDC provider and deploy role. In the role trust
+   policy require audience `sts.amazonaws.com` and subject
+   `repo:BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2:environment:production`.
+   Give the deploy role `ssm:SendCommand` only on the custom document and
+   the EC2 instance ARN, and `ssm:ListCommandInvocations` on `*` for polling.
+   Restrict the GitHub `production` environment to version tags. Set
+   repository variables `RTL_EC2_DEPLOY_ROLE_ARN`, `RTL_EC2_INSTANCE_ID`
+   and, when ready, `RTL_EC2_DEPLOY_ENABLED=true`.
+5. At go-live, point `app.readtheloans.me` to the EC2 endpoint and allow
+   public HTTP and HTTPS for Caddy. After the rollout, verify
+   `https://app.readtheloans.me/api/health` and sign in with each demo role.
+
+The host writes a root-only release configuration and keeps a `current` symlink
+to the last healthy deployment. After the first successful rollout, `.env` points
+to `current/compose.env`, which selects `current/api.env`. Run normal Compose
+commands from `/opt/read-the-loans` with the deployment user's permissions.
+An existing manual `.env` is backed up as a root-only `.env.before-rollout.*`
+file before it is replaced.
+
+Set `DOCKERHUB_REPOSITORY` to `nandavarapus/read-the-loans`. The command
+document and rollout script only accept digests from this repository.
+
+A failed replacement attempts to restore the
+previous deployment. A failed initial deployment removes the containers and
+preserves named volumes. The GitHub job reports the SSM command ID and status.

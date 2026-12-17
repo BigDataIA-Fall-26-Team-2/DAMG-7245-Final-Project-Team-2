@@ -35,6 +35,9 @@ jobs:
     uses: ./.github/workflows/validation-tests.yml
 
   publish:
+    outputs:
+      web: ${{ steps.digests.outputs.web }}
+      api: ${{ steps.digests.outputs.api }}
     needs: tests
     runs-on: ubuntu-latest
     env:
@@ -61,13 +64,18 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Publish and record image digests
+        id: digests
         shell: bash
         run: |
           set -euo pipefail
           for service in web api; do
             image="$IMAGE_REPO:$service-$GITHUB_REF_NAME"
             docker push "$image"
-            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" >> image-digests.txt
+            digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" |
+              awk -v repo="$IMAGE_REPO" 'index($0, repo "@sha256:") == 1')
+            [[ "${digest#"$IMAGE_REPO"@}" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s=%s\n' "$service" "$digest" >> "$GITHUB_OUTPUT"
+            printf '%s\n' "$digest" >> image-digests.txt
           done
           test "$(grep -c '@sha256:' image-digests.txt)" -eq 2
           cat image-digests.txt >> "$GITHUB_STEP_SUMMARY"
@@ -76,3 +84,45 @@ jobs:
           name: image-digests-${{ github.ref_name }}
           path: image-digests.txt
           if-no-files-found: error
+
+  deploy:
+    if: vars.RTL_EC2_DEPLOY_ENABLED == 'true'
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: read-the-loans-ec2-production
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.RTL_EC2_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Deploy both image digests through Systems Manager
+        shell: bash
+        env:
+          INSTANCE_ID: ${{ vars.RTL_EC2_INSTANCE_ID }}
+          WEB_IMAGE: ${{ needs.publish.outputs.web }}
+          API_IMAGE: ${{ needs.publish.outputs.api }}
+        run: |
+          set -euo pipefail
+          parameters=$(jq -cn --arg web "$WEB_IMAGE" --arg api "$API_IMAGE" \
+            '{WebImage: [$web], ApiImage: [$api]}')
+          command_id=$(aws ssm send-command --document-name ReadTheLoansDeploy \
+            --instance-ids "$INSTANCE_ID" --parameters "$parameters" \
+            --timeout-seconds 60 --query 'Command.CommandId' --output text)
+          echo "SSM command ID: $command_id"
+          for attempt in {1..132}; do
+            status=$(aws ssm list-command-invocations --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" --query 'CommandInvocations[0].Status' --output text)
+            case "$status" in
+              Success) exit 0 ;;
+              None|Pending|InProgress|Delayed|Cancelling) sleep 5 ;;
+              *) echo "::error::EC2 rollout status: $status"; exit 1 ;;
+            esac
+          done
+          echo "::error::Timed out waiting for SSM deployment $command_id"
+          exit 1
