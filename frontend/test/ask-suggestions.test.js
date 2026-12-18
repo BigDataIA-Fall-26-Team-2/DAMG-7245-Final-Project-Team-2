@@ -75,7 +75,8 @@ test('the Ask page shows the suggestions after the form and fills the box from A
     askRequest: { question: 'What was the late share for CarMax 2019-1 in July 2022?' }, openEvidence() {} }));
   assert.match(html, /<\/form><div class="ask-suggestions">/);
   assert.match(html, />What was the late share for CarMax 2019-1 in July 2022\?<\/textarea>/);
-  assert.doesNotMatch(html, /Use selected trust and month|Checking the question/);
+  assert.match(html, /Run question<\/button><button type="button" class="secondary" disabled="">Use selected trust and month<\/button>/);
+  assert.doesNotMatch(html, /Checking the question/);
 });
 
 test('the stored claim report keeps verdicts and evidence but not the memo sentences', async () => {

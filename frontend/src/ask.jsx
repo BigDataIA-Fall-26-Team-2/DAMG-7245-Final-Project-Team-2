@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { monthLabel, readApi } from './evidence.js';
-import { askMeasureLabel, columnLabel, dashboardEvidenceId, displayAskCell, plainFormula,
+import { askMeasureLabel, columnLabel, dashboardEvidenceId, displayAskCell, plainFormula, suggestedQuestion,
   visibleColumns } from './ask-format.js';
 import { suggestQuestions } from './ask-suggestions.js';
 import { evidenceLabel } from './claim-check.jsx';
@@ -44,6 +44,8 @@ export function AskData({ getToken, openEvidence, trust, period, freshness, clai
         onChange={(event) => setQuestion(event.target.value)} /></label>
       <div className="ask-actions">
         <button className="primary" disabled={!getToken || busy || !question.trim()}>Run question</button>
+        {trust && period && <button type="button" className="secondary" disabled={busy || !getToken}
+          onClick={() => setQuestion(suggestedQuestion(trust.name, period))}>Use selected trust and month</button>}
       </div>
     </form>
     <SuggestedQuestions suggestions={suggestions} disabled={busy} onPick={setQuestion} />
