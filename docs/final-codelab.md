@@ -13,6 +13,8 @@ Owner: Shravya
 
 Links: [Repository](https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2), [Live app](https://app.readtheloans.me/), [Published Codelab](https://bigdataia-fall-26-team-2.github.io/DAMG-7245-Final-Project-Team-2/read-the-loans-final/), [Proposal Codelab](https://bigdataia-fall-26-team-2.github.io/DAMG-7245-Final-Project-Team-2/read-the-loans/). 
 
+[Final demo video](https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQD4VB_eeZY7SaMj_JGvxRGUARJzSWIlQOvqHslWuln16v0?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=VEcxAO) (Northeastern sign-in required).
+
 | Member | Responsibility | Contribution |
 | :---- | :---- | :---- |
 | Sai Lokesh | API, web app, AWS deployment, CI/CD | 33% |
@@ -245,11 +247,11 @@ Other tables, writes, window functions, and numbers not traced to evidence. Loke
 
 Owner: Shravya, Dhruvi
 
-## **Claim set (Dhruvi)**
+### **Claim set (Dhruvi)**
 
 60 hand-labelled memo sentences about the evidence: 20 for development and 40 held out, never used while building. Both sets have the same label mix (dev 6/6/4/4, held-out 12/12/8/8 supported / contradicted / ambiguous / insufficient evidence), so always guessing one label cannot score well. The answer-key check passes 60 of 60\. Rules only, the checker scores 14 of 20 on dev and 32 of 40 on held-out.
 
-## **Agent and Ask the Data results (Shravya)**
+### **Agent and Ask the Data results (Shravya)**
 
 **Method.** Each claim-set sentence runs through the same checker as the app: rules first, then Claude Haiku 5.5 for sentences the rules can't read (`python -m agent.evaluate --live`). A model error, timeout or clarifying question is never counted as correct.
 
@@ -269,7 +271,7 @@ Owner: Shravya, Dhruvi
 - Latency and per-question token figures come from the local call log, which isn't in the repository.  
 - Costs come from the price table in `agent/model_client.py`.
 
-## **Reviewer test (Dhruvi)**
+### **Reviewer test (Dhruvi)**
 
 Two reviewers each checked one memo by hand and one with the app. Each memo (CarMax 2019-1, June–July 2022\) had 8 sentences with 3 planted errors: a wrong month, a wrong direction and a typo. The order alternated so the app did not always get the second turn, and sessions were timed.
 
@@ -283,7 +285,7 @@ Two reviewers each checked one memo by hand and one with the app. Each memo (Car
 
 The claim checker alone gave the correct verdict on all 16 reviewer-test sentences.
 
-## **Caveats**
+### **Caveats**
 
 •       Two reviewers, both team members who know the data; one trust and two months. A first signal, not proof at scale.
 
@@ -359,6 +361,16 @@ The model is Claude Haiku 5.5 through the Anthropic API, priced at \$0.10 per mi
 Owner: Guna (pipeline), Lokesh (app), Shravya (evaluation)
 
 For the app walkthrough, open the live application with a course account. For an operator-managed installation, follow the EC2 runbook for Docker Compose, the evidence snapshot and server-side Clerk settings. Run docker compose config \--quiet before starting services, then confirm the API health response. Use a private configuration for runtime secrets and a persistent volume for memo data.
+
+### TA demo accounts
+
+Open the [live app](https://app.readtheloans.me/) and select **Sign in**. Use email and password with the account for the role you want to test. Request the demo passwords through the private course submission channel.
+
+| Role | Sign-in email | What to test |
+| --- | --- | --- |
+| Analyst | `nandavarapu.s+analyst@northeastern.edu` | Explore trust evidence and submit a credit memo for review. |
+| Reviewer | `nandavarapu.s+reviewer@northeastern.edu` | Open an assigned memo, review evidence, and approve or request changes. |
+| Viewer | `nandavarapu.s+viewer@northeastern.edu` | Browse trust evidence and read approved memos. |
 
 **Run the pipeline** 
 

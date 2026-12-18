@@ -78,3 +78,9 @@
 ### Evidence drawer amount layout
 
 Codex constrained the Calculated and Reported cards to their pane and made them stack when the pane is narrow. Verified with amounts of $3,457,938.09 and $123,456,789,123,456.09 in a browser fixture at five widths, plus all 104 frontend tests and the production build. Token usage and cost are unknown.
+
+### Codelab Evaluation layout
+
+Codex nested the four Evaluation headings and regenerated the claat export locally. Compared the exported HTML with the existing version to verify Evaluation stays at #15, its body content is preserved, and unrelated steps and image assets match. Token usage and cost are unknown.
+
+Codex added the existing README video link to the Codelab Overview and the TA demo guide to Run It Yourself. Verified the exact URL and all three account identifiers in the regenerated HTML. The export still has 27 steps, Evaluation remains at #15, and image assets match.
