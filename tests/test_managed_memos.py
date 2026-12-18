@@ -111,3 +111,44 @@ def test_managed_review_lifecycle(publication, monkeypatch, tmp_path):
         assert public_legacy["title"] == "First memo"
         assert len(public_legacy["history"]) == 1
         assert get("viewer", f'/memo/export?version={legacy["version"]}').status_code == 200
+
+
+def test_reviewer_comment_keeps_review_open(publication, monkeypatch, tmp_path):
+    monkeypatch.setenv("RTL_MEMO_DB", str(tmp_path / "memo.sqlite"))
+    app = create_app()
+    roles = {"owner": "analyst", "a": "reviewer", "c": "reviewer"}
+
+    def session(request: Request):
+        user = request.headers["X-Test-User"]
+        return {"user_id": user, "role": roles[user]}
+
+    app.dependency_overrides[require_session] = session
+
+    with TestClient(app) as client:
+        def post(user, path, **body):
+            return client.post(path, headers={"X-Test-User": user}, json=body)
+
+        for user in ("a", "c"):
+            assert post(user, "/memo/reviewers", name=f"Reviewer {user}").status_code == 200
+        trust = client.get("/dashboard/trusts", headers={"X-Test-User": "owner"}).json()[0]["trust_id"]
+        rows = client.get(f"/dashboard/trusts/{trust}/measures", headers={"X-Test-User": "owner"}).json()["measures"]
+        memo = post("owner", "/memo/items").json()
+        path = f'/memo/items/{memo["id"]}'
+        submitted = post("owner", path, action="submit", version=memo["version"], title="Memo", text="Text",
+                         citation_ids=[rows[0]["evidence_id"]], reviewer_ids=["a"], approval_rule="any").json()
+
+        assert post("a", path, action="comment", version=submitted["version"], note="").status_code == 422
+        assert post("c", path, action="comment", version=submitted["version"], note="Hi").status_code == 404
+        assert post("owner", path, action="comment", version=submitted["version"], note="Hi").status_code == 403
+        commented = post("a", path, action="comment", version=submitted["version"], note="Name the month").json()
+        assert commented["status"] == "submitted"
+        assert commented["approvals"] == []
+        assert commented["version"] == submitted["version"]
+        assert commented["history"][-1]["action"] == "comment"
+        assert commented["history"][-1]["note"] == "Name the month"
+        inbox = client.get("/memo/notifications", headers={"X-Test-User": "owner"}).json()
+        assert any("Reviewer comment: Name the month" in row["message"] for row in inbox)
+        # The analyst's copy is still current, so withdrawing works without a reload.
+        withdrawn = post("owner", path, action="withdraw", version=submitted["version"])
+        assert withdrawn.status_code == 200, withdrawn.text
+        assert post("a", path, action="comment", version=withdrawn.json()["version"], note="Late").status_code == 409
