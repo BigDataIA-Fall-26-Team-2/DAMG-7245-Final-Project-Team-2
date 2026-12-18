@@ -1,13 +1,15 @@
 """Ask the Data: a plain-English question -> one guarded SQL query -> its rows (README 5.5, 5.6, Diagram 5).
 
 1. Input check, with no model call: length, empty, advice/price/prediction requests.
+   A greeting or thanks gets a fixed friendly reply, also with no model call.
 2. The model sees only the question (as data, in <question> tags) and the approved view schemas. It
    returns a SqlAnswer: one SQL query, a clarifying question, or "unsupported". It never writes the
    answer's numbers. In a chat, the last few earlier questions of the same chat come first in
    <earlier> tags, each with the SQL that answered it or the clarifying question it got, so a
    follow-up such as "And in November?" keeps the earlier trust and measure.
 3. The SQL goes through the guard (agent/sql_guard.py) and runs on the read-only store. If the guard
-   blocks it or it fails to run, the model gets one repair attempt with the reason; then a limitation.
+   blocks it, it fails to run, or it reads a different measure than the question names ("how many
+   loans" must read late_count), the model gets one repair attempt with the reason; then a limitation.
 4. The result is the rows themselves, the SQL that ran, the definitions of the measures involved and
    the evidence IDs behind the rows (from the guard: evidence_id columns, or the records an aggregate
    read). Every number shown comes from DuckDB, not from the model.
@@ -29,7 +31,7 @@ from .model_client import (DEFAULT_CLOCK, MIN_MAX_TOKENS, Budget, CallLog, CallR
 from .sql_guard import MAX_EVIDENCE_IDS, TOO_BROAD, run_guarded_sql
 from .sql_store import MAX_ROWS, VIEWS, SqlStore
 
-PROMPT_VERSION = "ask-sql-v4"
+PROMPT_VERSION = "ask-sql-v5"
 ASK_BUDGET = Budget(max_calls=3, max_input_tokens=10_000, max_output_tokens=1_000, seconds=30.0)
 MAX_QUESTION_CHARS = 500
 MEASURES = ("late_count", "late_balance", "late_share")
@@ -40,6 +42,23 @@ MAX_EARLIER_SQL_CHARS = 1_200
 # Our own tags may not appear in a question or an earlier turn, so text cannot close a tag early.
 TAGS = re.compile(r"</?\s*(?:question|earlier|turn|sql|clarify)\b", re.I)
 # README 5.6 "User input": investment advice, bond prices and predictions are refused before any model call.
+# A greeting, thanks or "what can you do" gets a fixed friendly reply, with no model call.
+GREETING = re.compile(r"^(?:hi+|hello+|hey+|hiya|howdy|yo|greetings|good\s+(?:morning|afternoon|evening|day)|"
+                      r"help|what\s+can\s+you\s+do|who\s+are\s+you|what\s+do\s+you\s+do)"
+                      r"(?:\s+(?:there|all|team|agent))?[\s!.?,:)]*$", re.I)
+THANKS = re.compile(r"^(?:thanks?|thank\s+you|thx|ty|cheers|great|cool|ok(?:ay)?|got\s+it)"
+                    r"(?:\s+(?:so\s+much|a\s+lot|you))?[\s!.?,:)]*$", re.I)
+# Words that name exactly one measure. When a question names one (and only one), the SQL must read
+# that measure; otherwise the model gets one repair attempt. "How many loans were late" is late_count,
+# never late_share. "How much of the pool" asks for a share, so it does not count as late_balance.
+MEASURE_WORDS = {
+    "late_count": re.compile(r"\bhow\s+many\s+(?:\w+\s+){0,2}(?:loans?|accounts?|contracts?|borrowers?|receivables?)\b|"
+                             r"\bnumber\s+of\s+(?:\w+\s+){0,2}(?:loans?|accounts?|contracts?|borrowers?)\b|"
+                             r"\b(?:loan|late|delinquen\w*)\s+count\b", re.I),
+    "late_balance": re.compile(r"\bhow\s+much\b(?!\s+of\b)|\bdollars?\b|\$|\bamount\s+owed\b|"
+                               r"\b(?:late|delinquent|past[\s-]due|their)\s+(?:loan\s+)?(?:balance|amount)s?\b", re.I),
+    "late_share": re.compile(r"\bshare\b|\bpercent(?:age)?\b|%|\brate\b|\bratio\b", re.I),
+}
 OUT_OF_SCOPE = re.compile(r"\b(should (?:i|we)|buy|sell|invest\w*|bond prices?|prices?|forecast\w*|predict\w*|"
                           r"next (?:month|quarter|year)|will (?:it|they|the|delinquenc\w*|losses))\b", re.I)
 
@@ -59,6 +78,10 @@ MESSAGES = {
     "budget": "Ask the Data stopped at its time or token limit for this question. See the Dashboard measures.",
     "model_error": "The model could not be reached. See the Dashboard measures.",
     "refusal": "The model declined this question. See the Dashboard measures.",
+    "greeting": "Hi! I answer questions about the checked SEC filing data: the number of late loans, the "
+                "late balance and the late share for a trust and month, and why a month was held. For "
+                "example: How many loans were late for Ally 2019-1 in October 2022?",
+    "thanks": "You're welcome! Ask another question about a trust and month whenever you like.",
 }
 
 
@@ -119,6 +142,9 @@ HAVING, LIMIT or OFFSET.
 - Return kind "clarify" with one short clarifying_question when the question does not say which \
 measure, trust or month it means and the answer would differ (e.g. "delinquency" can mean \
 late_count, late_balance or late_share).
+- Pick the measure from the question's words: "how many loans" or "number of loans" is \
+late_count; "how much", "dollars" or "late balance" is late_balance; "share", "percent" or "rate" \
+is late_share. Never answer a "how many loans" question with late_share.
 - Return kind "unsupported" for anything these views cannot answer: other data, advice, prices, \
 predictions.
 - Earlier questions of the same chat may come first in <earlier> tags, each with the SQL that \
@@ -175,12 +201,18 @@ def _limitation(reason: str, key: str | None = None) -> AskResult:
     return AskResult(status="limitation", message=MESSAGES[key or reason], reason=reason)
 
 
+def _measures_read(sql: str, cols: list[str], rows: list[list]) -> set[str]:
+    """The measures a query reads: named in its SQL, or in a measure column of its rows."""
+    used = {m for m in MEASURES if f"'{m}'" in (sql or "")}
+    if "measure" in cols:
+        used |= {r[cols.index("measure")] for r in rows if r[cols.index("measure")] in MEASURES}
+    return used
+
+
 def _answered(outcome, store: SqlStore) -> AskResult:
     rows = [list(r) for r in outcome.rows]
     cols = outcome.columns
-    used = {m for m in MEASURES if f"'{m}'" in outcome.sql}
-    if "measure" in cols:
-        used |= {r[cols.index("measure")] for r in rows if r[cols.index("measure")] in MEASURES}
+    used = _measures_read(outcome.sql, cols, rows)
     defs = []
     if used:
         q = store.run("SELECT measure, unit, definition, formula, rules_version FROM definitions "
@@ -200,6 +232,10 @@ def ask(question: str, store: SqlStore, model: ModelClient | Callable[[], ModelC
         return _limitation("input_too_long")
     if TAGS.search(q):
         return _limitation("input_rejected")
+    if GREETING.match(q):
+        return _limitation("greeting")
+    if THANKS.match(q):
+        return _limitation("thanks")
     if OUT_OF_SCOPE.search(q):
         return _limitation("out_of_scope")
     if model is None:
@@ -266,7 +302,7 @@ def ask(question: str, store: SqlStore, model: ModelClient | Callable[[], ModelC
         used_in += reply.input_tokens if reply.input_tokens is not None else needed
         used_out += reply.output_tokens if reply.output_tokens is not None else max_tokens
 
-        result, outcome, problem = _handle(reply, store)
+        result, outcome, problem = _handle(reply, store, asked_measure(q))
         cost = cost_usd(model.model, reply.input_tokens, reply.output_tokens)
         record(event="call", attempt=calls, input_tokens=reply.input_tokens, output_tokens=reply.output_tokens,
                cost_usd=None if cost is None else str(cost), latency_ms=latency, outcome=outcome,
@@ -280,7 +316,13 @@ def ask(question: str, store: SqlStore, model: ModelClient | Callable[[], ModelC
         repair = True
 
 
-def _handle(reply, store: SqlStore) -> tuple[AskResult | None, str, str | None]:
+def asked_measure(question: str) -> str | None:
+    """The one measure the question's words name, or None when they name none or more than one."""
+    named = [m for m, words in MEASURE_WORDS.items() if words.search(question)]
+    return named[0] if len(named) == 1 else None
+
+
+def _handle(reply, store: SqlStore, asked: str | None = None) -> tuple[AskResult | None, str, str | None]:
     """(result or None, log outcome, problem to send back for repair)."""
     if reply.stop_reason == "refusal":
         return None, "refusal", None
@@ -306,4 +348,9 @@ def _handle(reply, store: SqlStore) -> tuple[AskResult | None, str, str | None]:
         return _limitation(TOO_BROAD), TOO_BROAD, None
     if not out.ok:
         return None, "query_error", f"the query failed to run: {out.error}"
-    return _answered(out, store), "ok", None
+    result = _answered(out, store)
+    used = _measures_read(result.sql, result.columns, result.rows)
+    if asked and used and asked not in used:
+        return None, "wrong_measure", (f"the question asks for {asked}, but the query reads "
+                                       f"{', '.join(sorted(used))}")
+    return result, "ok", None

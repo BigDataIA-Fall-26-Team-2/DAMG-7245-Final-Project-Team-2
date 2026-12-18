@@ -331,6 +331,7 @@ const limitations = {
   refusal: { label: 'Question declined', hint: 'Ask about the published loan numbers for a trust and month.' },
   empty: { label: 'Check your question' }, input_too_long: { label: 'Check your question' },
   input_rejected: { label: 'Check your question' },
+  greeting: { label: 'Hello' }, thanks: { label: 'Hello' },
 };
 
 function limitationKind(reason) {

@@ -87,12 +87,12 @@ def test_log_disk_failure_keeps_answer_and_emits_sanitized_usage(client, monkeyp
         sql="SELECT value, evidence_id FROM verified_measures WHERE measure = 'late_count'",
         clarifying_question=None))])
     monkeypatch.setattr(ask_api, 'AnthropicModel', lambda: model)
-    response = client.post('/ask', json={'question': 'Show late balances'})
+    response = client.post('/ask', json={'question': 'Show late loan counts'})
     assert response.status_code == 200 and response.json()['status'] == 'answered'
     assert response.json()['rows'] and response.json()['evidence_ids']
     assert response.json()['checked_at'] and response.json()['latest_period']
     assert 'fallback record' in caplog.text and 'input_tokens' in caplog.text
-    assert 'Show late balances' not in caplog.text and 'test-only' not in caplog.text
+    assert 'Show late loan counts' not in caplog.text and 'test-only' not in caplog.text
 
 
 def test_missing_sdk_returns_limitation_not_server_error(client, monkeypatch):

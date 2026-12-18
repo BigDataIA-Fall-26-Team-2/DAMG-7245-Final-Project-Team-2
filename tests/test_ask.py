@@ -11,7 +11,7 @@ from decimal import Decimal
 import pytest
 
 from agent.ask import (ASK_BUDGET, MAX_EARLIER_SQL_CHARS, PROMPT_VERSION, AskResult, SqlAnswer, Turn, ask,
-                       earlier_turns)
+                       asked_measure, earlier_turns)
 from agent.evaluate_ask import QUESTIONS, grade, load_questions, same_rows
 from agent.model_client import AnthropicModel, Budget, CallLog, FakeClock, FakeModel, ModelError, Reply
 from agent.sql_guard import run_guarded_sql
@@ -321,7 +321,7 @@ def test_grading_compares_rows_not_column_names(sql_store):
                           "WHERE cik = '1762278' AND measure = 'late_balance' ORDER BY m"}
     assert grade(q, ask(Q, sql_store, FakeModel([sql(GOOD_SQL)])), sql_store) == (True, "rows match")
     wrong = GOOD_SQL.replace("late_balance", "late_count")
-    assert grade(q, ask(Q, sql_store, FakeModel([sql(wrong)])), sql_store)[0] is False
+    assert grade(q, ask(Q, sql_store, FakeModel([sql(wrong), sql(wrong)])), sql_store)[0] is False
     assert grade({**q, "expected": "clarify"}, AskResult(status="clarify", message="m"), sql_store)[0]
 
 
@@ -423,7 +423,7 @@ def test_the_log_counts_earlier_turns_but_holds_none_of_their_text(sql_store, tm
     ask("And in July?", sql_store, FakeModel([sql(JULY)]), log=log, history=earlier)
     line = (tmp_path / "calls.jsonl").read_text()
     rec = json.loads(line.splitlines()[0])
-    assert rec["context"]["earlier_turns"] == "1" and rec["prompt_version"] == "ask-sql-v4"
+    assert rec["context"]["earlier_turns"] == "1" and rec["prompt_version"] == PROMPT_VERSION
     assert "June" not in line and "SELECT" not in line and "July" not in line
 
 
@@ -433,3 +433,59 @@ def test_a_repair_keeps_the_earlier_turns(sql_store):
     assert ask("And in July?", sql_store, fake, history=earlier).status == "answered"
     second = fake.calls[1]["messages"][0]["content"]
     assert second.startswith("<earlier>") and "Your previous answer was rejected" in second
+
+
+# Greetings, thanks and the measure the question names (Guna's review, Dec 18).
+
+@pytest.mark.parametrize("text", ["hi", "Hi!", "hello there", "hey", "good morning", "what can you do?", "help"])
+def test_a_greeting_gets_a_friendly_reply_without_a_model_call(sql_store, text):
+    fake = FakeModel([])
+    r = ask(text, sql_store, fake)
+    assert r.status == "limitation" and r.reason == "greeting" and r.message.startswith("Hi!")
+    assert "How many loans were late" in r.message and not fake.calls
+
+
+@pytest.mark.parametrize("text", ["thanks", "Thank you!", "ok", "great"])
+def test_thanks_gets_a_short_reply(sql_store, text):
+    r = ask(text, sql_store, FakeModel([]))
+    assert r.reason == "thanks"
+
+
+def test_a_greeting_inside_a_real_question_is_not_cut_short(sql_store):
+    r = ask("hi, how many loans were late for CarMax 2019-1 in July 2022?", sql_store,
+            FakeModel([sql("SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' "
+                           "AND report_month = '2022-07' AND measure = 'late_count'")]))
+    assert r.status == "answered"
+
+
+@pytest.mark.parametrize("question, measure", [
+    ("How many loans were late for Ally 2019-1 in October 2022?", "late_count"),
+    ("What was the number of delinquent loans?", "late_count"),
+    ("How much did late borrowers owe?", "late_balance"),
+    ("What was the late balance in July?", "late_balance"),
+    ("What was the late share in July?", "late_share"),
+    ("What percent of the pool was late?", "late_share"),
+    ("How much of the pool was late?", None),                    # a share, not dollars: no check
+    ("How did delinquency change?", None),                       # no measure named: the model may clarify
+    ("How many loans were late and what was their balance?", None),   # two named: no check
+    ("What was the late share of the pool balance?", "late_share"),   # "pool balance" is not the late balance
+])
+def test_the_measure_a_question_names(question, measure):
+    assert asked_measure(question) == measure
+
+
+def test_how_many_loans_answered_with_the_share_is_repaired_to_the_count(sql_store):
+    share = ("SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' "
+             "AND report_month = '2022-07' AND measure = 'late_share'")
+    count = share.replace("late_share", "late_count")
+    fake, log = FakeModel([sql(share), sql(count)]), CallLog()
+    r = ask("How many loans were late for CarMax 2019-1 in July 2022?", sql_store, fake, log=log)
+    assert r.status == "answered" and "'late_count'" in r.sql and r.rows[0][0] == Decimal("1335")
+    assert "asks for late_count, but the query reads late_share" in fake.calls[1]["messages"][0]["content"]
+    assert [x.outcome for x in log.records if x.event == "call"] == ["wrong_measure", "ok"]
+
+
+def test_the_wrong_measure_twice_is_a_limitation_not_a_wrong_answer(sql_store):
+    share = "SELECT value, evidence_id FROM verified_measures WHERE measure = 'late_share'"
+    r = ask("How many loans were late?", sql_store, FakeModel([sql(share), sql(share)]))
+    assert r.status == "limitation" and r.reason == "no_safe_query" and r.rows == []
