@@ -100,7 +100,8 @@ export function ClaimCheckCard({ check, currentText, openEvidence }) {
 export function ClaimResults({ report, stale, openEvidence }) {
   return <div aria-live="polite">
     {report.claims.length > 0 && <p><strong>{claimSummary(report.claims)}</strong></p>}
-    <p>Checked against {report.context.trust} · {monthLabel(report.context.period)}.</p>
+    <p>Trust: {report.context.trust} (selected on the Trust dashboard)<br />
+      Month: from each sentence ({monthLabel(report.context.period)} if a sentence names no month)</p>
     {stale && <p className="muted">The memo changed since this check. Check again to update the verdicts.</p>}
     {report.mode === 'rules_only' && <p className="muted">Rules only: sentences the rules cannot read need manual review.</p>}
     {report.not_checked > 0 && <p className="muted">{report.not_checked} sentence{report.not_checked === 1 ? '' : 's'} reached the model limit for one check and need manual review.</p>}

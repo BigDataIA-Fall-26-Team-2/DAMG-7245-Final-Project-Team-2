@@ -36,7 +36,9 @@ test('each verdict gets its label, reason, wording and evidence buttons', () => 
   ]) });
   assert.match(html, /Claim check/);
   assert.match(html, /Advice only\. The checker never changes or approves the memo/);
-  assert.match(html, /Checked against CarMax 2019-1 · July 2022\./);
+  assert.match(html, /Trust: CarMax 2019-1 \(selected on the Trust dashboard\)<br\/>/);
+  assert.match(html, /Month: from each sentence \(July 2022 if a sentence names no month\)/);
+  assert.doesNotMatch(html, /Checked against/);
   for (const [label, tone] of [['Supported', 'reconciled'], ['Contradicted', 'not_reconciled'],
     ['Ambiguous', 'unverified_inputs'], ['Needs clarification', 'unverified_inputs']]) {
     assert.match(html, new RegExp(`class="badge ${tone}">${label}<`));
