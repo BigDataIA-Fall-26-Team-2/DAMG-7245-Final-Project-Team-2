@@ -2,6 +2,8 @@
 
 [Revised proposal video](https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQAhTZUE2UQISp728cDzeKvDAaTJLojqxqwsz2kklNn641M?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=Ringoa)
 
+Final Codelab: https://bigdataia-fall-26-team-2.github.io/DAMG-7245-Final-Project-Team-2/read-the-loans-final/
+
 ## Team and attestation
 
 **DAMG 7245 · Big Data and Intelligent Analytics · Fall 2026 · Team 2**

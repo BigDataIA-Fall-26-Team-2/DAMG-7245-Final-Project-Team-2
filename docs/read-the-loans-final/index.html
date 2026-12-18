@@ -1,0 +1,168 @@
+
+<!doctype html>
+
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, minimum-scale=1.0, initial-scale=1.0, user-scalable=yes">
+  <meta name="theme-color" content="#4F7DC9">
+  <meta charset="UTF-8">
+  <title>Read the Loans: Auto-Loan Credit Analysis and Memo Review</title>
+  <link rel="stylesheet" href="//fonts.googleapis.com/css?family=Source+Code+Pro:400|Roboto:400,300,400italic,500,700|Roboto+Mono">
+  <link rel="stylesheet" href="//fonts.googleapis.com/icon?family=Material+Icons">
+  <link rel="stylesheet" href="https://storage.googleapis.com/claat-public/codelab-elements.css">
+  <style>
+    .success {
+      color: #1e8e3e;
+    }
+    .error {
+      color: red;
+    }
+  </style>
+</head>
+<body>
+  <google-codelab-analytics gaid="UA-49880327-14" ga4id=""></google-codelab-analytics>
+  <google-codelab codelab-gaid=""
+                  codelab-ga4id=""
+                  id="read-the-loans-final"
+                  title="Read the Loans: Auto-Loan Credit Analysis and Memo Review"
+                  environment="web"
+                  feedback-link="https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2/issues">
+    
+      <google-codelab-step label="Overview" duration="2">
+        <p>Owner: Shravya</p>
+<p>Links: Repository, Live app (TODO), Final video (TODO), Proposal Codelab</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Member</p>
+</td><td colspan="1" rowspan="1"><p>Responsibility</p>
+</td><td colspan="1" rowspan="1"><p>Contribution</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Sai Lokesh</p>
+</td><td colspan="1" rowspan="1"><p>API, web app, AWS deployment, CI/CD</p>
+</td><td colspan="1" rowspan="1"><p>25%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Guna</p>
+</td><td colspan="1" rowspan="1"><p>Data pipeline, evidence records, daily run</p>
+</td><td colspan="1" rowspan="1"><p>25%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Dhruvi</p>
+</td><td colspan="1" rowspan="1"><p>Validation rules, claim set, Athena check</p>
+</td><td colspan="1" rowspan="1"><p>25%</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Shravya</p>
+</td><td colspan="1" rowspan="1"><p>Claim-checking agent, Ask the Data, evaluation</p>
+</td><td colspan="1" rowspan="1"><p>25%</p>
+</td></tr>
+</table>
+<p>WE ATTEST THAT WE HAVEN&#39;T USED ANY OTHER STUDENTS&#39; WORK IN OUR ASSIGNMENT AND ABIDE BY THE POLICIES LISTED IN THE STUDENT HANDBOOK.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Problem and Users" duration="3">
+        <p>Owner: Lokesh</p>
+<p>TODO: the problem, who uses it (analysts, reviewers, viewers), what decision it supports.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Architecture" duration="5">
+        <p>Owner: Lokesh (everyone checks their part)</p>
+<p>TODO: system diagram and data flow, where humans approve.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Data Sources and Pipeline" duration="5">
+        <p>Owner: Guna</p>
+<p>TODO: EDGAR filings, 12 trusts, 2019-01 to 2025-10, ingestion, Parquet, daily run.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Validation and Evidence Records" duration="4">
+        <p>Owner: Dhruvi, Guna</p>
+<p>TODO: the 3 approved measures, reconciliation statuses, the evidence record, Athena check, CarMax 2019-1 example.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="The App: Dashboard and Evidence Panel" duration="4">
+        <p>Owner: Lokesh</p>
+<p>TODO: screens, evidence panel, memo workspace, sign-in and roles, screenshots.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Memo Claim Checker (Agent)" duration="5">
+        <p>Owner: Shravya</p>
+<p>TODO: rules first, then the bounded Claude Haiku agent with 3 read-only tools, Python decides the verdict, wording templates, limits, worked example.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Ask the Data" duration="4">
+        <p>Owner: Shravya (backend), Lokesh (Ask tab)</p>
+<p>TODO: question to guarded SQL on 3 views, what&#39;s blocked, evidence IDs, screenshot.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Evaluation" duration="4">
+        <p>Owner: Shravya, Dhruvi</p>
+<p>TODO: claim set, results (held-out 33/40, 0 wrong &#34;supported&#34;, Ask the Data dev 10/10), reviewer test, caveats.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Security and Red-Team Testing" duration="3">
+        <p>Owner: Shravya (agent and SQL attacks), Lokesh (auth and API)</p>
+<p>TODO: attacks tried and how each was blocked, roles, secrets.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Deployment and Operations" duration="3">
+        <p>Owner: Lokesh, Guna (daily run)</p>
+<p>TODO: AWS, Docker, CI/CD (Continuous Integration / Continuous Deployment), SLOs (Service Level Objectives), runbook, rollback.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Cost and Unit Economics" duration="3">
+        <p>Owner: Shravya (model cost), Lokesh (infra cost)</p>
+<p>TODO: cost per claim and per question, infra cost, break-even.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Run It Yourself" duration="5">
+        <p>Owner: Guna (pipeline), Lokesh (app), Shravya (evaluation)</p>
+<p>TODO: setup and commands.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Roadmap, Limitations and Lessons" duration="2">
+        <p>Owner: everyone, one line each</p>
+<p>TODO: not approved yet (pool balance, newly late, 31–60 days), next steps, lessons.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="AI Use and References" duration="1">
+        <p>Owner: everyone</p>
+<p>TODO: link each person&#39;s AI log, references.</p>
+
+
+      </google-codelab-step>
+    
+  </google-codelab>
+
+  <script src="https://storage.googleapis.com/claat-public/native-shim.js"></script>
+  <script src="https://storage.googleapis.com/claat-public/custom-elements.min.js"></script>
+  <script src="https://storage.googleapis.com/claat-public/prettify.js"></script>
+  <script src="https://storage.googleapis.com/claat-public/codelab-elements.js"></script>
+  <script src="//support.google.com/inapp/api.js"></script>
+
+</body>
+</html>

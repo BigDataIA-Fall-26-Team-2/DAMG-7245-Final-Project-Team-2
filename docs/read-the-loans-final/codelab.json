@@ -1,0 +1,25 @@
+{
+  "environment": "web",
+  "format": "html",
+  "prefix": "https://storage.googleapis.com",
+  "mainga": "UA-49880327-14",
+  "updated": "2026-12-18T12:09:49-05:00",
+  "id": "read-the-loans-final",
+  "duration": 53,
+  "title": "Read the Loans: Auto-Loan Credit Analysis and Memo Review",
+  "authors": "Sai Lokesh, Guna, Dhruvi, Shravya",
+  "summary": "Checking auto-loan memo claims against SEC filings — final delivery",
+  "source": "docs/final-codelab.md",
+  "theme": "",
+  "status": [
+    "draft"
+  ],
+  "category": [
+    "bigdata"
+  ],
+  "tags": [
+    "web"
+  ],
+  "feedback": "https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2/issues",
+  "url": "read-the-loans-final"
+}
