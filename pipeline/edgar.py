@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import config
+from contracts.sec_access import MAX_REQUESTS_PER_SECOND, user_agent
 
 log = logging.getLogger("edgar")
 _lock = threading.Lock()
@@ -17,14 +17,14 @@ _last = [0.0]
 
 def _throttle():
     with _lock:
-        wait = 1.0 / config.MAX_REQUESTS_PER_SECOND - (time.monotonic() - _last[0])
+        wait = 1.0 / MAX_REQUESTS_PER_SECOND - (time.monotonic() - _last[0])
         if wait > 0:
             time.sleep(wait)
         _last[0] = time.monotonic()
 
 
 def _open(url, timeout=120):
-    req = urllib.request.Request(url, headers={"User-Agent": config.USER_AGENT, "Accept-Encoding": "identity"})
+    req = urllib.request.Request(url, headers={"User-Agent": user_agent(), "Accept-Encoding": "identity"})
     return urllib.request.urlopen(req, timeout=timeout)
 
 

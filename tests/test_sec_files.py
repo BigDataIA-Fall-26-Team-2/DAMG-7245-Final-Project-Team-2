@@ -1,6 +1,8 @@
 """The SEC filings tab's API: every listed trust, its months from SEC, and a streamed download, without network."""
 import io
 import json
+import subprocess
+import sys
 
 import pytest
 from fastapi import FastAPI
@@ -151,3 +153,19 @@ def test_sec_failures_are_502_not_500(sec, monkeypatch):
                         lambda cik, accession: {"directory": {"item": [{"name": "a.xml"}]}})
     monkeypatch.setattr(sec_files.edgar, "open_file", lambda url, timeout=60: (_ for _ in ()).throw(OSError("reset")))
     assert client().get(f"/sec-files/trusts/{CIK}/filings/{MARCH}/xml").status_code == 502
+
+
+def test_import_does_not_make_pipeline_folders():
+    """The API image cannot write /app/data, so loading the trust list must not import pipeline.config."""
+    code = """
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+with patch.object(Path, "mkdir", side_effect=PermissionError("immutable API image")):
+    from api import sec_files
+    assert len(sec_files.trusts()) == 501
+
+assert "pipeline.config" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)

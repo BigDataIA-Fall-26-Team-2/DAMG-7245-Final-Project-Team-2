@@ -12,11 +12,12 @@ import threading
 import time
 import urllib.error
 from functools import lru_cache
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from pipeline import config, edgar
+from pipeline import edgar
 
 from .auth import require_session
 
@@ -24,6 +25,9 @@ router = APIRouter(prefix="/sec-files", tags=["SEC files"])
 
 LOAN_FORMS = ("ABS-EE", "ABS-EE/A")                  # as pipeline.discover.LOAN_FORMS
 REPORT_FORMS = ("10-D", "10-D/A")
+# The same file as pipeline.config.TRUSTS_CSV. Importing that module would make the pipeline's data folders,
+# which the API image cannot write.
+TRUSTS_CSV = Path(__file__).resolve().parents[1] / "data" / "reference" / "trusts_auto_loan.csv"
 CACHE_SECONDS = 3600
 _ACCESSION = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}")
 # The lender is the name before the first word that describes the trust: "CarMax Auto Owner Trust 2019-1" -> CarMax.
@@ -48,7 +52,7 @@ def allowed(session=Depends(require_session)):
 
 @lru_cache
 def trusts():
-    with open(config.TRUSTS_CSV, newline="", encoding="utf-8") as source:
+    with open(TRUSTS_CSV, newline="", encoding="utf-8") as source:
         rows = list(csv.DictReader(source))
     found, spellings = {}, {}
     for row in rows:
