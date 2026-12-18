@@ -258,3 +258,24 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .trace-reason summary{cursor:pointer;font-weight:650}
 .trace-reason p{margin:6px 0;overflow-wrap:anywhere}
 .trace-preview-title{display:grid;min-width:0;gap:3px;overflow-wrap:anywhere}
+
+.sec-trust-list{display:grid;gap:7px;font-size:.78rem;font-weight:700}
+.sec-trust-list select{width:100%;font-weight:400;font-size:.86rem}
+.sec-filed-range{padding:0;border:0;margin:6px 0 12px}
+.sec-calendar{min-width:640px}
+.sec-calendar th,.sec-calendar td{padding:4px;text-align:center}
+.sec-month{display:block;width:100%;min-width:42px;padding:7px 4px;border-radius:6px;font-size:.8rem}
+button.sec-month{border:1px solid #9cc3b3;background:#e0f3e9;color:#166044;font-weight:700;cursor:pointer}
+button.sec-month.selected{background:#204e77;border-color:#204e77;color:#fff}
+.sec-month.empty{color:#a7b4ad;background:#f3f6f4}
+.sec-month.outside{background:#e9efeb;color:#7d8f87}
+.sec-month sup{margin-left:2px;font-size:.62rem}
+.sec-month-files{margin-top:16px;border-top:1px solid #e1e8e3;padding-top:12px}
+.sec-filing{padding:8px 0}
+.sec-filing p{margin:0 0 8px}
+[data-theme="dark"] button.sec-month{background:#173c33;border-color:#2f6b58;color:#a8ebd0}
+[data-theme="dark"] button.sec-month.selected{background:#4b86c2;border-color:#4b86c2;color:#fff}
+[data-theme="dark"] .sec-month.empty{background:#162233;color:#5d6f84}
+[data-theme="dark"] .sec-month.outside{background:#1e2c3e;color:#7f91a6}
+[data-theme="dark"] .sec-month-files{border-color:#3b4e66}
+.sec-filing .export-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
