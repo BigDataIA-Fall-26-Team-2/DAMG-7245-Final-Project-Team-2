@@ -12,6 +12,7 @@ import { AskData } from './ask.jsx';
 import { useFilingUpdates } from './filing-updates.jsx';
 import { MemoNotifications } from './inbox.jsx';
 import { DataStatus, MonthReview } from './month-review.jsx';
+import { SecFiles } from './sec-files.jsx';
 import './styles.css';
 
 function useApi(path, getToken, revision) {
@@ -61,7 +62,8 @@ function DemoApp() {
 }
 
 function Workspace({ account, theme, setTheme, signOut, getToken }) {
-  const [page, setPage] = useState(() => ['memo', 'ask'].includes(sessionStorage.getItem('rtl.workspace.page')) ? sessionStorage.getItem('rtl.workspace.page') : 'dashboard');
+  const canDownloadFiles = ['analyst', 'reviewer'].includes(account.roleId ?? account.name.toLowerCase());
+  const [page, setPage] = useState(() => ['memo', 'ask', ...(canDownloadFiles ? ['files'] : [])].includes(sessionStorage.getItem('rtl.workspace.page')) ? sessionStorage.getItem('rtl.workspace.page') : 'dashboard');
   useEffect(() => { sessionStorage.setItem('rtl.workspace.page', page); }, [page]);
   const [memoTarget, setMemoTarget] = useState(null);
   const [trustId, setTrustId] = useState('');
@@ -100,6 +102,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
           <button type="button" aria-current={page === 'dashboard' ? 'page' : undefined} onClick={() => setPage('dashboard')}>Trust dashboard</button>
           <button type="button" aria-current={page === 'memo' ? 'page' : undefined} onClick={() => setPage('memo')}>Credit memo</button>
           <button type="button" aria-current={page === 'ask' ? 'page' : undefined} onClick={() => setPage('ask')}>Ask the Data</button>
+          {canDownloadFiles && <button type="button" aria-current={page === 'files' ? 'page' : undefined} onClick={() => setPage('files')}>SEC filings</button>}
         </nav>
         <div className="workspace-account-tools">
           {getToken && <MemoNotifications account={account} getToken={getToken}
@@ -118,6 +121,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         {page === 'ask' ? <AskData freshness={freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod} /> :
         page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
           target={memoTarget} getToken={getToken} /> :
+        page === 'files' && canDownloadFiles ? <SecFiles getToken={getToken} /> :
         page === 'profile' && getToken ? <UserProfile routing="hash" /> :
         page !== 'dashboard' ? <AccountPage page={page} account={account} theme={theme}
           onTheme={setTheme} onBack={() => setPage('dashboard')} /> : <>

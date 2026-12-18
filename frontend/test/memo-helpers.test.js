@@ -60,12 +60,13 @@ test('only a reconciled figure becomes a sentence', () => {
 test('a correction needs the same trust, month and measure as the claim', () => {
   const claim = { evidence_ids: ['s2:1762278:2022-07:late_balance'] };
   const fig = (id, status = 'reconciled') => ({ id, measure: id.split(':')[3], period: id.split(':')[2], value: '5', unit: 'USD', status });
-  assert.deepEqual(correctionsFor(claim, [fig('s1:1762278:2022-07:late_balance')]), ['In July 2022, loans more than 30 days late owed $5.00.']);
-  assert.deepEqual(correctionsFor(claim, [fig('s1:1111111:2022-07:late_balance')]), []);
-  assert.deepEqual(correctionsFor(claim, [fig('s1:1762278:2022-06:late_balance')]), []);
-  assert.deepEqual(correctionsFor(claim, [fig('s1:1762278:2022-07:late_count')]), []);
-  assert.deepEqual(correctionsFor(claim, [fig('s1:1762278:2022-07:late_balance', 'held')]), []);
-  assert.deepEqual(correctionsFor({ evidence_ids: [] }, [fig('s1:1762278:2022-07:late_balance')]), []);
+  assert.deepEqual(correctionsFor(claim, [fig('s2:1762278:2022-07:late_balance')]), ['In July 2022, loans more than 30 days late owed $5.00.']);
+  assert.deepEqual(correctionsFor(claim, [fig('s1:1762278:2022-07:late_balance')]), []);
+  assert.deepEqual(correctionsFor(claim, [fig('s2:1111111:2022-07:late_balance')]), []);
+  assert.deepEqual(correctionsFor(claim, [fig('s2:1762278:2022-06:late_balance')]), []);
+  assert.deepEqual(correctionsFor(claim, [fig('s2:1762278:2022-07:late_count')]), []);
+  assert.deepEqual(correctionsFor(claim, [fig('s2:1762278:2022-07:late_balance', 'held')]), []);
+  assert.deepEqual(correctionsFor({ evidence_ids: [] }, [fig('s2:1762278:2022-07:late_balance')]), []);
 });
 
 test('reopening the open memo shows each new comment exactly once, same revision and version', () => {

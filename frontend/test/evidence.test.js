@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findTrusts, formatValue, lateShareTrendValue, measuresCsv, reportBasisTrend } from '../src/evidence.js';
+import { evidenceAmount, loanFileBreakdown, findTrusts, formatValue, lateShareTrendValue, measuresCsv, reportBasisTrend } from '../src/evidence.js';
 
 test('formats CarMax values at the precision used by the evidence API', () => {
   assert.equal(formatValue('14018770.88', 'USD'), '$14,018,770.88');
@@ -44,4 +44,13 @@ test('AmeriCredit trend keeps the ending-balance calculation and leaves a zero-b
   assert.equal(lateShareTrendValue({ ...row, denominator: { value: '0' } }, true), null);
   assert.equal(lateShareTrendValue({ ...row, status: 'held' }, true), null);
   assert.equal(lateShareTrendValue({ ...row, status: 'reconciled' }, false), '16.78162646');
+});
+
+test('formats loan counts and dollar balances and selects the matching bucket field', () => {
+  const late_groups = { '31-60': { loans: 295, balance: '54132.50' } };
+  assert.equal(evidenceAmount('378', 'loans'), '378 loans');
+  assert.equal(evidenceAmount('378', 'USD'), '$378.00');
+  assert.equal(loanFileBreakdown({ measure: 'late_count', late_groups })[0].value, 295);
+  assert.equal(loanFileBreakdown({ measure: 'late_balance', late_groups })[0].value, '54132.50');
+  assert.deepEqual(loanFileBreakdown({ measure: 'late_count' }), []);
 });

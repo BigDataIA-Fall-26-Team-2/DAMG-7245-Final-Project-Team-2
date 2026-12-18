@@ -1,4 +1,5 @@
 // Return cell positions only when a supported filing layout identifies the source unambiguously.
+const totalPastDueLine = (line) => /^\d+e$/i.test(line ?? '');
 const digits = (text) => /^\d+(?:,\d{3})*$/.test(text) ? BigInt(text.replaceAll(',', '')) : null;
 const count = (value) => /^(\d+)(?:\.0+)?$/.test(String(value)) ? BigInt(String(value).split('.')[0]) : null;
 const cents = (text) => {
@@ -43,9 +44,9 @@ export function verifiedFilingCells(rows, { line, kind, unit, value }) {
     if (line === '5' && /^5\.$/.test(a?.text) &&
         /pool balance on the close of the last day of the related collection period/i.test(b?.text) &&
         c?.text === '$' && cells.length === 4) cell = d;
-    if (line?.toLowerCase() === '74e' && /^e\.\s+total past due\s*\(sum a\s*-\s*d\)$/i.test(a?.text) &&
+    if (totalPastDueLine(line) && ['USD', 'loans', 'count'].includes(unit) && /^e\.\s+total past due\s*\(sum a\s*-\s*d\)$/i.test(a?.text) &&
         c?.text === '$' && cells.length === 4) cell = unit === 'USD' ? d : b;
-    if (line?.toLowerCase() === '74f' && /^f\.\s+delinquent loans as a percentage of end of period pool balance/i.test(a?.text) &&
+    if (/^\d+f$/i.test(line ?? '') && unit === 'percent' && /^f\.\s+delinquent loans as a percentage of end of period pool balance/i.test(a?.text) &&
         c?.text === '%' && cells.length === 3) cell = b;
     if (cell) candidates.push(cell);
   }
@@ -58,4 +59,34 @@ export function verifiedFilingCells(rows, { line, kind, unit, value }) {
   }
   const target = unit === 'USD' ? cents(value) : count(value);
   return target !== null && (unit === 'USD' ? cents(cell.text) : digits(cell.text)) === target ? [cell.index] : [];
+}
+
+// Use the same verified cells as the highlight, or verify the inputs of a printed total.
+export function verifiedFilingBreakdown(rows, indices, figure = {}) {
+  if (indices.length === 1 && totalPastDueLine(figure.line) &&
+      ['USD', 'loans', 'count'].includes(figure.unit)) {
+    const totalRow = rows.find(({ cells }) => cells.some(({ index }) => index === indices[0]));
+    const labels = ['31 to 60', '61 to 90', '91 to 120', '121 or more'];
+    const money = figure.unit === 'USD';
+    const parse = money ? cents : digits;
+    const parts = labels.map((range) => {
+      const matches = rows.filter(({ table, cells: [label] }) => table === totalRow?.table &&
+        label?.text.toLowerCase().replace(/^[a-d]\.\s*/, '') === range + ' days past due');
+      const cells = matches.length === 1 ? matches[0].cells : [];
+      const cell = money && cells[2]?.text === '$' ? cells[3] : money ? null : cells[1];
+      const amount = cell ? parse(cell.text) : null;
+      return amount === null ? null : { label: range + ' days past due', value: cell.text.replaceAll(',', ''), amount };
+    });
+    const target = money ? cents(figure.value) : count(figure.value);
+    if (parts.every(Boolean) && parts.reduce((sum, part) => sum + part.amount, 0n) === target) {
+      return parts.map(({ label, value }) => ({ label, value }));
+    }
+    return [];
+  }
+  if (indices.length < 2) return [];
+  const selected = new Set(indices);
+  return rows.flatMap(({ cells }) => cells.filter(({ index }) => selected.has(index)).map(({ text }) => ({
+    label: cells.find(cell => /days/i.test(cell.text))?.text,
+    value: text.replaceAll(',', ''),
+  }))).filter(({ label }) => label);
 }

@@ -10,5 +10,6 @@ COPY agent agent
 COPY contracts contracts
 COPY validation validation
 COPY pipeline pipeline
+COPY data/reference data/reference
 USER app
 CMD ["python","-m","uvicorn","api.main:app","--host","0.0.0.0","--port","8000"]
