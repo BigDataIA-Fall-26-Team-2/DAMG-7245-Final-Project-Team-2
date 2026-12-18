@@ -1,6 +1,6 @@
-import { verifiedFilingCells } from './filing-cells.js';
+import { verifiedFilingBreakdown, verifiedFilingCells } from './filing-cells.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { evidenceStatus, formatValue, lateShareTrendValue, measureLabel, monthLabel, readApi, reportBasisTrend } from './evidence.js';
+import { evidenceAmount, loanFileBreakdown, evidenceStatus, formatValue, lateShareTrendValue, measureLabel, monthLabel, readApi, reportBasisTrend } from './evidence.js';
 
 function Badge({ row }) {
   return <span className={'badge ' + row.status}>{evidenceStatus(row)}</span>;
@@ -80,7 +80,7 @@ function reportUrl(source) {
     ? url.href : undefined;
 }
 
-function FilingFrame({ source, figure, getToken }) {
+function FilingFrame({ source, figure, getToken, previewKey, onBreakdown }) {
   const [archived, setArchived] = useState(null);
   const [verified, setVerified] = useState(false);
   const url = reportUrl(source);
@@ -115,12 +115,13 @@ function FilingFrame({ source, figure, getToken }) {
           line: source.line, kind: figure.kind, unit: figure.unit, value: figure.value,
         });
         highlights.forEach((index) => cells[index].classList.add('source-figure'));
+        onBreakdown({ key: previewKey, rows: verifiedFilingBreakdown(rows, highlights, { ...figure, line: source.line }) });
         setVerified(highlights.length > 0);
         setArchived('<!doctype html>' + doc.documentElement.outerHTML);
       })
       .catch(() => { if (!controller.signal.aborted) setArchived(false); });
     return () => controller.abort();
-  }, [isReport, figure, getToken, source.line]);
+  }, [isReport, figure.id, figure.kind, figure.unit, figure.value, getToken, source.line, previewKey, onBreakdown]);
 
   const frame = useRef(null);
   function focusSource() {
@@ -130,14 +131,26 @@ function FilingFrame({ source, figure, getToken }) {
   }
 
   return <section className="trace-preview" aria-label="Filing preview">
-    <div className="trace-preview-head"><strong>{formatValue(figure.value, figure.unit)} in {source.kind === 'loan_file' ? 'loan-level filing' : 'SEC servicer report'}</strong>
-      {url && <a href={url} target="_blank" rel="noreferrer">Open original</a>}</div>
-    {source.line && <p className="muted">{source.line.startsWith('line ') ? source.line : 'Line ' + source.line}</p>}
-    {archived && !verified && <p className="muted">The full filing is available. Cell highlighting is not available for this report layout yet.</p>}
+    <div className="trace-preview-head">
+      <strong>{isReport ? 'SEC servicer report' : 'Loan-level filing'}</strong>
+      {url && <a className="trace-source-link" href={url} target="_blank" rel="noreferrer">Open SEC filing ↗</a>}
+    </div>
+    {archived && !verified && <p className="muted">Highlight unavailable for this layout.</p>}
     {isReport && archived === null ? <p role="status">Loading filing…</p> : archived
       ? <iframe ref={frame} sandbox="allow-same-origin" onLoad={focusSource} title="Archived SEC filing" srcDoc={archived} />
-      : <p className="muted">{isReport ? 'The filing preview is unavailable right now. Use Open original to view the full report on SEC EDGAR.' :
-          'Use Open original to view the loan-level XML on SEC EDGAR.'}</p>}
+      : <p className="muted" role="status">{isReport ? 'Filing preview unavailable.' : 'Loan-level XML opens on SEC EDGAR.'}</p>}
+  </section>;
+}
+
+function CalculationBreakdown({ title, rows, unit, total }) {
+  if (!rows.length) return null;
+  return <section className="trace-breakdown" aria-label={title}>
+    <h3>{title}</h3>
+    <dl>{rows.map(({ label, value }) => <div key={label}>
+      <dt>{label}</dt><dd>{evidenceAmount(value, unit)}</dd>
+    </div>)}</dl>
+    <p className="trace-sum">{rows.map(({ value }) => formatValue(value, unit)).join(' + ')}
+      {' = '}<strong>{evidenceAmount(total, unit)}</strong></p>
   </section>;
 }
 
@@ -145,7 +158,8 @@ export function EvidencePanel({ request, close, getToken }) {
   const dialog = useRef(null);
   const detail = request?.data;
   const [numerator, setNumerator] = useState(null);
-  const [preview, setPreview] = useState(null);
+  const [chosenPreview, setPreview] = useState(null);
+  const [filingBreakdown, setFilingBreakdown] = useState(null);
   const numeratorId = detail?.denominator ? detail.input_evidence_ids.find((id) => id.endsWith(':late_balance')) : null;
 
   useEffect(() => { dialog.current.showModal(); }, []);
@@ -160,11 +174,18 @@ export function EvidencePanel({ request, close, getToken }) {
 
   const numeratorRecord = numerator?.id === numeratorId ? numerator.data : undefined;
   const preferredSource = (record, kind) => record?.sources.find((source) => source.kind === kind);
-  const result = detail ? formatValue(detail.calculated_value, detail.unit) : '';
   const baseFigure = detail && { id: detail.evidence_id, value: detail.reported_value, unit: detail.unit };
+  const reportSource = preferredSource(detail, 'servicer_report');
+  const activeChoice = chosenPreview?.evidenceId === detail?.evidence_id ? chosenPreview : null;
+  const preview = activeChoice ?? (reportSource && detail.reported_value != null
+    ? { source: reportSource, figure: baseFigure, input: 'reported' } : null);
+  const previewKey = preview && [preview.input, preview.source.url, preview.figure.id].join(':');
+  const reportRows = filingBreakdown?.key === previewKey ? filingBreakdown?.rows ?? [] : [];
+  const calculationRecord = detail?.denominator ? numeratorRecord : detail;
+  const calculatedRows = loanFileBreakdown(calculationRecord);
 
   function show(source, figure, input) {
-    if (source) setPreview({ source, figure, input });
+    if (source) setPreview({ evidenceId: detail.evidence_id, source, figure, input });
   }
 
   return <dialog ref={dialog} className="evidence evidence-with-source" aria-labelledby="evidence-title" onClose={close}>
@@ -177,9 +198,11 @@ export function EvidencePanel({ request, close, getToken }) {
     {request?.error && <p role="alert">{request.error.message}</p>}
     {detail && <div className="trace-layout">
       <section aria-label="Figure and inputs">
-        <p className="trace-result">{result}</p>
-        {detail.status !== 'reconciled' && detail.reported_value != null && <p className="muted">Reported {formatValue(detail.reported_value, detail.unit)}</p>}
-        {detail.status !== 'reconciled' && <><Badge row={detail} /><p className="muted">{detail.reason}</p></>}
+        <dl className="trace-values">
+          <div><dt>Calculated</dt><dd>{evidenceAmount(detail.calculated_value, detail.unit)}</dd></div>
+          <div><dt>Reported</dt><dd>{evidenceAmount(detail.reported_value, detail.unit)}</dd></div>
+        </dl>
+        <Badge row={detail} />
         {detail.denominator ? <div className="trace-inputs">
           <div><span>Late loan balance</span>
             <button type="button" className="figure trace-figure" aria-pressed={preview?.input === 'numerator'} disabled={!numeratorRecord} onClick={() => {
@@ -199,15 +222,22 @@ export function EvidencePanel({ request, close, getToken }) {
             }, 'denominator')}>{formatValue(detail.denominator.value, 'USD')}</button>
           </div>
           <span className="trace-operator">× 100</span>
+          {reportSource && detail.reported_value != null && <button type="button" className="figure trace-figure"
+            aria-pressed={preview?.input === 'reported'} onClick={() => show(reportSource, baseFigure, 'reported')}>View reported share</button>}
         </div> : <div className="trace-inputs">
-          <button type="button" className="figure trace-figure" aria-pressed={preview?.input === 'reported'} disabled={!preferredSource(detail, 'servicer_report')}
-            onClick={() => show(preferredSource(detail, 'servicer_report'), baseFigure, 'reported')}>Reported figure</button>
+          <button type="button" className="figure trace-figure" aria-pressed={preview?.input === 'reported'} disabled={!reportSource || detail.reported_value == null}
+            onClick={() => show(reportSource, baseFigure, 'reported')}>View reported figure</button>
           {reportUrl(preferredSource(detail, 'loan_file')) && <a className="trace-origin" target="_blank" rel="noreferrer"
             href={reportUrl(preferredSource(detail, 'loan_file'))}>Loan-level XML</a>}
         </div>}
+        <CalculationBreakdown title="Loan-file calculation by delinquency bucket" rows={calculatedRows}
+          unit={calculationRecord?.unit} total={calculationRecord?.calculated_value} />
+        <CalculationBreakdown title="Servicer report calculation" rows={reportRows}
+          unit={preview?.figure.unit} total={preview?.figure.value} />
       </section>
-      {preview ? <FilingFrame key={preview.input + ':' + preview.source.url + ':' + preview.figure.id} {...preview} getToken={getToken} />
-        : <div className="trace-preview trace-placeholder">Click one of the input amounts to open its filing here.</div>}
+      {preview ? <FilingFrame key={previewKey} source={preview.source} figure={preview.figure} getToken={getToken} previewKey={previewKey}
+        onBreakdown={setFilingBreakdown} />
+        : <div className="trace-preview trace-placeholder">No report preview for this figure.</div>}
     </div>}
   </dialog>;
 }

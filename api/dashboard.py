@@ -9,6 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field, HttpUrl
 
+from contracts.evidence import Loans
+
 from .auth import require_session
 
 Status = Literal["reconciled", "not_reconciled", "unverified_inputs", "held", "no_comparable_evidence", "reported"]
@@ -59,6 +61,7 @@ class DashboardEvidence(Result):
     input_evidence_ids: list[str]
     sources: list[Source]
     report_share_basis: str | None = None
+    late_groups: dict[str, Loans] | None = None
 
 
 def dashboard_id(snapshot, record, measure):
@@ -71,6 +74,11 @@ def project(snapshot, record):
                     line=record.report_line) if record.report_url else None
     loan = Source(kind="loan_file", url=record.loan_url,
                   accession=record.loan_accession) if record.loan_url else None
+    late_groups = record.inputs.late_groups if record.measure in {"late_count", "late_balance"} else None
+    if late_groups:
+        total = sum(group.loans if record.measure == "late_count" else group.balance for group in late_groups.values())
+        if total != record.computed_value:
+            late_groups = None
     denominator = None
     if record.denominator_amount is not None:
         line = re.search(r"\bline (\d+)\b", record.denominator_source or "")
@@ -86,6 +94,7 @@ def project(snapshot, record):
         status=record.status, reason=record.reason, reason_code=record.reason_code,
         explanation=record.explanation, report_excerpt=record.report_text, denominator=denominator,
         definition=record.definition, calculation=record.formula, report_share_basis=record.report_share_basis,
+        late_groups=late_groups,
         input_evidence_ids=[dashboard_id(snapshot, record, "late_balance")] if measure == "late_share_report_basis_pct" else [],
         sources=[source for source in (report, loan) if source],
     )

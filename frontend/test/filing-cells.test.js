@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifiedFilingCells } from '../src/filing-cells.js';
+import { verifiedFilingBreakdown, verifiedFilingCells } from '../src/filing-cells.js';
 
 function filing(tableRows, table = 0, start = 0) {
   let index = start;
@@ -35,4 +35,31 @@ test('uses the ending balance column and does not highlight a repeated amount in
   assert.deepEqual(verifiedFilingCells(rows, { kind: 'denominator', unit: 'USD', value: '978.00000000' }), [6]);
   assert.deepEqual(verifiedFilingCells(rows, { kind: 'denominator', unit: 'USD', value: '1100.00' }), []);
   assert.deepEqual(verifiedFilingCells(filing([['Unrelated', '978.00']]), { unit: 'USD', value: '978.00' }), []);
+});
+
+test('describes verified 378-loan report total using the exact highlighted bucket counts', () => {
+  const rows = filing(ally);
+  const count = { ...figure, unit: 'loans', value: '378' };
+  assert.deepEqual(verifiedFilingBreakdown(rows, verifiedFilingCells(rows, count)), [
+    { label: '31 - 60 days', value: '310' },
+    { label: '61 - 90 days', value: '55' },
+    { label: '91 - 120 days', value: '13' },
+    { label: '> 120 days', value: '0' },
+  ]);
+  assert.deepEqual(verifiedFilingBreakdown(rows, verifiedFilingCells(rows, { ...count, value: '379' })), []);
+});
+
+test('checks the CarMax reported total against its four delinquency rows', () => {
+  const rows = filing([
+    ['a. 31 to 60 days past due', '295', '$', '300.00'],
+    ['b. 61 to 90 days past due', '62', '$', '60.00'],
+    ['c. 91 to 120 days past due', '21', '$', '18.00'],
+    ['d. 121 or more days past due', '0', '$', '0.00'],
+    ['e. Total Past Due (sum a - d)', '378', '$', '378.00'],
+  ]);
+  const total = { line: '74e', unit: 'loans', value: '378' };
+  assert.deepEqual(verifiedFilingBreakdown(rows, verifiedFilingCells(rows, total), total).map(({ value }) => value),
+    ['295', '62', '21', '0']);
+  rows[0].cells[1].text = '294';
+  assert.deepEqual(verifiedFilingBreakdown(rows, verifiedFilingCells(rows, total), total), []);
 });
