@@ -100,19 +100,32 @@ def test_clean_edgar_check_keeps_unchanged_evidence_fresh(publication, tmp_path,
     watch = tmp_path / 'watch'
     watch.mkdir()
     monkeypatch.setenv('RTL_EDGAR_WATCH_DIR', str(watch))
-    (watch / 'watch.json').write_text(json.dumps({'confirmed_at': '2026-12-19T12:00:00+00:00'}))
-    now = datetime(2026, 12, 20, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 17, tzinfo=timezone.utc)
+    assert (now - snapshot.checked_at) == timedelta(hours=72)
+    recent = now - timedelta(minutes=15)
+
+    def confirm(value):
+        (watch / 'watch.json').write_text(json.dumps({'confirmed_at': value.isoformat()}))
+
+    confirm(recent)
     # Without the enabled marker the watcher is off and only the pipeline's check counts.
     assert freshness(snapshot, '2022-07', now).status == 'stale'
     (watch / 'enabled').touch()
     result = freshness(snapshot, '2022-07', now)
     assert result.status == 'fresh'
     assert result.checked_at == snapshot.checked_at
-    assert result.sec_confirmed_at == datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+    assert result.sec_confirmed_at == recent
     assert freshness(snapshot, '2022-07', now + timedelta(days=1)).status == 'stale'
+    # A confirmation later than the clock is not a check and is not shown.
+    confirm(datetime(2027, 1, 17, tzinfo=timezone.utc))
+    for when, status in [(now, 'stale'), (snapshot.checked_at + timedelta(hours=1), 'fresh')]:
+        result = freshness(snapshot, '2022-07', when)
+        assert result.status == status and result.sec_confirmed_at is None
+    confirm(recent)
     # A new publication is waiting for the API restart, so the loaded snapshot is not the confirmed one.
     (watch / 'reload-api').touch()
-    assert freshness(snapshot, '2022-07', now).sec_confirmed_at is None
+    result = freshness(snapshot, '2022-07', now)
+    assert result.status == 'stale' and result.sec_confirmed_at is None
     (watch / 'reload-api').unlink()
     for damaged in ['{"confirmed_at": "2026-12-19T12:00:00"}', '{"confirmed_at": null}', '{}', '[]', 'not json']:
         (watch / 'watch.json').write_text(damaged)

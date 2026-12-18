@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from fastapi import FastAPI
@@ -68,7 +69,7 @@ def test_readiness_uses_active_snapshot_and_only_analyst_can_queue(tmp_path, mon
     app = FastAPI()
     app.include_router(filings.router)
     app.state.trusts = {"123": SimpleNamespace(name="Example Trust")}
-    app.state.snapshot = SimpleNamespace(snapshot_id="old", records={})
+    app.state.snapshot = SimpleNamespace(snapshot_id="old", records={}, checked_at=datetime.now(timezone.utc))
     app.dependency_overrides[require_session] = lambda: {"role": "viewer"}
     with TestClient(app) as client:
         assert client.get("/filings/updates").json()["events"][0]["period"] is None
@@ -81,6 +82,31 @@ def test_readiness_uses_active_snapshot_and_only_analyst_can_queue(tmp_path, mon
         assert client.post("/filings/check").status_code == 202
         assert client.post("/filings/check").status_code == 202
         assert (tmp_path / "check-requested").is_file()
+
+
+def test_poll_reports_freshness_from_the_last_clean_check_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("RTL_EDGAR_WATCH_DIR", str(tmp_path))
+    (tmp_path / "enabled").touch()
+    now = datetime.now(timezone.utc)
+    app = FastAPI()
+    app.include_router(filings.router)
+    app.state.trusts = {}
+    app.state.snapshot = SimpleNamespace(snapshot_id="A", records={}, checked_at=now - timedelta(hours=30))
+    app.dependency_overrides[require_session] = lambda: {"role": "viewer"}
+
+    def poll(**state):
+        filing_watch.save(tmp_path / "watch.json", {"events": [], "pending": False, "errors": [], **state})
+        return client.get("/filings/updates").json()
+
+    with TestClient(app) as client:
+        assert client.get("/filings/updates").json()["freshness"] == {"status": "stale", "sec_confirmed_at": None}
+        # A newer failed attempt is not a check, so 30-hour-old evidence stays stale.
+        old = (now - timedelta(hours=26)).isoformat()
+        failed = poll(checked_at=now.isoformat(), errors=["123: SEC timeout"], confirmed_at=old)
+        assert failed["check_failed"] and failed["freshness"] == {"status": "stale", "sec_confirmed_at": old}
+        recent = (now - timedelta(minutes=15)).isoformat()
+        clean = poll(checked_at=recent, confirmed_at=recent)
+        assert clean["snapshot_id"] == "A" and clean["freshness"] == {"status": "fresh", "sec_confirmed_at": recent}
 
 
 def test_partial_scan_processes_new_filings_and_retries_without_partial_publication(tmp_path, monkeypatch):

@@ -12,7 +12,7 @@ from contracts.evidence import EvidenceRecord
 from .ask import router as ask_router
 from .auth import require_session
 from .dashboard import dashboard_router
-from .filings import confirmed_at, router as filings_router
+from .filings import freshness_status, router as filings_router
 from .loan_tape import router as loan_tape_router
 from .memos import memo_router
 from .lantern import Snapshot, evidence_id, read_s3_snapshot, read_snapshot
@@ -62,12 +62,9 @@ class Measures(BaseModel):
 
 
 def freshness(snapshot: Snapshot, latest_period: str, now: datetime | None = None) -> Freshness:
-    # Stale after 24 hours without a check: the pipeline's evidence run, or the EDGAR watcher finding nothing new.
-    confirmed = confirmed_at()
-    last_check = max(snapshot.checked_at, confirmed) if confirmed else snapshot.checked_at
-    age = ((now or datetime.now(timezone.utc)) - last_check).total_seconds()
-    return Freshness(status="stale" if age > 86400 else "fresh", checked_at=snapshot.checked_at,
-                     latest_period=latest_period, sec_confirmed_at=confirmed)
+    status, confirmed = freshness_status(snapshot.checked_at, now or datetime.now(timezone.utc))
+    return Freshness(status=status, checked_at=snapshot.checked_at, latest_period=latest_period,
+                     sec_confirmed_at=confirmed)
 
 
 def configured_snapshot() -> Snapshot:

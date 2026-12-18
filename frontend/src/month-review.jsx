@@ -56,7 +56,16 @@ export function MonthReview({ period, rows, openEvidence }) {
   </section>;
 }
 
-export function SnapshotDetails({ payload }) {
+export function DataStatus({ payload, freshness }) {
+  return <div className="dashboard-data-status">
+    <span className={'freshness ' + freshness.status}>
+      {{ snapshot: 'Saved notebook snapshot', stale: 'Stale data', fresh: 'Current data' }[freshness.status]}
+    </span>
+    <SnapshotDetails payload={payload} freshness={freshness} />
+  </div>;
+}
+
+function SnapshotDetails({ payload, freshness }) {
   function timestamp(iso) {
     if (!iso) return 'Unavailable';
     const date = new Date(iso);
@@ -68,12 +77,12 @@ export function SnapshotDetails({ payload }) {
   return <details className="data-status">
     <summary className="secondary">Data status</summary>
     <div className="data-status-panel">
-      <p>Data through <strong>{monthLabel(payload.freshness.latest_period)}</strong></p>
+      <p>Data through <strong>{monthLabel(freshness.latest_period)}</strong></p>
       <dl>
         <div><dt>Evidence uploaded</dt><dd>{timestamp(payload.published_at)}</dd></div>
-        <div><dt>Validated</dt><dd>{timestamp(payload.freshness.checked_at)}</dd></div>
-        {payload.freshness.sec_confirmed_at &&
-          <div><dt>Checked against SEC</dt><dd>{timestamp(payload.freshness.sec_confirmed_at)}</dd></div>}
+        <div><dt>Validated</dt><dd>{timestamp(freshness.checked_at)}</dd></div>
+        {freshness.sec_confirmed_at &&
+          <div><dt>Checked against SEC</dt><dd>{timestamp(freshness.sec_confirmed_at)}</dd></div>}
         <div><dt>Loaded by API</dt><dd>{timestamp(payload.loaded_at)}</dd></div>
       </dl>
     </div>
