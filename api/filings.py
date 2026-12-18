@@ -43,7 +43,7 @@ def updates(request: Request, _session=Depends(require_session)):
         events.append({**event, "trust_name": trust.name if trust else cik, "period": period, "filing_url": filing_url})
     return {
         "enabled": True, "snapshot_id": snapshot.snapshot_id, "checked_at": state["checked_at"], "events": events,
-        "check_failed": bool(state["errors"]), "publication_pending": state["pending"],
+        "check_failed": bool(state["errors"] or state.get("consecutive_failures")), "publication_pending": state["pending"],
     }
 
 

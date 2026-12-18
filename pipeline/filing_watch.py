@@ -8,6 +8,9 @@ from tempfile import NamedTemporaryFile
 from . import edgar, run, s3sync
 
 
+FAILURES_BEFORE_ALERT = 3
+
+
 def save(path, state):
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
         json.dump(state, output)
@@ -53,16 +56,21 @@ def main():
     state = check(path, trusts)
     for error in state["errors"]:
         run.log.error("EDGAR watch: %s", error)
-    if not state["pending"] or len(state["errors"]) == len(trusts):
-        return int(bool(state["errors"]))
-    # A partial scan can still detect amendments. Daily rechecks every trust
-    # and only publishes a complete validated cohort. Keep pending on failure.
-    result = run.main(["daily"])
-    if result == 0:
-        (folder / "reload-api").touch()
-        state["pending"] = False
-        save(path, state)
-    return result
+    failed = bool(state["errors"])
+    if state["pending"] and len(state["errors"]) < len(trusts):
+        # Recheck the full cohort and keep pending work until validation and publication succeed.
+        failed = run.main(["daily"]) != 0
+        if not failed:
+            (folder / "reload-api").touch()
+            state["pending"] = False
+
+    failures = state.get("consecutive_failures", 0) + 1 if failed else 0
+    state["consecutive_failures"] = failures
+    save(path, state)
+    if failed:
+        run.log.error("EDGAR watcher failed %d consecutive checks", failures)
+    # Trigger systemd's OnFailure once per incident. A successful cycle resets the count.
+    return int(failures == FAILURES_BEFORE_ALERT)
 
 
 if __name__ == "__main__":

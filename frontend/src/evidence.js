@@ -121,3 +121,14 @@ export function findTrusts(trusts, query) {
 export function currentResponse(request, path, revision) {
   return request && request.path === path && request.revision === revision ? request : null;
 }
+
+
+export function filingPollState(previous, data) {
+  const snapshotId = data.snapshot_id;
+  const changed = previous.snapshotId && snapshotId && previous.snapshotId !== snapshotId;
+  return {
+    data,
+    snapshotId: snapshotId || previous.snapshotId,
+    revision: previous.revision + (changed ? 1 : 0),
+  };
+}

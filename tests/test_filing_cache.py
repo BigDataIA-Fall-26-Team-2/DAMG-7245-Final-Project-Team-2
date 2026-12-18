@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+import subprocess
+import sys
 from threading import Barrier
 import time
 
@@ -114,3 +116,17 @@ def test_refresh_reuses_download_if_s3_expires_object_during_put(cache, monkeypa
     assert downloads == [URL]
     assert uploads[1]["IfNoneMatch"] == "*"
     assert cache.writes == 1
+
+
+def test_preview_import_does_not_initialize_pipeline_storage():
+    code = """
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+with patch.object(Path, "mkdir", side_effect=PermissionError("immutable API image")):
+    from api import filing_cache
+
+assert "pipeline.config" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)

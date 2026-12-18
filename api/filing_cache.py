@@ -16,7 +16,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
-from pipeline.config import MAX_REQUESTS_PER_SECOND, USER_AGENT
+from contracts.sec_access import MAX_REQUESTS_PER_SECOND, user_agent
 
 PREFIX = "final-project/report-preview-cache"
 TTL = timedelta(days=90)
@@ -60,7 +60,7 @@ def _download(url):
         clock.truncate()
         clock.write(str(time.time()).encode())
         clock.flush()
-    request = Request(url, headers={"User-Agent": os.getenv("RTL_SEC_USER_AGENT") or USER_AGENT,
+    request = Request(url, headers={"User-Agent": user_agent(),
                                     "Accept-Encoding": "identity"})
     with build_opener(NoRedirect()).open(request, timeout=10) as response:
         data = response.read(MAX_BYTES + 1)

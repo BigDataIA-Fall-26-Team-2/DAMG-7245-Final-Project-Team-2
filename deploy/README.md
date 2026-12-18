@@ -190,4 +190,6 @@ sudo touch /opt/read-the-loans/edgar-watch/enabled
 
 To disable the inbox action and automatic checks, remove the `enabled` marker
 and disable both the EDGAR path and timer. The rolling filing history is separate
-from the S3 evidence publication and remains in `edgar-watch/watch.json`.
+from the S3 evidence publication and remains in `edgar-watch/watch.json`. The
+watcher logs failures immediately and triggers its CloudWatch failure hook on
+the third consecutive failed check. A successful cycle resets the count.

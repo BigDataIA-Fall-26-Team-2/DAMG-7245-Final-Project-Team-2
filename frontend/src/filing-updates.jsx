@@ -1,19 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { monthLabel, readApi } from './evidence.js';
+import { filingPollState, monthLabel, readApi } from './evidence.js';
 
 export function useFilingUpdates(getToken) {
-  const [data, setData] = useState(null);
+  const [state, setState] = useState({ data: null, snapshotId: null, revision: 0 });
   useEffect(() => {
     if (!getToken) return;
     const controller = new AbortController();
     const refresh = () => readApi('/filings/updates', controller.signal, getToken)
-      .then(next => { if (!controller.signal.aborted) setData(next); })
+      .then(next => { if (!controller.signal.aborted) setState(previous => filingPollState(previous, next)); })
       .catch(() => {}); // Keep the last result during the API restart following publication.
     refresh();
     const timer = setInterval(refresh, 60000);
     return () => { clearInterval(timer); controller.abort(); };
   }, [getToken]);
-  return data;
+  return state;
 }
 
 export function FilingUpdates({ data, getToken, canCheck, onOpen }) {

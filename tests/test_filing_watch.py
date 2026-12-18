@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 from fastapi import FastAPI
@@ -36,7 +37,7 @@ def test_baseline_delta_and_retry(tmp_path, monkeypatch):
     assert filing_watch.main() == 0
     assert not (tmp_path / "reload-api").exists()
     feed += [amendment, other]
-    assert filing_watch.main() == 1
+    assert filing_watch.main() == 0
     assert not (tmp_path / "reload-api").exists()
     assert filing_watch.main() == 0
     assert (tmp_path / "reload-api").exists()
@@ -71,8 +72,6 @@ def test_readiness_uses_active_snapshot_and_only_analyst_can_queue(tmp_path, mon
 
 
 def test_partial_scan_processes_new_filings_and_retries_without_partial_publication(tmp_path, monkeypatch):
-    import json
-
     trusts = [str(i) for i in range(12)]
     monkeypatch.setenv("RTL_EDGAR_WATCH_DIR", str(tmp_path))
     monkeypatch.setattr(filing_watch.run, "COHORT", tmp_path)
@@ -94,7 +93,7 @@ def test_partial_scan_processes_new_filings_and_retries_without_partial_publicat
         return next(results)
 
     monkeypatch.setattr(filing_watch.run, "main", daily)
-    assert filing_watch.main() == 1
+    assert filing_watch.main() == 0
     assert calls == [["daily"]]
     assert json.loads(path.read_text())["pending"]
     assert not (tmp_path / "reload-api").exists()
@@ -104,5 +103,29 @@ def test_partial_scan_processes_new_filings_and_retries_without_partial_publicat
     state = json.loads(path.read_text())
     assert not state["pending"] and len(state["events"]) == 1
     assert state["seen"]["11"] == [] and state["errors"] == ["11: SEC timeout"]
-    assert filing_watch.main() == 1
+    assert filing_watch.main() == 0
     assert calls == [["daily"], ["daily"]]
+
+def test_alerts_on_third_failed_cycle_once_and_rearms_after_recovery(tmp_path, monkeypatch):
+    monkeypatch.setenv("RTL_EDGAR_WATCH_DIR", str(tmp_path))
+    monkeypatch.setattr(filing_watch.run, "COHORT", tmp_path)
+    monkeypatch.setattr(filing_watch.run, "_cohort", lambda: SimpleNamespace(
+        cik=SimpleNamespace(tolist=lambda: ["123"]),
+    ))
+    path = tmp_path / "watch.json"
+    filing_watch.save(path, {"seen": {"123": []}, "events": [], "pending": False})
+    healthy = False
+
+    def scan(cik):
+        if not healthy:
+            raise TimeoutError("SEC timeout")
+        return submissions()
+
+    monkeypatch.setattr(filing_watch.edgar, "submissions", scan)
+    assert [filing_watch.main() for _ in range(4)] == [0, 0, 1, 0]
+    assert json.loads(path.read_text())["consecutive_failures"] == 4
+    healthy = True
+    assert filing_watch.main() == 0
+    assert json.loads(path.read_text())["consecutive_failures"] == 0
+    healthy = False
+    assert [filing_watch.main() for _ in range(3)] == [0, 0, 1]

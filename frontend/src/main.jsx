@@ -66,15 +66,15 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   const [trustId, setTrustId] = useState('');
   const [period, setPeriod] = useState('');
   const [selection, setSelection] = useState(null);
-  const filings = useFilingUpdates(getToken);
-  const trustRequest = useApi('/trusts', getToken, filings?.snapshot_id);
+  const { data: filings, revision: filingRevision } = useFilingUpdates(getToken);
+  const trustRequest = useApi('/trusts', getToken, filingRevision);
   const trusts = trustRequest?.data ?? [];
   const trust = trusts.find((item) => item.trust_id === trustId) ?? trusts[0];
   const selectedPeriod = trust?.periods.includes(period) ? period : trust?.periods.at(-1);
-  const measuresRequest = useApi(trust && '/trusts/' + encodeURIComponent(trust.trust_id) + '/measures', getToken, filings?.snapshot_id);
+  const measuresRequest = useApi(trust && '/trusts/' + encodeURIComponent(trust.trust_id) + '/measures', getToken, filingRevision);
   const payload = measuresRequest?.data;
   const monthlyRows = payload?.measures.filter((row) => row.period === selectedPeriod) ?? [];
-  const evidenceRequest = useApi(selection && '/evidence/' + encodeURIComponent(selection.id), getToken, filings?.snapshot_id);
+  const evidenceRequest = useApi(selection && '/evidence/' + encodeURIComponent(selection.id), getToken, filingRevision);
   const closeEvidence = useCallback(() => {
     selection?.trigger?.focus();
     setSelection(null);
@@ -153,7 +153,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         </>}
         </>}
       </main>
-      {selection && <EvidencePanel key={filings?.snapshot_id} request={evidenceRequest} close={closeEvidence} getToken={getToken} />}
+      {selection && <EvidencePanel key={filingRevision} request={evidenceRequest} close={closeEvidence} getToken={getToken} />}
     </div>
   );
 }

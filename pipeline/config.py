@@ -8,6 +8,8 @@ Local folders mirror the S3 layout we would use in the cloud:
 import os
 from pathlib import Path
 
+from contracts.sec_access import MAX_REQUESTS_PER_SECOND, user_agent
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 RAW = DATA / "raw"
@@ -19,8 +21,7 @@ TRUSTS_CSV = DATA / "reference" / "trusts_auto_loan.csv"   # every car-loan trus
 
 # SEC fair-access rules: declare a User-Agent and stay under 10 requests/second.
 # On the server, RTL_SEC_USER_AGENT names the team's real contact (set in deploy/pipeline.env, not in git).
-USER_AGENT = os.getenv("RTL_SEC_USER_AGENT", "").strip() or "ReadTheLoans-course-project research@example.com"
-MAX_REQUESTS_PER_SECOND = 8
+USER_AGENT = user_agent()
 
 # Disk guard: stop downloading when free space on the data drive falls below this (RTL_MIN_FREE_DISK_GB).
 MIN_FREE_DISK_GB = float(os.getenv("RTL_MIN_FREE_DISK_GB", "15"))
