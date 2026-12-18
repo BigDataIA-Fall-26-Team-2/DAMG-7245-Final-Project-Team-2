@@ -68,3 +68,41 @@ def test_readiness_uses_active_snapshot_and_only_analyst_can_queue(tmp_path, mon
         assert client.post("/filings/check").status_code == 202
         assert client.post("/filings/check").status_code == 202
         assert (tmp_path / "check-requested").is_file()
+
+
+def test_partial_scan_processes_new_filings_and_retries_without_partial_publication(tmp_path, monkeypatch):
+    import json
+
+    trusts = [str(i) for i in range(12)]
+    monkeypatch.setenv("RTL_EDGAR_WATCH_DIR", str(tmp_path))
+    monkeypatch.setattr(filing_watch.run, "COHORT", tmp_path)
+    monkeypatch.setattr(filing_watch.run, "_cohort", lambda: SimpleNamespace(cik=SimpleNamespace(tolist=lambda: trusts)))
+    path = tmp_path / "watch.json"
+    filing_watch.save(path, {"seen": {cik: [] for cik in trusts}, "events": [], "pending": False})
+
+    def scan(cik):
+        if cik == "11":
+            raise TimeoutError("SEC timeout")
+        return submissions(("amendment", "10-D/A")) if cik == "0" else submissions()
+
+    monkeypatch.setattr(filing_watch.edgar, "submissions", scan)
+    calls = []
+    results = iter([1, 0])
+
+    def daily(args):
+        calls.append(args)
+        return next(results)
+
+    monkeypatch.setattr(filing_watch.run, "main", daily)
+    assert filing_watch.main() == 1
+    assert calls == [["daily"]]
+    assert json.loads(path.read_text())["pending"]
+    assert not (tmp_path / "reload-api").exists()
+    # On retry the full daily validation succeeds despite the earlier scan failure.
+    assert filing_watch.main() == 0
+    assert (tmp_path / "reload-api").exists()
+    state = json.loads(path.read_text())
+    assert not state["pending"] and len(state["events"]) == 1
+    assert state["seen"]["11"] == [] and state["errors"] == ["11: SEC timeout"]
+    assert filing_watch.main() == 1
+    assert calls == [["daily"], ["daily"]]

@@ -49,13 +49,14 @@ def main():
     path = folder / "watch.json"
     if not run.COHORT.exists() and s3sync.target() is not None:
         s3sync.pull()
-    state = check(path, run._cohort().cik.tolist())
-    if state["errors"]:
-        for error in state["errors"]:
-            run.log.error("EDGAR watch: %s", error)
-        return 1
-    if not state["pending"]:
-        return 0
+    trusts = run._cohort().cik.tolist()
+    state = check(path, trusts)
+    for error in state["errors"]:
+        run.log.error("EDGAR watch: %s", error)
+    if not state["pending"] or len(state["errors"]) == len(trusts):
+        return int(bool(state["errors"]))
+    # A partial scan can still detect amendments. Daily rechecks every trust
+    # and only publishes a complete validated cohort. Keep pending on failure.
     result = run.main(["daily"])
     if result == 0:
         (folder / "reload-api").touch()

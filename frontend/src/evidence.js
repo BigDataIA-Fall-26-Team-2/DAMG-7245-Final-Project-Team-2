@@ -115,3 +115,9 @@ export function findTrusts(trusts, query) {
     return terms.every((term) => searchable.includes(term));
   });
 }
+
+// Corrections keep the same trust, month and evidence URL. Hide the previous
+// response while the new snapshot loads, unmounting its dependent previews.
+export function currentResponse(request, path, revision) {
+  return request && request.path === path && request.revision === revision ? request : null;
+}

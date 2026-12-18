@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ClerkProvider, SignIn as ClerkSignIn, SignUp as ClerkSignUp, UserProfile, useAuth, useClerk, useUser } from '@clerk/react';
 import { createRoot } from 'react-dom/client';
 import { EvidencePanel, Measures, Trend } from './panels.jsx';
-import { downloadMeasures, monthLabel, readApi } from './evidence.js';
+import { downloadMeasures, monthLabel, readApi, currentResponse } from './evidence.js';
 import { AccountMenu, AccountPage, readAccount, SignIn, TrustPicker } from './workspace.jsx';
 import { Brand, Landing } from './landing.jsx';
 import { MemoWorkspace } from './memo.jsx';
@@ -20,15 +20,15 @@ function useApi(path, getToken, revision) {
     const controller = new AbortController();
     readApi(path, controller.signal, getToken).then(
       (data) => {
-        if (!controller.signal.aborted) setRequest({ path, data });
+        if (!controller.signal.aborted) setRequest({ path, revision, data });
       },
       (error) => {
-        if (!controller.signal.aborted) setRequest({ path, error });
+        if (!controller.signal.aborted) setRequest({ path, revision, error });
       },
     );
     return () => controller.abort();
   }, [path, getToken, revision]);
-  return request?.path === path ? request : null;
+  return currentResponse(request, path, revision);
 }
 
 function DemoApp() {
@@ -74,7 +74,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   const measuresRequest = useApi(trust && '/trusts/' + encodeURIComponent(trust.trust_id) + '/measures', getToken, filings?.snapshot_id);
   const payload = measuresRequest?.data;
   const monthlyRows = payload?.measures.filter((row) => row.period === selectedPeriod) ?? [];
-  const evidenceRequest = useApi(selection && '/evidence/' + encodeURIComponent(selection.id), getToken);
+  const evidenceRequest = useApi(selection && '/evidence/' + encodeURIComponent(selection.id), getToken, filings?.snapshot_id);
   const closeEvidence = useCallback(() => {
     selection?.trigger?.focus();
     setSelection(null);
@@ -153,7 +153,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         </>}
         </>}
       </main>
-      {selection && <EvidencePanel request={evidenceRequest} close={closeEvidence} getToken={getToken} />}
+      {selection && <EvidencePanel key={filings?.snapshot_id} request={evidenceRequest} close={closeEvidence} getToken={getToken} />}
     </div>
   );
 }
