@@ -87,3 +87,10 @@ test('the stored claim report keeps verdicts and evidence but not the memo sente
   assert.deepEqual(suggestQuestions({ report: slim }).questions, suggestQuestions({ report: REPORT }).questions);
   assert.equal(slimClaimReport(null), null);
 });
+
+test('below an answer the suggestions get a "Related questions" heading; under the question box they do not', () => {
+  const render = (related) => renderToStaticMarkup(React.createElement(ask.SuggestedQuestions, {
+    suggestions: suggestQuestions({ report: REPORT }), onPick() {}, related }));
+  assert.match(render(true), /^<div class="ask-suggestions"><h2 class="ask-suggestions-title">Related questions<\/h2>/);
+  assert.doesNotMatch(render(false), /Related questions/);
+});

@@ -48,17 +48,20 @@ export function AskData({ getToken, openEvidence, trust, period, freshness, clai
           onClick={() => setQuestion(suggestedQuestion(trust.name, period))}>Use selected trust and month</button>}
       </div>
     </form>
-    <SuggestedQuestions suggestions={suggestions} disabled={busy} onPick={setQuestion} />
+    {!answer && <SuggestedQuestions suggestions={suggestions} disabled={busy} onPick={setQuestion} />}
     {busy && <p role="status">Checking the question and running the query…</p>}
     {error && <p role="alert">{error}</p>}
     {answer && <AskAnswer answer={answer} openEvidence={openEvidence} />}
+    {answer && <SuggestedQuestions suggestions={suggestions} disabled={busy} onPick={setQuestion} related />}
   </section>;
 }
 
-// Buttons that fill the question box; they never run a question (#80).
-export function SuggestedQuestions({ suggestions, disabled, onPick }) {
+// Buttons that fill the question box; they never run a question (#80). Under the question box before
+// any answer; below the answer, as "Related questions", once one is showing.
+export function SuggestedQuestions({ suggestions, disabled, onPick, related = false }) {
   if (!suggestions.questions.length) return null;
   return <div className="ask-suggestions">
+    {related && <h2 className="ask-suggestions-title">Related questions</h2>}
     <p className="muted">{suggestions.source === 'claims'
       ? `Suggested from your last claim check (${suggestions.trust}). Select one to edit it, then run it.`
       : 'Example questions. Select one to edit it, then run it.'}</p>
