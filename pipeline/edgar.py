@@ -77,6 +77,12 @@ def download(url, dest: Path, retries=5):
     raise RuntimeError(f"download failed after {retries} tries: {url}")
 
 
+def open_file(url, timeout=60):
+    """Open one SEC file for streaming, after the rate limit. The caller reads and closes it."""
+    _throttle()
+    return _open(url, timeout)
+
+
 def submissions(cik):
     return get_json(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json")
 
