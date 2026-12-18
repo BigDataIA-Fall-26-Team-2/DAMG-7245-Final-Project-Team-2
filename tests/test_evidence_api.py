@@ -12,9 +12,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from api.dashboard import project
 from api.lantern import evidence_id, read_s3_snapshot, read_snapshot
 from api.main import create_app, freshness
-from contracts.evidence import EvidenceRecord, to_table
+from contracts.evidence import EvidenceRecord, Inputs, Loans, to_table
 
 
 @pytest.fixture
@@ -279,3 +280,21 @@ def test_preview_only_uses_configured_archive(publication, monkeypatch, tmp_path
         assert response.headers['content-type'].startswith('text/plain')
         assert response.headers['x-content-type-options'] == 'nosniff'
         assert response.headers['cache-control'] == 'no-store'
+
+def test_dashboard_exposes_delinq_buckets_only_when_they_reproduce_the_calculation(publication):
+    directory, records, _ = publication
+    snapshot = read_snapshot(directory)
+    groups = Inputs(late_groups={
+        "31-60": Loans(loans=295, balance=Decimal("1200.50")),
+        "61-90": Loans(loans=62, balance=Decimal("100.00")),
+        "91-120": Loans(loans=21, balance=Decimal("50.00")),
+    })
+    record = records[0].model_copy(update={
+        "measure": "late_count", "unit": "loans", "computed_value": Decimal("378"), "inputs": groups,
+    })
+    assert project(snapshot, record).late_groups == groups.late_groups
+    assert project(snapshot, record.model_copy(update={"computed_value": Decimal("379")})).late_groups is None
+    balance = record.model_copy(update={
+        "measure": "late_balance", "unit": "USD", "computed_value": Decimal("1350.50"),
+    })
+    assert project(snapshot, balance).late_groups == groups.late_groups

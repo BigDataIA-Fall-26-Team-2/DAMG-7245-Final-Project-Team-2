@@ -16,6 +16,7 @@ from .dashboard import dashboard_router
 from .filings import freshness_status, router as filings_router
 from .loan_tape import router as loan_tape_router
 from .memos import memo_router
+from .sec_files import router as sec_files_router
 from .lantern import Snapshot, evidence_id, read_s3_snapshot, read_snapshot
 
 Month = Annotated[str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$", description="Collection month (YYYY-MM).")]
@@ -147,6 +148,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard_router())
     app.include_router(memo_router())
     app.include_router(loan_tape_router)
+    app.include_router(sec_files_router)
     return app
 
 

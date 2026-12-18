@@ -43,7 +43,9 @@ test('each verdict gets its label, reason, wording and evidence buttons', () => 
     ['Ambiguous', 'unverified_inputs'], ['Needs clarification', 'unverified_inputs']]) {
     assert.match(html, new RegExp(`class="badge ${tone}">${label}<`));
   }
-  assert.match(html, /class="badge ">Insufficient evidence</);
+  assert.match(html, /class="badge insufficient">Insufficient evidence</);
+  // The insufficient-evidence sentence gets a red "How to fix" line; the clarifying question does not.
+  assert.equal(html.match(/class="claim-fix"/g)?.length, 1);
   assert.match(html, /Suggested wording: The late balance fell from \$1 to \$0\. <button type="button" class="secondary">Copy<\/button>/);
   assert.equal((html.match(/>Copy</g) ?? []).length, 1, 'only suggested wording gets a Copy button');
   assert.match(html, /<strong>1 supported · 1 contradicted · 1 ambiguous · 1 needs review · 1 needs clarification<\/strong>/);
@@ -139,4 +141,31 @@ test('Ask about this appears on sentences with evidence and carries a question a
   assert.match(html, /title="How did the late balance for CarMax 2019-1 change from June 2022 to July 2022\?">Ask about this/);
   assert.deepEqual(asked, [], 'rendering never asks');
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(mod.ClaimResults, props(undefined))), /Ask about this/);
+});
+
+// PR #81 review: correct wording only from reconciled figures that match the claim's trust, month and measure.
+test('correct wording comes only from a matching reconciled figure', () => {
+  const july = 'run-1:1762278:2022-07:late_balance';
+  const insufficient = claim({ sentence: 'Late balance changed.', verdict: 'insufficient_evidence', evidence_ids: [july] });
+  const figure = (id, status) => ({ id, measure: id.split(':')[3], period: id.split(':')[2], value: '1000', unit: 'USD', status });
+  function render(citations, claims = [insufficient]) {
+    return renderToStaticMarkup(React.createElement(mod.ClaimCheckCard, {
+      check: { busy: false, error: '', report: report(claims), text: 'memo' }, currentText: 'memo', openEvidence: noOpen, onAsk: () => {}, citations }));
+  }
+  for (const status of ['held', 'not_reconciled', 'unverified_inputs', 'reported', undefined]) {
+    const html = render([figure(july, status)]);
+    assert.doesNotMatch(html, /claim-wordings/, `no correction for ${status}`);
+    assert.doesNotMatch(html, />Copy</, `no Copy button for ${status}`);
+  }
+  for (const other of ['run-1:9999999:2022-07:late_balance', 'run-1:1762278:2022-06:late_balance', 'run-1:1762278:2022-07:late_count']) {
+    assert.doesNotMatch(render([figure(other, 'reconciled')]), /claim-wordings/, `no correction for unrelated ${other}`);
+  }
+  // A claim the checker tied to no figure gets guidance only.
+  assert.doesNotMatch(render([figure(july, 'reconciled')], [{ ...insufficient, evidence_ids: [] }]), /claim-wordings/);
+  // A previous snapshot may contain a different amount for the same figure.
+  assert.doesNotMatch(render([figure('run-0:1762278:2022-07:late_balance', 'reconciled')]), /claim-wordings|>Copy</);
+  const html = render([figure(july, 'reconciled')]);
+  assert.match(html, />Ask about this</);
+  assert.match(html, /In July 2022, loans more than 30 days late owed \$1,000\.00\./);
+  assert.equal((html.match(/>Copy</g) ?? []).length, 1);
 });

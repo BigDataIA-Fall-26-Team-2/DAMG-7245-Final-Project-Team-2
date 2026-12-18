@@ -140,3 +140,16 @@ export function currentFreshness(payload, poll) {
   if (!poll?.freshness || poll.snapshot_id !== payload.snapshot_id) return payload.freshness;
   return { ...payload.freshness, ...poll.freshness };
 }
+
+export function evidenceAmount(value, unit) {
+  const number = formatValue(value, unit);
+  return value != null && (unit === 'loans' || unit === 'count') ? number + ' loans' : number;
+}
+
+export function loanFileBreakdown(record) {
+  if (!record?.late_groups || !['late_count', 'late_balance'].includes(record.measure)) return [];
+  return Object.entries(record.late_groups).map(([range, group]) => ({
+    label: range + ' days past due',
+    value: record.measure === 'late_count' ? group.loans : group.balance,
+  }));
+}

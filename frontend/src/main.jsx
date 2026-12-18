@@ -10,8 +10,10 @@ import { AmeriCreditShare } from './americredit-share.jsx';
 import { LoanTape } from './loan-tape.jsx';
 import { AskData } from './ask.jsx';
 import { readClaimReport, storeClaimReport } from './ask-suggestions.js';
-import { FilingUpdates, useFilingUpdates } from './filing-updates.jsx';
+import { useFilingUpdates } from './filing-updates.jsx';
+import { MemoNotifications } from './inbox.jsx';
 import { DataStatus, MonthReview } from './month-review.jsx';
+import { SecFiles } from './sec-files.jsx';
 import './styles.css';
 
 function useApi(path, getToken, revision) {
@@ -61,7 +63,8 @@ function DemoApp() {
 }
 
 function Workspace({ account, theme, setTheme, signOut, getToken }) {
-  const [page, setPage] = useState(() => ['memo', 'ask'].includes(sessionStorage.getItem('rtl.workspace.page')) ? sessionStorage.getItem('rtl.workspace.page') : 'dashboard');
+  const canDownloadFiles = ['analyst', 'reviewer'].includes(account.roleId ?? account.name.toLowerCase());
+  const [page, setPage] = useState(() => ['memo', 'ask', ...(canDownloadFiles ? ['files'] : [])].includes(sessionStorage.getItem('rtl.workspace.page')) ? sessionStorage.getItem('rtl.workspace.page') : 'dashboard');
   useEffect(() => { sessionStorage.setItem('rtl.workspace.page', page); }, [page]);
   const [memoTarget, setMemoTarget] = useState(null);
   // The last Claim check feeds Ask the Data's suggested questions; "Ask about this" opens Ask with a
@@ -96,11 +99,18 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   return (
     <div className="workspace">
       <header className="workspace-bar">
-        <a className="workspace-brand" href={getToken ? "/" : "#home"} aria-label="Read the Loans home"><Brand /></a>
+        <a className="workspace-brand" href={getToken ? '/workspace' : '#workspace'} aria-label="Read the Loans, Trust dashboard"
+          onClick={(event) => {
+            event.preventDefault();
+            setSelection(null);
+            setPage('dashboard');
+            window.scrollTo(0, 0);
+          }}><Brand /></a>
         <nav aria-label="Workspace">
           <button type="button" aria-current={page === 'dashboard' ? 'page' : undefined} onClick={() => setPage('dashboard')}>Trust dashboard</button>
           <button type="button" aria-current={page === 'memo' ? 'page' : undefined} onClick={() => setPage('memo')}>Credit memo</button>
           <button type="button" aria-current={page === 'ask' ? 'page' : undefined} onClick={() => setPage('ask')}>Ask the Data</button>
+          {canDownloadFiles && <button type="button" aria-current={page === 'files' ? 'page' : undefined} onClick={() => setPage('files')}>SEC filings</button>}
         </nav>
         <div className="workspace-account-tools">
           {getToken && <MemoNotifications account={account} getToken={getToken}
@@ -110,7 +120,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
               setSelection(null);
               setPage('dashboard');
             }}
-            onOpen={(item) => { setMemoTarget(item); setPage('memo'); }} />}
+            onOpen={(item) => { setMemoTarget({ ...item, openedAt: Date.now() }); setPage('memo'); }} />}
           <AccountMenu account={account} onNavigate={setPage} signOut={signOut} />
         </div>
 
@@ -121,6 +131,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
           onClaimReport={rememberClaimReport} onAsk={askAbout}
           target={memoTarget} getToken={getToken} /> :
+        page === 'files' && canDownloadFiles ? <SecFiles getToken={getToken} /> :
         page === 'profile' && getToken ? <UserProfile routing="hash" /> :
         page !== 'dashboard' ? <AccountPage page={page} account={account} theme={theme}
           onTheme={setTheme} onBack={() => setPage('dashboard')} /> : <>
@@ -164,55 +175,21 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   );
 }
 
-function MemoNotifications({ account, getToken, onOpen, filings, onOpenFiling }) {
-  const [items, setItems] = useState([]);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    const refresh = () => readApi('/memo/notifications', undefined, getToken)
-      .then(rows => { if (active) { setItems(rows); setError(''); } })
-      .catch(failure => { if (active) setError(failure.message); });
-    refresh();
-    const timer = setInterval(refresh, 5000);
-    return () => { active = false; clearInterval(timer); };
-  }, [getToken]);
-  useEffect(() => {
-    if (account.roleId === 'reviewer') {
-      readApi('/memo/reviewers', undefined, getToken, { name: account.name })
-        .catch(failure => setError(failure.message));
-    }
-  }, [account.roleId, account.name, getToken]);
-  const unread = items.filter(item => !item.seen).length;
-  return <details className="memo-notifications">
-    <summary aria-label={`Inbox, ${unread} unread memos${filings?.events.length ? ", EDGAR updates available" : ""}`}>
-      {filings?.events.length ? "Inbox · EDGAR" : "Inbox"} {unread > 0 && <span className="memo-unread" aria-hidden="true">{unread}</span>}
-    </summary>
-    <div className="card memo-inbox"><strong>Notifications</strong>
-      {error && <p role="alert">{error}</p>}
-      {!items.length && !filings?.enabled && !error && <p>No notifications yet.</p>}
-      {filings?.enabled && <FilingUpdates data={filings} getToken={getToken}
-        canCheck={account.roleId === 'analyst'} onOpen={onOpenFiling} />}
-      {items.map(item => <button key={item.id} type="button" className="secondary" onClick={async (event) => {
-        try {
-          await readApi(`/memo/notifications/${item.id}/read`, undefined, getToken, {});
-          setItems(current => current.map(row => row.id === item.id ? { ...row, seen: true } : row));
-        } catch (failure) { setError(failure.message); }
-        event.target.closest('details')?.removeAttribute('open');
-        onOpen(item);
-      }}>{item.seen ? '' : 'Unread · '}{item.message} · Revision {item.revision}</button>)}
-    </div>
-  </details>;
-}
-
 function MemoPage({ account, measures, openEvidence, getToken, target, trust, period, onClaimReport, onAsk }) {
   const [selected, select] = useState(target?.memo_id || '');
   const [memos, setMemos] = useState([]);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
-  const request = useApi(getToken && selected ? (selected === 'legacy' ? '/memo' : '/memo/items/' + selected) : null, getToken);
+  // Every notification open reloads the memo, even the one already open with the same revision (a reviewer
+  // comment changes only its history). The last loaded copy stays on screen meanwhile, so unsaved edits survive.
+  const [reload, setReload] = useState(0);
+  const request = useApi(getToken && selected ? (selected === 'legacy' ? '/memo' : '/memo/items/' + selected) : null, getToken, reload);
+  const [loaded, setLoaded] = useState(null);
+  useEffect(() => { if (request?.data) setLoaded({ id: selected, data: request.data }); }, [request?.data, selected]);
+  const memoData = request?.data ?? (loaded?.id === selected ? loaded.data : null);
   const legacy = useApi(getToken ? '/memo' : null, getToken);
   const directory = useApi(getToken ? '/memo/reviewers' : null, getToken);
-  useEffect(() => { if (target) select(target.memo_id); }, [target]);
+  useEffect(() => { if (target) { select(target.memo_id); setReload((count) => count + 1); } }, [target]);
   useEffect(() => {
     if (!getToken) return;
     const controller = new AbortController();
@@ -223,8 +200,8 @@ function MemoPage({ account, measures, openEvidence, getToken, target, trust, pe
   if (!getToken) return <MemoWorkspace account={account} measures={measures} openEvidence={openEvidence} trust={trust} period={period}
     onClaimReport={onClaimReport} onAsk={onAsk} />;
   return <>
-    <div className="memo-actions memo-selector">
-      <label>Memo <select value={selected} onChange={event => select(event.target.value)}>
+    <div className="memo-selector">
+      <label>Memo<select value={selected} onChange={event => select(event.target.value)}>
         <option value="">Select a memo</option>
         {legacy?.data?.title && <option value="legacy">{legacy.data.title} (existing memo)</option>}
         {memos.map(item => <option key={item.id} value={item.id}>{item.title || 'Untitled memo'}</option>)}
@@ -239,10 +216,12 @@ function MemoPage({ account, measures, openEvidence, getToken, target, trust, pe
         finally { setCreating(false); }
       }}>New memo</button>}
     </div>
-    {(error || request?.error || directory?.error) && <p role="alert">{error || request?.error?.message || directory?.error?.message}</p>}
-    {selected && !request && <p role="status">Loading credit memo…</p>}
-    {request?.data && <MemoWorkspace key={selected} account={selected === 'legacy' ? { ...account, roleId: 'viewer' } : account} measures={measures}
-      openEvidence={openEvidence} initialMemo={request.data} getToken={getToken} reviewers={directory?.data ?? []} trust={trust} period={period}
+    {(error || directory?.error) && <p role="alert">{error || directory?.error?.message}</p>}
+    {request?.error && <p role="alert">Could not load the memo: {request.error.message}{' '}
+      <button type="button" className="secondary" onClick={() => setReload((count) => count + 1)}>Retry</button></p>}
+    {selected && !memoData && !request?.error && <p role="status">Loading credit memo…</p>}
+    {memoData && <MemoWorkspace key={selected} account={selected === 'legacy' ? { ...account, roleId: 'viewer' } : account} measures={measures}
+      openEvidence={openEvidence} initialMemo={memoData} getToken={getToken} reviewers={directory?.data ?? []} trust={trust} period={period}
       onClaimReport={onClaimReport} onAsk={onAsk}
       requestedRevision={target?.memo_id === selected ? target.revision : undefined}
       onUpdate={memo => setMemos(items => items.map(item => item.id === memo.id ? memo : item))} />}
