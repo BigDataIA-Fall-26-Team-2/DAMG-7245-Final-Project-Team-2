@@ -88,6 +88,43 @@ A failed replacement attempts to restore the
 previous deployment. A failed initial deployment removes the containers and
 preserves named volumes. The GitHub job reports the SSM command ID and status.
 
+## Web and API logs in CloudWatch
+
+To opt in on EC2, create the log groups `/read-the-loans/production/web` and
+`/read-the-loans/production/api` in `us-east-1` and set retention to 14 days.
+Grant the EC2 instance role `logs:CreateLogStream` and `logs:PutLogEvents` on
+these groups' log streams only. For account `396608783247`, the two resources
+are:
+
+```text
+arn:aws:logs:us-east-1:396608783247:log-group:/read-the-loans/production/web:log-stream:*
+arn:aws:logs:us-east-1:396608783247:log-group:/read-the-loans/production/api:log-stream:*
+```
+
+After those prerequisites, stage the service entries in
+`deploy/compose.cloudwatch.yaml` in `/opt/read-the-loans/compose.override.yaml`.
+If the host already has an override, back it up and merge the two `logging`
+entries into its existing `services` mapping so the pipeline scratch mount
+remains configured. Run `sudo docker compose config --quiet` from the deployment
+directory. The next rollout recreates web and API with the logging driver.
+If the new log driver prevents the rollout, restore the previous override and
+re-run the rollout. Docker uses the instance profile and a separate
+stream per container. The bounded non-blocking buffer can drop logs if it fills.
+This ships existing container stdout and stderr. The web service ships Caddy
+operational logs and the API ships its process logs.
+
+After rollout, verify that both groups have fresh streams. Load the public app
+and call `/api/health`, then look for an API request and fresh container startup
+logs. Check the daemon journal if delivery fails. The pipeline alarm and timers
+use their existing configuration.
+
+Local Compose uses its default driver. To validate only the production
+configuration without sending logs to AWS:
+
+```sh
+docker compose -f compose.yaml -f deploy/compose.cloudwatch.yaml config --quiet
+```
+
 ## Daily data pipeline
 
 The `pipeline` service in `compose.yaml` runs the daily job (#57). `docker compose up`
