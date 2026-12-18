@@ -111,23 +111,51 @@ def split_sentences(text: str) -> list[str]:
 
 
 # Measures a sentence names (PR #78 review). check_claim reads one measure per sentence, so a sentence
-# naming two ("the late loan count and late balance both fell") must not get a verdict for one of them.
-# "share of the pool balance" and "balance as a share of the pool" name only the share.
+# naming two ("the late loan count and the amount owed both fell") must not get a verdict for one of
+# them. The measure words are agent/rules.py's own patterns (rules.COUNT, BALANCE, SHARE, PERCENT, POOL),
+# so the two cannot drift apart; only the context around them is handled here:
+# - "share of the pool balance", "balance as a share of the pool" and "5.9794% of the pool balance"
+#   name only the share;
+# - values follow rules.py's order: a dollar value names the balance unless a share word or the pool
+#   balance is present, a percent value names the share unless a balance word is present ("the late
+#   balance rose 3%");
+# - "number of", "count" and "how many" always name the count. A bare "loans" (also "accounts",
+#   "borrowers", "delinquencies", which rules.py does not list) names the count only when "and",
+#   "while", "but", "as well as" or a comma joins it to another measure: "late loans and their balance
+#   both fell" is two measures, "late loans owed $14,018,770.88" and "the balance of late loans" are one;
+# - a dollar value next to a plain number ("1,335, or $14,018,770.88") is a count and a balance. Months,
+#   days-late phrases, years and the trust series are removed first, as rules.py does.
 _SHARE_OF_BALANCE = re.compile(r"\b(?:share|percent(?:age)?|portion|proportion)\s+of\s+(?:the\s+)?(?:\w+\s+){0,2}balances?\b"
-                               r"|\bbalances?\s+as\s+an?\s+(?:share|percent(?:age)?|portion|proportion)\b", re.I)
-_NAMED_MEASURES = {
-    "late_count": re.compile(r"\bnumber of\b|\bcounts?\b|\bhow many\b", re.I),
-    "late_balance": re.compile(r"(?<!pool )\bbalances?\b", re.I),
-    "late_share": re.compile(r"\bshare\b|\brate\b", re.I),
-    "pool_balance": re.compile(r"\bpool balances?\b", re.I),
-}
+                               r"|\bbalances?\s+as\s+an?\s+(?:share|percent(?:age)?|portion|proportion)\b"
+                               r"|(?:%|\bpercent\b)\s+of\s+(?:the\s+|its\s+)?(?:\w+\s+)?pool\s+balances?\b", re.I)
+_WEAK_COUNT = re.compile(r"\b(?:loans|accounts|borrowers|delinquencies)\b", re.I)
+_JOINED = re.compile(r"\band\b|\bwhile\b|\bbut\b|\bwhereas\b|\bas well as\b|,", re.I)
+MEASURE_ORDER = ["late_count", "late_balance", "late_share", "pool_balance"]
 
 
 def named_measures(sentence: str) -> list[str]:
     """The measures a sentence names, in a fixed order. Used to send a sentence naming two or more to
     manual review; check_claim itself (and so the evaluation) does not use it."""
     text = _SHARE_OF_BALANCE.sub(" share ", sentence)
-    return [measure for measure, pattern in _NAMED_MEASURES.items() if pattern.search(text)]
+    found = {"pool_balance"} if rules.POOL.search(text) else set()
+    text = rules.YEAR.sub(r"\1 ", rules.DAYS.sub(" ", rules.MONTH.sub(" ", rules.TRUST.sub(" ", rules.POOL.sub(" ", text)))))
+    values = list(rules.NUMBER.finditer(text))
+    words = rules.NUMBER.sub(lambda m: " " * len(m[0]), text)          # same positions, values blanked
+    balance = [m for m in rules.BALANCE.finditer(words) if m[0] != "$"]
+    share = list(rules.SHARE.finditer(words)) + list(rules.PERCENT.finditer(words))
+    balance += [m for m in values if m["usd"]] if not share and "pool_balance" not in found else []
+    share += [m for m in values if m["pct"]] if not balance else []
+    strong = [m for m in rules.COUNT.finditer(words) if m[0].lower() != "loans"]
+    weak = list(_WEAK_COUNT.finditer(words))
+    others = balance + share
+    if strong or (weak and (not others or any(_JOINED.search(words[min(c.end(), o.end()):max(c.start(), o.start())])
+                                              for c in weak for o in others))):
+        found.add("late_count")
+    found |= {"late_balance"} if balance else set()
+    found |= {"late_share"} if share else set()
+    if any(m["usd"] for m in values) and any(not m["usd"] and not m["pct"] for m in values):
+        found |= {"late_count", "late_balance"}
+    return [m for m in MEASURE_ORDER if m in found]
 
 
 def memo_context(cik: str, full_name: str, period: str) -> MemoContext:

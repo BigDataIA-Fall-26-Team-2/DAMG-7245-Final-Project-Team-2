@@ -314,18 +314,94 @@ def test_memo_context_needs_a_series():
         memo_context("1", "Example Auto Trust", "2022-07")
 
 
+# ---------- named_measures (PR #78 review): sentences naming more than one measure ----------
+
+# Lokesh's two sentences (second review): rules.py reads "amount", "owed" and "dollar" as balance words.
+@pytest.mark.parametrize("sentence", [
+    "The late loan count and the amount owed both fell in July 2022.",
+    "The number of late loans and the late dollar amount both fell in July 2022.",
+])
+def test_named_measures_finds_count_and_balance_in_the_review_sentences(sentence):
+    from agent.check import named_measures
+    assert named_measures(sentence) == ["late_count", "late_balance"]
+
+
 @pytest.mark.parametrize("sentence, measures", [
     ("The late loan count and late balance both fell in July 2022.", ["late_count", "late_balance"]),
     ("The number of late loans rose and the late share fell.", ["late_count", "late_share"]),
     ("The late balance fell while the pool balance rose.", ["late_balance", "pool_balance"]),
-    # One measure, however it is worded.
-    ("The late balance fell in July 2022.", ["late_balance"]),
-    ("The late loan count fell in July 2022.", ["late_count"]),
+    ("Delinquent accounts and the delinquent amount both fell in July 2022.", ["late_count", "late_balance"]),
+    ("Late loans and the late share both fell in July 2022.", ["late_count", "late_share"]),
+    ("The late balance and late rate both fell in July 2022.", ["late_balance", "late_share"]),
+    ("Late loans fell while the late percentage rose in July 2022.", ["late_count", "late_share"]),
+    ("Late loans and their balance both fell in July 2022.", ["late_count", "late_balance"]),
+    ("More loans were late but they owed less in July 2022.", ["late_count", "late_balance"]),
+    ("Fewer borrowers were late and they owed less in July 2022.", ["late_count", "late_balance"]),
+    ("Delinquencies and the dollars past due both fell in July 2022.", ["late_count", "late_balance"]),
+    ("How many loans were late, and how much did they owe, in July 2022?", ["late_count", "late_balance"]),
+    ("Late loans totalled 1,335, or $14,018,770.88, in July 2022.", ["late_count", "late_balance"]),
+    # One measure, however it is worded (single-share control: "share of the pool balance").
     ("The share of the pool balance that was late increased by 0.2196 percentage points.", ["late_share"]),
     ("The late balance as a share of the pool rose.", ["late_share"]),
     ("The late share of the ending pool balance rose.", ["late_share"]),
-    ("Late loans rose in July 2022.", []),
+    ("Late loans made up 5.9794% of the pool balance in July.", ["late_share"]),
+    ("The late balance fell in July 2022.", ["late_balance"]),
+    ("The late balance rose 3% in July 2022.", ["late_balance"]),
+    ("The late balance of loans fell in July 2022.", ["late_balance"]),
+    ("The amount owed on late loans fell in July 2022.", ["late_balance"]),
+    ("Late loans owed $14,018,770.88 in June and July 2022.", ["late_balance"]),
+    ("Loans 31 to 60 days late owed $8,500,588.72 in July.", ["late_balance"]),
+    ("The late balance fell from $14,433,950.26 in June 2022 to $14,018,770.88 in July 2022.", ["late_balance"]),
+    ("The late loan count fell in July 2022.", ["late_count"]),
+    ("CarMax 2019-1 late loans rose to 1,335 in July 2022.", ["late_count"]),
+    ("The pool balance ended July at $234,449,903.54.", ["pool_balance"]),
 ])
 def test_named_measures(sentence, measures):
     from agent.check import named_measures
     assert named_measures(sentence) == measures
+
+
+def test_no_claim_set_sentence_is_read_as_naming_two_measures():
+    """Every sentence in the claim set names one measure, so none would be sent to manual review."""
+    from agent.check import named_measures
+    with open("validation/samples/claim_set.json") as f:
+        claims = json.load(f)
+    assert len(claims) == 60
+    assert [c["text"] for c in claims if len(named_measures(c["text"])) > 1] == []
+
+
+# Every word agent/rules.py maps to a measure, in a sentence the rules read as that measure.
+RULE_PHRASES = {
+    "late_count": ["The number of late loans fell in July 2022.", "The late loan count fell in July 2022.",
+                   "How many loans were late fell in July 2022.", "Late loans fell in July 2022."],
+    "late_balance": ["The late balance fell in July 2022.", "Late balances fell in July 2022.",
+                     "Late dollars fell in July 2022.", "The late dollar figure fell in July 2022.",
+                     "Late borrowers owe less in July 2022.", "The sum owed by late borrowers fell in July 2022.",
+                     "The late amount fell in July 2022.", "Late loans fell to $14,018,770.88 in July 2022."],
+    "late_share": ["The late share fell in July 2022.", "The late rate fell in July 2022.",
+                   "The late part of the pool fell in July 2022.", "The late part of its pool fell in July 2022.",
+                   "Late loans fell to 5.9794% in July 2022.", "The late percent fell in July 2022.",
+                   "The late percentage fell in July 2022."],
+}
+# The rules.py patterns the phrases above cover. If a word is added there, this fails until a phrase is added.
+RULE_PATTERNS = {
+    "COUNT": r"\b(number of|count|how many|loans)\b",
+    "BALANCE": r"\b(balances?|dollars?|owed?|amount)\b|\$",
+    "SHARE": r"\b(share|rate)\b|\bof (?:the |its )?pool\b",
+    "PERCENT": r"%|\bpercent\w*",
+    "POOL": r"\bpool balance\b",
+}
+
+
+def test_named_measures_uses_the_rules_measure_words():
+    from agent import rules
+    assert {name: getattr(rules, name).pattern for name in RULE_PATTERNS} == RULE_PATTERNS, \
+        "agent/rules.py measure words changed: add a phrase for each new word to RULE_PHRASES"
+
+
+@pytest.mark.parametrize("measure, sentence", [(m, s) for m, ss in RULE_PHRASES.items() for s in ss])
+def test_every_phrase_the_rules_map_to_a_measure_is_found_by_named_measures(measure, sentence):
+    from agent import rules
+    from agent.check import named_measures
+    assert rules.read(sentence, CTX).measure == measure
+    assert named_measures(sentence) == [measure]

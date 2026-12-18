@@ -321,3 +321,31 @@ def test_a_sentence_naming_two_measures_gets_no_verdict_and_the_split_version_ge
                      ("The late balance fell in July 2022.", "supported", BALANCE_FELL)]
     assert control == [("The late balance fell in July 2022.", "supported", BALANCE_FELL)]
     assert share[0][1] == "supported"
+
+
+SPLIT_GUIDANCE = ("This sentence makes claims about more than one measure (Loans over 30 days late and "
+                  "Balance over 30 days late). Split it into one sentence per measure so each can be checked.")
+
+
+@pytest.mark.parametrize("sentence", [
+    "The late loan count and the amount owed both fell in July 2022.",
+    "The number of late loans and the late dollar amount both fell in July 2022.",
+])
+def test_count_and_balance_named_with_amount_owed_or_dollar_words_get_no_verdict(complete_app, monkeypatch, sentence):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-a-real-key")
+    monkeypatch.setattr(claims_api, "AnthropicModel", lambda: pytest.fail("the model must not be called"))
+    signed_in(complete_app, "analyst")          # the model would be allowed here, so not calling it is the guard's doing
+    with TestClient(complete_app) as client:
+        r = client.post("/memo/check", json=body(sentence))
+    assert r.status_code == 200
+    (claim,) = r.json()["claims"]
+    assert (claim["sentence"], claim["verdict"], claim["manual_review"], claim["source"], claim["evidence_ids"]) == \
+        (sentence, "insufficient_evidence", True, "none", [])
+    assert claim["reason"] == SPLIT_GUIDANCE
+
+
+def test_split_count_and_balance_sentences_each_get_their_own_verdict(complete_app):
+    with TestClient(complete_app) as client:
+        got = results(client, "The late loan count fell in July 2022. The late balance fell in July 2022.")
+    assert got == [("The late loan count fell in July 2022.", "contradicted", COUNT_ROSE),
+                   ("The late balance fell in July 2022.", "supported", BALANCE_FELL)]
