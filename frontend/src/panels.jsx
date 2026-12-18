@@ -225,7 +225,7 @@ export function EvidencePanel({ request, close, getToken }) {
     {!request && <p role="status">Loading evidence…</p>}
     {request?.error && <p role="alert">{request.error.message}</p>}
     {detail && <div className="trace-layout">
-      <section aria-label="Figure and inputs">
+      <section className="trace-summary" aria-label="Figure and inputs">
         <dl className="trace-values">
           <div><dt>Calculated</dt><dd>{evidenceAmount(detail.calculated_value, detail.unit)}</dd></div>
           <div><dt>Reported</dt><dd>{evidenceAmount(detail.reported_value, detail.unit)}</dd></div>

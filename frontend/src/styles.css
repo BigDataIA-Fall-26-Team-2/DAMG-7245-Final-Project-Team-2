@@ -193,10 +193,12 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .trace-figure{justify-self:start;border-radius:5px;padding:4px 8px!important}
 .trace-figure[aria-pressed="true"]{background:#ffe782;color:#3b2600}
 
-.trace-values{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.trace-summary{min-width:0;container-type:inline-size}
+.trace-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
+@container (max-width:24rem){.trace-values{grid-template-columns:minmax(0,1fr)}}
 .trace-values div,.trace-fraction{border:1px solid #9baec1;border-radius:8px;padding:10px}
 .trace-values dt,.trace-fraction span{font-size:.79rem;font-weight:650}
-.trace-values dd{font-size:clamp(1rem,2vw,1.45rem);font-weight:750;margin:4px 0 0}
+.trace-values dd{font-size:clamp(1rem,2vw,1.45rem);font-weight:750;margin:4px 0 0;overflow-wrap:anywhere}
 .trend-calculated .trend-basis-note{margin:8px 0 0;padding:8px 11px;border-left:3px solid #7451ac;background:#f2ecfb;color:#4b317b;font-size:.82rem;border-radius:0 6px 6px 0}
 .trend-calculated .bar{background:#7451ac}
 .trend-calculated .trend-row > .figure{color:#593c91}
