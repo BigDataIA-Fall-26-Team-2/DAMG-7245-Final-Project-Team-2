@@ -56,18 +56,19 @@ export function evidenceLabel(id) {
 }
 
 export function useClaimCheck(getToken) {
-  const [state, setState] = useState({ busy: false, error: '', report: null, text: null });
+  const [state, setState] = useState({ busy: false, error: '', report: null, text: null, basis: null });
   const active = useRef(null);
   useEffect(() => () => active.current?.abort(), []);
 
-  async function run(text, trust, period) {
+  // basis says where the trust came from: 'memo' (the attached figures) or 'dashboard' (the default).
+  async function run(text, trust, period, basis = { source: 'dashboard', mixed: false }) {
     if (active.current) return;
     const controller = new AbortController();
     active.current = controller;
     setState((current) => ({ ...current, busy: true, error: '' }));
     try {
       const report = await readApi('/memo/check', controller.signal, getToken, { text, cik: trust.trust_id, period });
-      if (!controller.signal.aborted) setState({ busy: false, error: '', report, text });
+      if (!controller.signal.aborted) setState({ busy: false, error: '', report, text, basis });
     } catch (failure) {
       if (!controller.signal.aborted) setState((current) => ({ ...current, busy: false, error: failure.message }));
     } finally {
@@ -81,12 +82,12 @@ export function useClaimCheck(getToken) {
 // longer (20,000 characters); only checking is unavailable, and nothing is cut off (PR #78 review).
 export const MAX_CHECK_CHARS = 5000;
 
-export function CheckClaimsButton({ check, run, text, trust, period, disabled }) {
+export function CheckClaimsButton({ check, run, text, trust, period, basis, disabled }) {
   const length = text.trim().length;
   const tooLong = length > MAX_CHECK_CHARS;
   return <>
     <button type="button" className="secondary" disabled={disabled || check.busy || !length || tooLong || !trust || !period}
-      onClick={() => run(text, trust, period)}>{check.busy ? 'Checking claims…' : 'Check claims'}</button>
+      onClick={() => run(text, trust, period, basis)}>{check.busy ? 'Checking claims…' : 'Check claims'}</button>
     {!trust && <span className="muted">Choose a trust on the Trust dashboard to check claims.</span>}
     {tooLong && <span className="muted" role="status">Check claims works on up to {MAX_CHECK_CHARS.toLocaleString('en-US')} characters;
       this memo has {length.toLocaleString('en-US')}. Shorten it to check it.</span>}
@@ -101,15 +102,16 @@ export function ClaimCheckCard({ check, currentText, openEvidence }) {
     <p className="muted">Advice only. The checker never changes or approves the memo. A reviewer approves memo claims.</p>
     {check.busy && <p role="status">Checking the memo’s claims against the filing evidence…</p>}
     {check.error && <p role="alert">{check.error}</p>}
-    {report && <ClaimResults report={report} stale={currentText !== check.text} openEvidence={openEvidence} />}
+    {report && <ClaimResults report={report} basis={check.basis} stale={currentText !== check.text} openEvidence={openEvidence} />}
   </section>;
 }
 
-export function ClaimResults({ report, stale, openEvidence }) {
+export function ClaimResults({ report, basis, stale, openEvidence }) {
   return <div aria-live="polite">
     {report.claims.length > 0 && <p><strong>{claimSummary(report.claims)}</strong></p>}
-    <p>Trust: {report.context.trust} (selected on the Trust dashboard)<br />
+    <p>Trust: {report.context.trust} ({basis?.source === 'memo' ? 'from the memo’s attached figures' : 'selected on the Trust dashboard'})<br />
       Month: from each sentence ({monthLabel(report.context.period)} if a sentence names no month)</p>
+    {basis?.mixed && <p className="muted">Some attached figures are from another trust. Every sentence was checked against {report.context.trust}.</p>}
     {stale && <p className="muted">The memo changed since this check. Check again to update the verdicts.</p>}
     {report.mode === 'rules_only' && <p className="muted">Rules only: sentences the rules cannot read need manual review.</p>}
     {report.not_checked > 0 && <p className="muted">{report.not_checked} sentence{report.not_checked === 1 ? '' : 's'} reached the model limit for one check and need manual review.</p>}

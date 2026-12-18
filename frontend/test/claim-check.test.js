@@ -126,3 +126,48 @@ test('a memo over the check limit can still be saved', async () => {
   assert.equal(saveButton(long), saveButton(short), 'Save draft does not depend on the check limit');
   assert.match(long, new RegExp('>' + 'a'.repeat(5001) + '</textarea>'), 'the memo text is not cut off');
 });
+
+test('the card says when the trust came from the memo’s attached figures', () => {
+  const checked = { busy: false, error: '', text: 'memo', report: report([claim({ sentence: 'x', verdict: 'supported' })]) };
+  assert.match(card({ ...checked, basis: { source: 'memo', mixed: false } }),
+    /Trust: CarMax 2019-1 \(from the memo’s attached figures\)<br\/>/);
+  assert.doesNotMatch(card({ ...checked, basis: { source: 'memo', mixed: false } }), /another trust/);
+  assert.match(card({ ...checked, basis: { source: 'memo', mixed: true } }),
+    /Some attached figures are from another trust\. Every sentence was checked against CarMax 2019-1\./);
+  assert.match(card({ ...checked, basis: { source: 'dashboard', mixed: false } }), /\(selected on the Trust dashboard\)/);
+});
+
+test('Check claims sends the trust, month and basis it was given', () => {
+  const calls = [];
+  const trust = { trust_id: '1762278', name: 'CarMax Auto Owner Trust 2019-1' };
+  const basis = { source: 'memo', mixed: false };
+  const tree = mod.CheckClaimsButton({ check: { busy: false }, run: (...args) => calls.push(args),
+    text: 'The late balance fell.', trust, period: '2022-07', basis });
+  const button = React.Children.toArray(tree.props.children).find((item) => item.type === 'button');
+  button.props.onClick();
+  assert.deepEqual(calls, [['The late balance fell.', trust, '2022-07', basis]]);
+});
+
+test('a reopened memo is checked against its own trust while the dashboard shows another', async () => {
+  const { MemoWorkspace } = await server.ssrLoadModule('/src/memo.jsx');
+  const carmax = { trust_id: '1762278', name: 'CarMax Auto Owner Trust 2019-1', periods: ['2022-06', '2022-07'] };
+  const ally = { trust_id: '1763799', name: 'Ally Auto Receivables Trust 2019-1', periods: ['2022-10'] };
+  const memo = { id: 'm1', title: 'Memo', text: 'The late share rose in July 2022.', revision: 1, status: 'draft', history: [],
+    reviewers: [], approvals: [], citations: [{ id: '1762278:2022-07:late_share', measure: 'late_share', period: '2022-07',
+      value: 5.9794, unit: 'percent', status: 'reconciled' }] };
+  const render = (props) => renderToStaticMarkup(React.createElement(MemoWorkspace, {
+    account: { name: 'Analyst', roleId: 'analyst' }, measures: [], openEvidence: noOpen, initialMemo: memo,
+    getToken: async () => 'token', trusts: [ally, carmax], onUseTrust: () => {}, ...props }));
+  const checkButton = (html) => html.match(/<button[^>]*>Check claims<\/button>/)[0];
+  const analyst = render({ trust: ally, period: '2022-10' });
+  assert.match(analyst, /The attached figures are from CarMax Auto Owner Trust 2019-1\. The Trust dashboard shows Ally Auto Receivables Trust 2019-1\./);
+  assert.match(analyst, />Use CarMax Auto Owner Trust 2019-1<\/button>/);
+  assert.match(analyst, /Choose a figure from Ally Auto Receivables Trust 2019-1/);
+  assert.doesNotMatch(checkButton(analyst), /disabled/);
+  assert.doesNotMatch(render({ trust: carmax, period: '2022-07' }), /The attached figures are from/, 'no note when they match');
+  assert.doesNotMatch(checkButton(render({ trust: undefined, period: undefined })), /disabled/, 'checkable before the trust list loads');
+  const reviewer = render({ trust: ally, period: '2022-10', account: { name: 'Reviewer', roleId: 'reviewer', userId: 'r1' },
+    initialMemo: { ...memo, status: 'submitted', reviewers: ['r1'] } });
+  assert.doesNotMatch(reviewer, /The attached figures are from|>Use /, 'a reviewer cannot attach figures, so no switch');
+  assert.doesNotMatch(checkButton(reviewer), /disabled/);
+});

@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { formatValue, monthLabel, names, readApi, saveDownload, statuses } from './evidence.js';
-import { emptyMemo, memoKey, moveMemo, saveDraft } from './memo-state.js';
+import { claimCheckTarget, emptyMemo, memoKey, moveMemo, saveDraft } from './memo-state.js';
 import { CheckClaimsButton, ClaimCheckCard, useClaimCheck } from './claim-check.jsx';
 
 const labels = { draft: 'Draft', submitted: 'Awaiting review', returned: 'Changes requested', approved: 'Approved', withdrawn: 'Withdrawn' };
 
-export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision, trust, period }) {
+export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision, trust, period, trusts, onUseTrust }) {
   const [memo, setMemo] = useState(() => {
     if (initialMemo) return initialMemo;
     try { return JSON.parse(localStorage.getItem(memoKey)) ?? emptyMemo; }
@@ -30,7 +30,11 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
     ? memo.history.findLast(event => event.revision === requestedRevision) : null;
   const citations = analyst ? draft.citations : memo.citations;
   const checkText = analyst ? draft.text : memo.text;
-  const checkButton = <CheckClaimsButton check={claimCheck} run={runClaimCheck} text={checkText} trust={trust} period={period} disabled={busy} />;
+  // A memo with figures is checked against their trust, not whatever the Trust dashboard shows now.
+  const target = claimCheckTarget({ citations, trust, period, trusts });
+  const otherTrust = target?.basis === 'memo' && trust && trust.trust_id !== target.trust.trust_id;
+  const checkButton = <CheckClaimsButton check={claimCheck} run={runClaimCheck} text={checkText} trust={target?.trust}
+    period={target?.period} basis={target && { source: target.basis, mixed: target.mixed }} disabled={busy} />;
   const available = (measures ?? []).filter((row) => !citations.some((item) => item.id === row.evidence_id));
 
   function persist(next) {
@@ -181,8 +185,13 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
       </section>
       <section className="card memo-evidence" aria-labelledby="memo-evidence">
         <h2 id="memo-evidence">Filing evidence</h2>
+        {analyst && !(memo.id && submitted) && otherTrust && <p className="muted" role="status">
+          The attached figures are from {target.trust.name}. The Trust dashboard shows {trust.name}.
+          {onUseTrust && <> <button type="button" className="secondary" disabled={busy}
+            onClick={() => onUseTrust(target.trust.trust_id, target.period)}>Use {target.trust.name}</button></>}
+        </p>}
         {analyst && !(memo.id && submitted) && <div className="memo-picker">
-          <label>Choose a figure from the selected trust<select disabled={busy} value={chosen} onChange={(event) => setChosen(event.target.value)}>
+          <label>Choose a figure from {trust?.name ?? 'the selected trust'}<select disabled={busy} value={chosen} onChange={(event) => setChosen(event.target.value)}>
             <option value="">{available.length ? 'Select a figure' : 'No additional figures available'}</option>
             {available.map((row) => <option key={row.evidence_id} value={row.evidence_id}>
               {monthLabel(row.period)} · {names[row.measure]}
