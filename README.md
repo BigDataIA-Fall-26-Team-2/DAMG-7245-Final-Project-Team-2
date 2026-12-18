@@ -2,6 +2,8 @@
 
 [Revised proposal video](https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQAhTZUE2UQISp728cDzeKvDAaTJLojqxqwsz2kklNn641M?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=Ringoa)
 
+[Final demo video](https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQD4VB_eeZY7SaMj_JGvxRGUARJzSWIlQOvqHslWuln16v0?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=VEcxAO)
+
 Final Codelab: https://bigdataia-fall-26-team-2.github.io/DAMG-7245-Final-Project-Team-2/read-the-loans-final/
 
 ## Team and attestation
@@ -797,3 +799,13 @@ Use the CarMax certificates below to reproduce the worked example. The practitio
 **Technical documentation:** [Parquet](https://parquet.apache.org/docs/) · [PyArrow](https://arrow.apache.org/docs/python/) · [DuckDB](https://duckdb.org/docs/) · [Amazon EC2](https://docs.aws.amazon.com/ec2/) · [Amazon S3](https://docs.aws.amazon.com/s3/) · [AWS Glue](https://docs.aws.amazon.com/glue/) · [Amazon Athena](https://docs.aws.amazon.com/athena/) · [AWS IAM](https://docs.aws.amazon.com/iam/) · [Amazon CloudWatch](https://docs.aws.amazon.com/cloudwatch/) · [systemd timers](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html) · [FastAPI](https://fastapi.tiangolo.com/) · [React](https://react.dev/) · [python-docx](https://python-docx.readthedocs.io/) · [LiteLLM](https://docs.litellm.ai/) · [Pydantic](https://docs.pydantic.dev/) · [sqlglot](https://sqlglot.com/sqlglot.html) · [Chroma](https://docs.trychroma.com/) · [Docker Compose](https://docs.docker.com/compose/) · [GitHub Actions](https://docs.github.com/en/actions) · [GitHub Actions OIDC with AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) · [pytest](https://docs.pytest.org/) · [GitHub Pages](https://pages.github.com/)
 
 **Team documents:** [Proof-of-concept notebook](notebooks/proof_of_concept.ipynb) · [Validation specification](docs/validation_spec.md) · [Notebook review, December 4](docs/notebook_review_2026_12_04.md) · [Deployment decision](docs/deployment_decision.md)
+
+## TA demo accounts
+
+Open the [live app](https://app.readtheloans.me/) and select **Sign in**. Use email and password with the account for the role you want to test. Request the demo passwords through the private course submission channel.
+
+| Role | Sign-in email | What to test |
+| --- | --- | --- |
+| Analyst | `nandavarapu.s+analyst@northeastern.edu` | Explore trust evidence and submit a credit memo for review. |
+| Reviewer | `nandavarapu.s+reviewer@northeastern.edu` | Open an assigned memo, review evidence, and approve or request changes. |
+| Viewer | `nandavarapu.s+viewer@northeastern.edu` | Browse trust evidence and read approved memos. |
