@@ -23,8 +23,11 @@ def publication(tmp_path, evidence_records, monkeypatch):
     monkeypatch.delenv("CLERK_AUTHORIZED_PARTIES", raising=False)
     monkeypatch.delenv("RTL_LANTERN_SNAPSHOT_S3", raising=False)
     monkeypatch.setenv("RTL_LANTERN_SNAPSHOT_DIR", str(tmp_path))
-    records = [r.model_copy(update={"run_id": "test-run", "checked_at": "2026-12-14T00:00:00+00:00"})
-               for r in evidence_records]
+    records = [r.model_copy(update={
+        "run_id": "test-run", "checked_at": "2026-12-14T00:00:00+00:00",
+        "report_url": "https://www.sec.gov/fixture-report.htm" if r.report_url else None,
+        "loan_url": "https://www.sec.gov/fixture-loans.xml" if r.loan_url else None,
+    }) for r in evidence_records]
     # A report-only demo number must never be promoted by the adapter.
     records[0] = EvidenceRecord(**{**records[0].model_dump(), "status": "reported", "reason_code": "REPORTED_ONLY",
                                   "computed_value": None, "difference": None, "reason": "Report only, not verified"})
@@ -134,17 +137,24 @@ def test_s3_loads_once_and_closes_bodies(publication, monkeypatch):
     monkeypatch.setenv('RTL_LANTERN_SNAPSHOT_S3', 's3://bucket/prefix/')
     client = s3_client(monkeypatch)
     bodies = []
+    first_upload = datetime(2026, 12, 14, 1, tzinfo=timezone.utc)
+    last_upload = first_upload + timedelta(minutes=1)
     with Stubber(client) as stub:
         stub.add_client_error('get_object', service_error_code='NoSuchKey',
                               expected_params={'Bucket': 'bucket', 'Key': 'prefix/current.txt'})
-        for name in ['evidence.parquet', 'evidence_months.parquet']:
+        for name, uploaded in [('evidence.parquet', first_upload), ('evidence_months.parquet', last_upload)]:
             data = (path / name).read_bytes()
             body = StreamingBody(BytesIO(data), len(data)); bodies.append(body)
-            stub.add_response('get_object', {'Body': body}, {'Bucket': 'bucket', 'Key': 'prefix/' + name})
+            stub.add_response('get_object', {'Body': body, 'LastModified': uploaded}, {'Bucket': 'bucket', 'Key': 'prefix/' + name})
         with TestClient(create_app()) as api:
             assert api.get('/trusts').status_code == 200
             assert api.get('/evidence/1762278:2022-07:late_count').json()['status'] == 'reconciled'
             assert api.get('/health').status_code == 200
+            payload = api.get('/dashboard/trusts/1762278/measures').json()
+            assert datetime.fromisoformat(payload['published_at']) == last_upload
+            assert payload['freshness']['checked_at'] != payload['published_at']
+            assert datetime.fromisoformat(payload['loaded_at']).utcoffset() == timedelta(0)
+            assert api.get('/dashboard/trusts/1762278/measures').json()['loaded_at'] == payload['loaded_at']
         stub.assert_no_pending_responses()
     assert all(body._raw_stream.closed for body in bodies)
 
