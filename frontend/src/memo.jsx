@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { formatValue, monthLabel, names, readApi, saveDownload, statuses } from './evidence.js';
 import { emptyMemo, memoKey, moveMemo, saveDraft } from './memo-state.js';
+import { CheckClaimsButton, ClaimCheckCard, useClaimCheck } from './claim-check.jsx';
 
 const labels = { draft: 'Draft', submitted: 'Awaiting review', returned: 'Changes requested', approved: 'Approved', withdrawn: 'Withdrawn' };
 
-export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision }) {
+export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision, trust, period }) {
   const [memo, setMemo] = useState(() => {
     if (initialMemo) return initialMemo;
     try { return JSON.parse(localStorage.getItem(memoKey)) ?? emptyMemo; }
@@ -18,6 +19,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [claimCheck, runClaimCheck] = useClaimCheck(getToken);
   const analyst = (account.roleId ?? account.name.toLowerCase()) === 'analyst';
   const reviewer = (account.roleId ?? account.name.toLowerCase()) === 'reviewer';
   const dirty = saveDraft(memo, draft) !== memo;
@@ -27,6 +29,8 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
   const historical = requestedRevision && requestedRevision !== memo.revision
     ? memo.history.findLast(event => event.revision === requestedRevision) : null;
   const citations = analyst ? draft.citations : memo.citations;
+  const checkText = analyst ? draft.text : memo.text;
+  const checkButton = <CheckClaimsButton check={claimCheck} run={runClaimCheck} text={checkText} trust={trust} period={period} disabled={busy} />;
   const available = (measures ?? []).filter((row) => !citations.some((item) => item.id === row.evidence_id));
 
   function persist(next) {
@@ -146,6 +150,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
           <div className="memo-actions">
             {memo.id && submitted && <button className="secondary" disabled={busy}
               onClick={() => runAction('withdraw')}>Withdraw submission</button>}
+            {checkButton}
             <button className="secondary" disabled={busy || !dirty || (memo.id && submitted)} onClick={() => runAction('save')}>Save draft</button>
             <button className="primary" disabled={busy || !draft.title.trim() || !draft.text.trim() || !citations.length ||
               (memo.id ? submitted || !assigned.length || (!dirty && memo.status === 'approved') : (!dirty && memo.status !== 'draft'))}
@@ -158,6 +163,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
         </> : <>
           <h3>{memo.title || 'No memo saved'}</h3>
           {memo.text && <p className="memo-text">{memo.text}</p>}
+          {reviewer && <div className="memo-actions">{checkButton}</div>}
         </>}
         {reviewable && <div className="memo-review">
           {memo.id && <label>Invite another reviewer<select value={invite} onChange={event => setInvite(event.target.value)}>
@@ -195,6 +201,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
         </li>)}</ul>
       </section>
     </div>
+    <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} />
     <section className="card" aria-labelledby="history-title">
       <h2 id="history-title">Review history</h2>
       {!memo.history.length && <p className="muted">Submissions and decisions appear here.</p>}

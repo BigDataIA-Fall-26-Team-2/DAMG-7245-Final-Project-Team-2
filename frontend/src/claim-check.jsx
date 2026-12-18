@@ -1,0 +1,86 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { monthLabel, names, readApi } from './evidence.js';
+
+// Advisory claim check for the Credit memo page (#73). It only shows verdicts: it never saves,
+// submits, approves or rejects the memo, and its results are not stored.
+
+const verdicts = {
+  supported: ['Supported', 'reconciled'],
+  contradicted: ['Contradicted', 'not_reconciled'],
+  ambiguous: ['Ambiguous', 'unverified_inputs'],
+  insufficient_evidence: ['Insufficient evidence', ''],
+};
+
+export function verdictBadge(claim) {
+  return claim.status === 'clarify' ? ['Needs clarification', 'unverified_inputs'] : verdicts[claim.verdict] ?? [claim.verdict, ''];
+}
+
+export function evidenceLabel(id) {
+  const [period, measure] = id.split(':').slice(-2);
+  return (names[measure] ?? measure) + ' · ' + monthLabel(period);
+}
+
+export function useClaimCheck(getToken) {
+  const [state, setState] = useState({ busy: false, error: '', report: null, text: null });
+  const active = useRef(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function run(text, trust, period) {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setState((current) => ({ ...current, busy: true, error: '' }));
+    try {
+      const report = await readApi('/memo/check', controller.signal, getToken, { text, cik: trust.trust_id, period });
+      if (!controller.signal.aborted) setState({ busy: false, error: '', report, text });
+    } catch (failure) {
+      if (!controller.signal.aborted) setState((current) => ({ ...current, busy: false, error: failure.message }));
+    } finally {
+      active.current = null;
+    }
+  }
+  return [state, run];
+}
+
+export function CheckClaimsButton({ check, run, text, trust, period, disabled }) {
+  return <>
+    <button type="button" className="secondary" disabled={disabled || check.busy || !text.trim() || !trust || !period}
+      onClick={() => run(text, trust, period)}>{check.busy ? 'Checking claims…' : 'Check claims'}</button>
+    {!trust && <span className="muted">Choose a trust on the Trust dashboard to check claims.</span>}
+  </>;
+}
+
+export function ClaimCheckCard({ check, currentText, openEvidence }) {
+  if (!check.busy && !check.error && !check.report) return null;
+  const { report } = check;
+  return <section className="card claim-check" aria-labelledby="claim-check-title">
+    <h2 id="claim-check-title">Claim check</h2>
+    <p className="muted">Advice only. The checker never changes or approves the memo. A reviewer approves memo claims.</p>
+    {check.busy && <p role="status">Checking the memo’s claims against the filing evidence…</p>}
+    {check.error && <p role="alert">{check.error}</p>}
+    {report && <ClaimResults report={report} stale={currentText !== check.text} openEvidence={openEvidence} />}
+  </section>;
+}
+
+export function ClaimResults({ report, stale, openEvidence }) {
+  return <div aria-live="polite">
+    <p>Checked against {report.context.trust} · {monthLabel(report.context.period)}.</p>
+    {stale && <p className="muted">The memo changed since this check. Check again to update the verdicts.</p>}
+    {report.mode === 'rules_only' && <p className="muted">Rules only: sentences the rules cannot read need manual review.</p>}
+    {report.not_checked > 0 && <p className="muted">{report.not_checked} sentence{report.not_checked === 1 ? '' : 's'} reached the model limit for one check and need manual review.</p>}
+    {!report.claims.length && <p>No sentences to check.</p>}
+    <ol className="memo-history">{report.claims.map((claim, index) => {
+      const [label, tone] = verdictBadge(claim);
+      return <li key={index}>
+        <p><q>{claim.sentence}</q> <span className={'badge ' + tone}>{label}</span></p>
+        <p className="muted">{claim.reason}</p>
+        {claim.clarifying_question && <p>Question: {claim.clarifying_question}</p>}
+        {claim.suggested_wording && <p>Suggested wording: {claim.suggested_wording}</p>}
+        {claim.manual_review && <p className="muted">Needs manual review.</p>}
+        {claim.evidence_ids.length > 0 && <ul className="citation-list">{claim.evidence_ids.map((id) => <li key={id}>
+          <button className="figure" onClick={(event) => openEvidence(id, event.currentTarget)}>{evidenceLabel(id)}</button>
+        </li>)}</ul>}
+      </li>;
+    })}</ol>
+  </div>;
+}
