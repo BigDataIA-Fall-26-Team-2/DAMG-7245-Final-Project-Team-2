@@ -1,4 +1,4 @@
-import { formatValue, monthLabel, names } from './evidence.js';
+import { formatValue, monthLabel, names, statuses } from './evidence.js';
 
 const measureUnits = { late_count: 'loans', late_balance: 'USD', late_share: 'percent' };
 const measures = Object.keys(measureUnits);
@@ -56,11 +56,13 @@ export function formatAskCell(value, column, row, columns, sql = '') {
   return formatValue(value, unit);
 }
 
-// A cell as shown in the table: months and measures in words, values formatted by formatAskCell.
+// A cell as shown in the table: months, measures and statuses in words (as on the dashboard), values
+// formatted by formatAskCell.
 export function displayAskCell(value, column, row, columns, sql = '') {
   const name = columns[column];
   if (name === 'report_month' && /^\d{4}-\d{2}$/.test(String(value))) return monthLabel(String(value));
   if (name === 'measure' && measures.includes(value)) return askMeasureLabel(value);
+  if (name === 'status' && Object.hasOwn(statuses, value)) return statuses[value];
   return formatAskCell(value, column, row, columns, sql);
 }
 

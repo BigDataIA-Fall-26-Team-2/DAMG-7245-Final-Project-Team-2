@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
-import { questionForClaim, readClaimReport, shortTrustName, suggestQuestions } from '../src/ask-suggestions.js';
+import { questionForClaim, readClaimReport, shortTrustName, suggestionGroups, suggestQuestions } from '../src/ask-suggestions.js';
 
 // Suggested questions for Ask the Data (#80): built in code, never run automatically.
 const ids = (...pairs) => pairs.map(([period, measure]) => `run:1762278:${period}:${measure}`);
@@ -60,14 +60,26 @@ after(async () => { await server?.close(); });
 
 test('suggestions render as plain buttons outside the form, so they cannot submit a question', () => {
   const html = renderToStaticMarkup(React.createElement(ask.SuggestedQuestions, {
-    suggestions: suggestQuestions({ report: REPORT }), onPick: () => assert.fail('render must not pick') }));
-  assert.match(html, /Suggested from your last claim check \(CarMax 2019-1\)\. Select one to edit it, then run it\./);
-  assert.equal((html.match(/<button type="button" class="secondary">/g) ?? []).length, 2);
-  assert.doesNotMatch(html, /<form|type="submit"/);
+    groups: suggestionGroups({ report: REPORT }), onPick: () => assert.fail('render must not pick') }));
+  assert.match(html, /<h3>From your last claim check · CarMax 2019-1<\/h3>/);
+  assert.match(html, /Select one to put it in the box\. You can edit it before you ask\./);
+  assert.equal((html.match(/<button type="button" class="ask-suggestion">/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /<form|type="submit"|class="primary/);
   assert.match(renderToStaticMarkup(React.createElement(ask.SuggestedQuestions, {
-    suggestions: suggestQuestions({ trust: ALLY, period: '2022-10' }), onPick() {} })), /Example questions\./);
-  assert.equal(renderToStaticMarkup(React.createElement(ask.SuggestedQuestions, {
-    suggestions: { source: 'examples', questions: [] }, onPick() {} })), '');
+    groups: suggestionGroups({ trust: ALLY, period: '2022-10' }), onPick() {} })), /<h3>For Ally 2019-1 · October 2022<\/h3>/);
+  assert.equal(renderToStaticMarkup(React.createElement(ask.SuggestedQuestions, { groups: [], onPick() {} })), '');
+});
+
+test('suggestions are grouped: the last claim check first, then the selected trust and month, no repeats', () => {
+  const groups = suggestionGroups({ report: REPORT, trust: ALLY, period: '2022-10' });
+  assert.deepEqual(groups.map((group) => [group.source, group.title, group.questions.length]),
+    [['claims', 'From your last claim check · CarMax 2019-1', 2], ['examples', 'For Ally 2019-1 · October 2022', 3]]);
+  const carmax = { trust_id: '1762278', name: 'CarMax Auto Owner Trust 2019-1', periods: ['2022-06', '2022-07'] };
+  const same = suggestionGroups({ report: REPORT, trust: carmax, period: '2022-07' });
+  assert.deepEqual(same[1].questions, ['What was the late share for CarMax 2019-1 in July 2022?',
+    'Which months for CarMax 2019-1 have a late share that was held or did not reconcile, and why?'],
+  'the late balance June to July question is already in the claim check group');
+  assert.deepEqual(suggestionGroups({ report: null }), []);
 });
 
 test('the Ask page shows the suggestions after the form and fills the box from Ask about this', () => {
@@ -75,8 +87,13 @@ test('the Ask page shows the suggestions after the form and fills the box from A
     askRequest: { question: 'What was the late share for CarMax 2019-1 in July 2022?' }, openEvidence() {} }));
   assert.match(html, /<\/form><div class="ask-suggestions">/);
   assert.match(html, />What was the late share for CarMax 2019-1 in July 2022\?<\/textarea>/);
-  assert.match(html, /Run question<\/button><button type="button" class="secondary" disabled="">Use selected trust and month<\/button>/);
-  assert.doesNotMatch(html, /Checking the question/);
+  assert.match(html, /Use selected trust and month<\/button><button class="primary ask-send" disabled="">Ask<span class="ask-send-arrow" aria-hidden="true">→<\/span><\/button>/);
+  assert.match(html, /Dashboard selection:<strong> Ally 2019-1<\/strong> · October 2022/);
+  assert.match(html, /<kbd>Enter<\/kbd> to ask · <kbd>Shift<\/kbd> \+ <kbd>Enter<\/kbd> for a new line/);
+  assert.match(html, /<span class="ask-count">55\/500<\/span>/);
+  assert.match(html, /<div class="ask-result" aria-live="polite"><\/div>/, 'the live region is in the page before any answer');
+  assert.match(html, /Sign in with Clerk to ask a question\./);
+  assert.doesNotMatch(html, /Working on your question|Earlier in this visit/);
 });
 
 test('the stored claim report keeps verdicts and evidence but not the memo sentences', async () => {
@@ -90,15 +107,59 @@ test('the stored claim report keeps verdicts and evidence but not the memo sente
 
 test('below an answer the suggestions get a "Related questions" heading; under the question box they do not', () => {
   const render = (related) => renderToStaticMarkup(React.createElement(ask.SuggestedQuestions, {
-    suggestions: suggestQuestions({ report: REPORT }), onPick() {}, related }));
-  assert.match(render(true), /^<div class="ask-suggestions"><h2 class="ask-suggestions-title">Related questions<\/h2>/);
+    groups: suggestionGroups({ report: REPORT }), onPick() {}, related }));
+  assert.match(render(true), /^<div class="ask-suggestions"><div class="ask-suggestions-head"><h2 class="ask-suggestions-title">Related questions<\/h2>/);
   assert.doesNotMatch(render(false), /Related questions/);
+  assert.match(render(false), /<h2 class="ask-suggestions-title">Try a question<\/h2>/);
 });
 
-test('suggestion buttons keep the secondary style with smaller, normal-weight text', async () => {
+test('the Ask page styles live in ask.css, scoped to .ask, with a reduced-motion fallback', async () => {
   const { readFileSync } = await import('node:fs');
-  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /\.ask-suggestions \.secondary\{font-size:\.82rem;font-weight:400;padding:6px 10px;text-align:left\}/);
-  const html = renderToStaticMarkup(React.createElement(ask.SuggestedQuestions, { suggestions: suggestQuestions({ report: REPORT }), onPick() {} }));
-  assert.doesNotMatch(html, /class="primary"/, 'never styled like Run question');
+  const css = readFileSync(new URL('../src/ask.css', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/ask.jsx', import.meta.url), 'utf8');
+  assert.match(source, /import '\.\/ask\.css';/);
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}@]+\{[^{}]*\}/g)
+    .map((rule) => rule.split('{')[0].trim()).filter((selector) => !/^(from|to|\d+%)/.test(selector));
+  assert.ok(rules.length > 50 && rules.every((selector) => selector.split(',').every((part) => /(^|\s)\.ask(\s|$)/.test(part.trim()))),
+    'every rule is scoped to .ask');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\{\s*\.ask,\.ask \*,\.ask \*::before,\.ask \*::after\{animation:none !important;transition:none !important\}/);
+  const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(styles, /\.ask-(card|form|answer|suggestions)/, 'no leftover Ask rules in styles.css');
+});
+
+test('earlier questions: newest first, one entry per question, at most eight, never in browser storage', async () => {
+  const { addAskHistory, askHistoryLimit } = ask;
+  const entry = (id, question) => ({ id, question, answer: { status: 'answered' } });
+  let history = [];
+  for (let n = 1; n <= 10; n += 1) history = addAskHistory(history, entry(String(n), `Question ${n}`));
+  assert.equal(history.length, askHistoryLimit);
+  assert.deepEqual(history.slice(0, 2).map((item) => item.id), ['10', '9']);
+  history = addAskHistory(history, entry('11', 'Question 5'));
+  assert.deepEqual(history.map((item) => item.question).filter((q) => q === 'Question 5'), ['Question 5']);
+  assert.equal(history[0].id, '11');
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/ask.jsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /sessionStorage|localStorage/, 'a question may quote a memo: keep it in memory only');
+});
+
+test('an answer reopened from the list says it is from earlier', () => {
+  const html = renderToStaticMarkup(React.createElement(ask.AskAnswer, { answer: { status: 'clarify',
+    clarifying_question: 'Which trust?' }, question: 'Late share?', earlier: true, openEvidence() {} }));
+  assert.match(html, /Asked earlier in this visit\. Ask it again for the latest data\./);
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(ask.AskAnswer, { answer: { status: 'clarify',
+    clarifying_question: 'Which trust?' }, openEvidence() {} })), /Asked earlier/);
+});
+
+test('earlier questions render with buttons that reopen or refill, never run', () => {
+  const items = [{ id: '1', question: 'What was the late share for CarMax 2019-1 in July 2022?',
+    answer: { status: 'answered', answer_line: 'CarMax 2019-1: late share was 5.9794% in July 2022. Reconciled.' } },
+  { id: '2', question: 'What about Mars?', answer: { status: 'limitation', message: 'Not supported.' } }];
+  const html = renderToStaticMarkup(React.createElement(ask.AskHistory, { items, onShow() {}, onEdit() {}, onClear() {} }));
+  assert.match(html, /<h2 id="ask-history-title">Earlier in this visit<\/h2>/);
+  assert.equal((html.match(/<button type="button" class="secondary">Show answer<\/button>/g) ?? []).length, 2);
+  assert.equal((html.match(/<button type="button" class="secondary">Edit and ask again<\/button>/g) ?? []).length, 2);
+  assert.match(html, /<span class="ask-history-dot limitation" aria-hidden="true">/);
+  assert.match(html, /<p class="muted">CarMax 2019-1: late share was 5\.9794% in July 2022\. Reconciled\.<\/p>/);
+  assert.doesNotMatch(html, /<form|type="submit"/);
+  assert.equal(renderToStaticMarkup(React.createElement(ask.AskHistory, { items: [], onShow() {}, onEdit() {}, onClear() {} })), '');
 });

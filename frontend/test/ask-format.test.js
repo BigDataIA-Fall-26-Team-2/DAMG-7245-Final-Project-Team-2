@@ -49,12 +49,16 @@ test('a column named after a measure is formatted only when the row confirms its
   assert.equal(formatAskCell('3', 0, ['3', 'percent'], ['late_share_change', 'unit']), '3', 'other aliases stay raw');
 });
 
-test('columns, months and measures read in words; the unit column goes once values are formatted', () => {
+test('columns, months, measures and statuses read in words; the unit column goes once values are formatted', () => {
   assert.equal(columnLabel('report_month'), 'Month');
   assert.equal(columnLabel('late_share'), 'Late share · report basis');
   assert.equal(columnLabel('n_months'), 'n_months');
   assert.equal(displayAskCell('2022-07', 0, ['2022-07'], ['report_month']), 'July 2022');
   assert.equal(displayAskCell('late_count', 0, ['late_count'], ['measure']), 'Loans over 30 days late');
+  assert.equal(displayAskCell('not_reconciled', 0, ['not_reconciled'], ['status']), 'Does not reconcile');
+  assert.equal(displayAskCell('held', 0, ['held'], ['status']), 'Held');
+  assert.equal(displayAskCell('toString', 0, ['toString'], ['status']), 'toString', 'only known statuses are renamed');
+  assert.equal(displayAskCell('held', 0, ['held'], ['reason']), 'held', 'other columns keep their text');
   assert.deepEqual(visibleColumns({ columns: ['value', 'unit'], rows: [['1335', 'loans']] }), [0]);
   assert.deepEqual(visibleColumns({ columns: ['value', 'unit'], rows: [['x', 'loans']] }), [0, 1], 'unformatted value keeps its unit');
   assert.deepEqual(visibleColumns({ columns: ['n', 'unit'], rows: [['3', 'USD']] }), [0, 1]);
