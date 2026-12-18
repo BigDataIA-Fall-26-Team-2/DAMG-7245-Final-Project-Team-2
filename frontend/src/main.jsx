@@ -108,7 +108,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
       </header>
       <main className="workspace-content">
         {page === 'ask' ? <AskData freshness={payload?.freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod} /> :
-        page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence}
+        page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
           target={memoTarget} getToken={getToken} /> :
         page === 'profile' && getToken ? <UserProfile routing="hash" /> :
         page !== 'dashboard' ? <AccountPage page={page} account={account} theme={theme}
@@ -198,7 +198,7 @@ function MemoNotifications({ account, getToken, onOpen, filings, onOpenFiling })
   </details>;
 }
 
-function MemoPage({ account, measures, openEvidence, getToken, target }) {
+function MemoPage({ account, measures, openEvidence, getToken, target, trust, period }) {
   const [selected, select] = useState(target?.memo_id || '');
   const [memos, setMemos] = useState([]);
   const [error, setError] = useState('');
@@ -214,7 +214,7 @@ function MemoPage({ account, measures, openEvidence, getToken, target }) {
       .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, [getToken, selected]);
-  if (!getToken) return <MemoWorkspace account={account} measures={measures} openEvidence={openEvidence} />;
+  if (!getToken) return <MemoWorkspace account={account} measures={measures} openEvidence={openEvidence} trust={trust} period={period} />;
   return <>
     <div className="memo-actions memo-selector">
       <label>Memo <select value={selected} onChange={event => select(event.target.value)}>
@@ -235,7 +235,7 @@ function MemoPage({ account, measures, openEvidence, getToken, target }) {
     {(error || request?.error || directory?.error) && <p role="alert">{error || request?.error?.message || directory?.error?.message}</p>}
     {selected && !request && <p role="status">Loading credit memo…</p>}
     {request?.data && <MemoWorkspace key={selected} account={selected === 'legacy' ? { ...account, roleId: 'viewer' } : account} measures={measures}
-      openEvidence={openEvidence} initialMemo={request.data} getToken={getToken} reviewers={directory?.data ?? []}
+      openEvidence={openEvidence} initialMemo={request.data} getToken={getToken} reviewers={directory?.data ?? []} trust={trust} period={period}
       requestedRevision={target?.memo_id === selected ? target.revision : undefined}
       onUpdate={memo => setMemos(items => items.map(item => item.id === memo.id ? memo : item))} />}
   </>;

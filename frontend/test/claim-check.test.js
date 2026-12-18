@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+
+// Claim check card on the Credit memo page (#73), rendered with Vite SSR; no server or model needed.
+let server, mod;
+before(async () => {
+  server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] }, appType: 'custom' });
+  mod = await server.ssrLoadModule('/src/claim-check.jsx');
+});
+after(async () => { await server?.close(); });
+
+const noOpen = () => assert.fail('render must not open evidence');
+const claim = (fields) => ({ status: 'checked', source: 'rules', suggested_wording: null, clarifying_question: null,
+  manual_review: false, evidence_ids: [], reason: 'reason', ...fields });
+const report = (claims, fields = {}) => ({ snapshot_id: 'run-1', checked_at: '2026-12-14T00:00:00Z', mode: 'rules+model',
+  not_checked: 0, context: { cik: '1762278', trust: 'CarMax 2019-1', period: '2022-07' }, claims, ...fields });
+
+function card(check, currentText = 'memo') {
+  return renderToStaticMarkup(React.createElement(mod.ClaimCheckCard, { check, currentText, openEvidence: noOpen }));
+}
+
+test('each verdict gets its label, reason, wording and evidence buttons', () => {
+  const html = card({ busy: false, error: '', text: 'memo', report: report([
+    claim({ sentence: 'The late balance fell in July 2022.', verdict: 'supported',
+      evidence_ids: ['run-1:1762278:2022-06:late_balance', 'run-1:1762278:2022-07:late_balance'] }),
+    claim({ sentence: 'The late balance rose in July 2022.', verdict: 'contradicted',
+      suggested_wording: 'The late balance fell from $1 to $0.' }),
+    claim({ sentence: 'Delinquencies worsened.', verdict: 'ambiguous' }),
+    claim({ sentence: 'The pool balance fell.', verdict: 'insufficient_evidence', manual_review: true, source: 'none' }),
+    claim({ sentence: 'Two values.', verdict: 'insufficient_evidence', status: 'clarify', source: 'llm',
+      clarifying_question: 'Which measure do you mean?' }),
+  ]) });
+  assert.match(html, /Claim check/);
+  assert.match(html, /Advice only\. The checker never changes or approves the memo/);
+  assert.match(html, /Trust: CarMax 2019-1 \(selected on the Trust dashboard\)<br\/>/);
+  assert.match(html, /Month: from each sentence \(July 2022 if a sentence names no month\)/);
+  assert.doesNotMatch(html, /Checked against/);
+  for (const [label, tone] of [['Supported', 'reconciled'], ['Contradicted', 'not_reconciled'],
+    ['Ambiguous', 'unverified_inputs'], ['Needs clarification', 'unverified_inputs']]) {
+    assert.match(html, new RegExp(`class="badge ${tone}">${label}<`));
+  }
+  assert.match(html, /class="badge ">Insufficient evidence</);
+  assert.match(html, /Suggested wording: The late balance fell from \$1 to \$0\. <button type="button" class="secondary">Copy<\/button>/);
+  assert.equal((html.match(/>Copy</g) ?? []).length, 1, 'only suggested wording gets a Copy button');
+  assert.match(html, /<strong>1 supported · 1 contradicted · 1 ambiguous · 1 needs review · 1 needs clarification<\/strong>/);
+  assert.match(html, /Question: Which measure do you mean\?/);
+  assert.match(html, /Needs manual review\./);
+  assert.match(html, /<button class="figure">Balance over 30 days late · June 2022<\/button>/);
+  assert.match(html, /<button class="figure">Balance over 30 days late · July 2022<\/button>/);
+  assert.doesNotMatch(html, /Rules only|memo changed|model limit/);
+});
+
+test('rules-only mode, the model limit and an edited memo are labelled', () => {
+  const html = card({ busy: false, error: '', text: 'old text',
+    report: report([claim({ sentence: 'S.', verdict: 'supported' })], { mode: 'rules_only', not_checked: 2 }) }, 'new text');
+  assert.match(html, /Rules only: sentences the rules cannot read need manual review\./);
+  assert.match(html, /2 sentences reached the model limit/);
+  assert.match(html, /The memo changed since this check\./);
+});
+
+test('loading, error and nothing-yet states', () => {
+  assert.equal(card({ busy: false, error: '', report: null, text: null }), '');
+  assert.match(card({ busy: true, error: '', report: null, text: null }), /role="status">Checking the memo’s claims/);
+  assert.match(card({ busy: false, error: 'Another claim check is running. Try again shortly.', report: null, text: null }),
+    /role="alert">Another claim check is running/);
+  assert.match(card({ busy: false, error: '', text: 'memo', report: report([]) }), /No sentences to check\./);
+});
+
+test('the button needs memo text and a selected trust and month', () => {
+  const button = (props) => renderToStaticMarkup(React.createElement(mod.CheckClaimsButton, {
+    check: { busy: false }, run: () => assert.fail('render must not run a check'),
+    text: 'The late balance fell.', trust: { trust_id: '1762278', name: 'CarMax' }, period: '2022-07', ...props }));
+  assert.doesNotMatch(button({}), /disabled/);
+  assert.match(button({ text: '  ' }), /disabled/);
+  assert.match(button({ trust: undefined }), /disabled.*Choose a trust on the Trust dashboard/);
+  assert.match(button({ check: { busy: true } }), /disabled[^>]*>Checking claims…/);
+  assert.match(button({ disabled: true }), /disabled/);
+});
+
+test('evidence labels read the month and measure from the end of the ID', () => {
+  assert.equal(mod.evidenceLabel('run:with:colons:1762278:2022-07:late_share_report_basis_pct'),
+    'Late share · report basis · July 2022');
+});
+
+test('the summary counts verdicts and leaves out empty groups', () => {
+  assert.equal(mod.claimSummary([claim({ verdict: 'supported' }), claim({ verdict: 'contradicted' }),
+    claim({ verdict: 'insufficient_evidence', manual_review: true })]), '1 supported · 1 contradicted · 1 needs review');
+  assert.equal(mod.claimSummary([claim({ verdict: 'supported' }), claim({ verdict: 'supported' })]), '2 supported');
+  assert.equal(mod.claimSummary([]), '');
+});
+
+test('Copy writes exactly the suggested wording to the clipboard and reports failures', async () => {
+  const written = [];
+  assert.equal(await mod.copyText('The late share rose.', { writeText: async (text) => { written.push(text); } }), 'Copied');
+  assert.deepEqual(written, ['The late share rose.']);
+  assert.equal(await mod.copyText('x', { writeText: async () => { throw new Error('denied'); } }), 'Copy failed');
+  assert.equal(await mod.copyText('x', undefined), 'Copy failed');
+});
+
+test('Check claims shows the 5,000-character limit and is disabled only above it', () => {
+  const button = (text) => renderToStaticMarkup(React.createElement(mod.CheckClaimsButton, {
+    check: { busy: false }, run: () => assert.fail('render must not run a check'),
+    text, trust: { trust_id: '1762278', name: 'CarMax' }, period: '2022-07' }));
+  const atLimit = button('a'.repeat(5000));
+  assert.doesNotMatch(atLimit, /disabled|characters/);
+  const over = button('a'.repeat(5001));
+  assert.match(over, /<button type="button" class="secondary" disabled="">Check claims<\/button>/);
+  assert.match(over, /Check claims works on up to 5,000 characters;\s+this memo has 5,001\. Shorten it to check it\./);
+  assert.doesNotMatch(button('a'.repeat(4999)), /disabled|characters/, 'enabled again after shortening');
+  assert.doesNotMatch(button('  ' + 'a'.repeat(5000) + '  \n'), /disabled/, 'surrounding spaces are not counted, as in the API');
+});
+
+test('a memo over the check limit can still be saved', async () => {
+  const { MemoWorkspace } = await server.ssrLoadModule('/src/memo.jsx');
+  const render = (text) => renderToStaticMarkup(React.createElement(MemoWorkspace, {
+    account: { name: 'Analyst', roleId: 'analyst' }, measures: [], openEvidence: noOpen,
+    trust: { trust_id: '1762278', name: 'CarMax' }, period: '2022-07',
+    initialMemo: { title: 'Memo', text, citations: [], revision: 1, status: 'draft', history: [] } }));
+  const saveButton = (html) => html.match(/<button[^>]*>Save draft<\/button>/)[0];
+  const short = render('The late balance fell.'), long = render('a'.repeat(5001));
+  assert.match(long, /Check claims works on up to 5,000 characters/);
+  assert.equal(saveButton(long), saveButton(short), 'Save draft does not depend on the check limit');
+  assert.match(long, new RegExp('>' + 'a'.repeat(5001) + '</textarea>'), 'the memo text is not cut off');
+});

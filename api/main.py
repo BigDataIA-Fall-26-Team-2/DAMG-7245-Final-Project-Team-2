@@ -11,6 +11,7 @@ from pydantic import BaseModel, computed_field
 from contracts.evidence import EvidenceRecord
 from .ask import router as ask_router
 from .auth import require_session
+from .claims import router as claims_router
 from .dashboard import dashboard_router
 from .filings import router as filings_router
 from .loan_tape import router as loan_tape_router
@@ -141,6 +142,7 @@ def create_app() -> FastAPI:
 
     app.include_router(filings_router)
     app.include_router(ask_router)
+    app.include_router(claims_router)
     app.include_router(dashboard_router())
     app.include_router(memo_router())
     app.include_router(loan_tape_router)
