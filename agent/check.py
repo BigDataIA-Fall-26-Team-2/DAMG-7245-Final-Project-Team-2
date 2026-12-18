@@ -9,6 +9,7 @@
 4. verdict.decide() gives the verdict; wording.suggest() fills in fixed-template wording from
    verified values for an ambiguous or contradicted claim.
 """
+import re
 from dataclasses import dataclass, field
 from typing import Callable, Literal
 
@@ -73,3 +74,39 @@ def check_claim(sentence: str, ctx: MemoContext, store: EvidenceStore,
         return _unchecked(f"The rules could not read the sentence; the claim agent stopped: {result.reason}.", log,
                           result.reason)
     return _checked(result.claim, "llm", ctx, store, log)
+
+
+# ---------- whole memos (#73): sentences and the memo's trust context ----------
+
+# A sentence ends at . ! or ? (plus any closing quote or bracket) followed by space and a capital
+# letter, digit, $ or opening quote. "5.7598%" and "2019-1" never split: no space follows the dot.
+_SENTENCE_END = re.compile(r"[.!?][\"')\]]*(?=\s+[\"'(\[]?[A-Z0-9$])")
+_ABBREVIATION = re.compile(r"(?:\b(?:[A-Za-z]\.){2,}|\b(?:Mr|Ms|Mrs|Dr|Inc|Co|Corp|Ltd|No|vs|approx))\.?$")
+_SERIES = re.compile(r"\b\d{4}-\d+\b")
+
+
+def split_sentences(text: str) -> list[str]:
+    """Memo text -> its sentences, in order. Lines are split first (a bullet or a line break ends a
+    sentence); a leading bullet mark is dropped. Abbreviations such as "U.S." or "Inc." do not end one."""
+    sentences = []
+    for line in text.splitlines():
+        line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", line).strip()
+        start = 0
+        for m in _SENTENCE_END.finditer(line):
+            if m.group(0)[0] == "." and _ABBREVIATION.search(line[start:m.start() + 1]):
+                continue
+            sentences.append(line[start:m.end()].strip())
+            start = m.end()
+        if line[start:].strip():
+            sentences.append(line[start:].strip())
+    return sentences
+
+
+def memo_context(cik: str, full_name: str, period: str) -> MemoContext:
+    """The memo's trust from its full SEC name: "CarMax Auto Owner Trust 2019-1" -> lender "CarMax",
+    short name "CarMax 2019-1" (the form memos and agent/rules.py use)."""
+    lender = full_name.split()[0]
+    series = _SERIES.search(full_name)
+    if not series:
+        raise ValueError(f"no series such as 2019-1 in the trust name {full_name!r}")
+    return MemoContext(cik=cik, trust=f"{lender} {series.group(0)}", lender=lender, period=period)

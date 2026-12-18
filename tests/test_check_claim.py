@@ -244,3 +244,59 @@ def test_live_report_prints_the_model_errors_and_their_reasons(parquet, tmp_path
     for i in HELD_OUT_TO_MODEL:
         assert f"MODEL ERROR #{i:<3} (model_error: http_401)" in out
     assert FAKE_KEY not in out
+
+
+# ---------- whole memos (#73): sentence splitting and the memo's trust context ----------
+
+@pytest.mark.parametrize("text, sentences", [
+    ("The late share rose to 5.9794% in July 2022. Late loans fell to 1,335.",
+     ["The late share rose to 5.9794% in July 2022.", "Late loans fell to 1,335."]),
+    ("This memo covers CarMax 2019-1. The late balance fell.", ["This memo covers CarMax 2019-1.", "The late balance fell."]),
+    ("U.S. Bank is the trustee. Dr. Smith agrees. The pool is $1.5 million.",
+     ["U.S. Bank is the trustee.", "Dr. Smith agrees.", "The pool is $1.5 million."]),
+    ('He said "late loans rose." Then they fell!', ['He said "late loans rose."', "Then they fell!"]),
+    ("- Late loans rose.\n2. The late balance fell\n\n", ["Late loans rose.", "The late balance fell"]),
+    ("Did late loans rise? Yes.", ["Did late loans rise?", "Yes."]),
+    ("", []),
+    ("   \n  ", []),
+])
+def test_split_sentences(text, sentences):
+    from agent.check import split_sentences
+    assert split_sentences(text) == sentences
+
+
+# The 12 trusts in the evidence snapshot (s3 .../curated/evidence/, written 2026-12-14).
+SNAPSHOT_TRUSTS = [
+    ("1762278", "CarMax Auto Owner Trust 2019-1", "CarMax", "CarMax 2019-1"),
+    ("1796587", "CarMax Auto Owner Trust 2020-1", "CarMax", "CarMax 2020-1"),
+    ("1825300", "CarMax Auto Owner Trust 2020-4", "CarMax", "CarMax 2020-4"),
+    ("1763799", "Ally Auto Receivables Trust 2019-1", "Ally", "Ally 2019-1"),
+    ("1785489", "Ally Auto Receivables Trust 2019-3", "Ally", "Ally 2019-3"),
+    ("1793667", "Ally Auto Receivables Trust 2019-4", "Ally", "Ally 2019-4"),
+    ("1765880", "AmeriCredit Automobile Receivables Trust 2019-1", "AmeriCredit", "AmeriCredit 2019-1"),
+    ("1784564", "AmeriCredit Automobile Receivables Trust 2019-3", "AmeriCredit", "AmeriCredit 2019-3"),
+    ("1829012", "AmeriCredit Automobile Receivables Trust 2020-3", "AmeriCredit", "AmeriCredit 2020-3"),
+    ("1765910", "Santander Drive Auto Receivables Trust 2019-1", "Santander", "Santander 2019-1"),
+    ("1807634", "Santander Drive Auto Receivables Trust 2020-1", "Santander", "Santander 2020-1"),
+    ("1830976", "Santander Drive Auto Receivables Trust 2020-4", "Santander", "Santander 2020-4"),
+]
+
+
+@pytest.mark.parametrize("cik, full_name, lender, short", SNAPSHOT_TRUSTS)
+def test_memo_context_from_each_snapshot_trust_name(cik, full_name, lender, short):
+    from agent import rules
+    from agent.check import memo_context
+    ctx = memo_context(cik, full_name, "2022-07")
+    assert (ctx.cik, ctx.lender, ctx.trust, ctx.period) == (cik, lender, short, "2022-07")
+    # The rules treat the short name, and the lender alone, as the memo's own trust ...
+    assert rules.is_memo_trust(short, ctx) and rules.is_memo_trust(f"{lender}'s pool", ctx)
+    claim = rules.read(f"The late balance of {short} fell in July 2022.", ctx)
+    assert claim is not None and claim.cik == cik
+    # ... and a different series of the same lender as another trust.
+    assert not rules.is_memo_trust(f"{lender} 2018-9", ctx)
+
+
+def test_memo_context_needs_a_series():
+    from agent.check import memo_context
+    with pytest.raises(ValueError, match="no series"):
+        memo_context("1", "Example Auto Trust", "2022-07")
