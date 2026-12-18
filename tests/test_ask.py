@@ -11,7 +11,7 @@ from decimal import Decimal
 import pytest
 
 from agent.ask import (ASK_BUDGET, MAX_EARLIER_SQL_CHARS, PROMPT_VERSION, AskResult, SqlAnswer, Turn, ask,
-                       asked_measure, earlier_turns)
+                       asked_measure, counts_loans, earlier_turns)
 from agent.evaluate_ask import QUESTIONS, grade, load_questions, same_rows
 from agent.model_client import AnthropicModel, Budget, CallLog, FakeClock, FakeModel, ModelError, Reply
 from agent.sql_guard import run_guarded_sql
@@ -544,3 +544,36 @@ def test_the_right_late_count_query_and_a_count_of_records_need_no_repair(sql_st
                              "WHERE measure = 'late_count' AND report_month = '2022-07'")])
     r = ask("How many trusts have a verified late count for July 2022?", sql_store, records)
     assert r.status == "answered" and r.rows[0][0] == 2 and len(records.calls) == 1
+
+
+LOAN_COUNT_WORDINGS = ["How many loans were late for CarMax 2019-1 in July 2022?",
+                       "What was the late loan count for CarMax 2019-1 in July 2022?",
+                       "What was the late count for CarMax in July 2022?"]
+
+
+@pytest.mark.parametrize("question", LOAN_COUNT_WORDINGS)
+def test_every_loan_count_wording_repairs_a_count_of_summary_rows(sql_store, question):
+    fake, log = FakeModel([sql(COUNTED_ROWS), sql(JULY_COUNT)]), CallLog()
+    r = ask(question, sql_store, fake, log=log)
+    assert [x.outcome for x in log.records if x.event == "call"] == ["counted_rows", "ok"] and len(fake.calls) == 2
+    assert r.status == "answered" and r.rows == [[Decimal("1335"), "1762278:2022-07:late_count"]]
+    right = FakeModel([sql(JULY_COUNT)])                                  # control: right on the first call
+    assert ask(question, sql_store, right).rows[0][0] == Decimal("1335") and len(right.calls) == 1
+
+
+@pytest.mark.parametrize("question, counts", [
+    *[(q, True) for q in LOAN_COUNT_WORDINGS],
+    ("How many trusts have a verified late count for July 2022?", False),
+    ("In how many months was the late count above 1,000 for CarMax 2019-1?", False),
+    ("How many loan files were checked?", False),
+    ("What was the late share in July?", False),
+])
+def test_which_questions_ask_for_a_loan_count(question, counts):
+    assert counts_loans(question) is counts
+
+
+def test_counting_months_with_a_late_count_still_uses_count(sql_store):
+    fake = FakeModel([sql("SELECT COUNT(*) AS months FROM verified_measures WHERE cik = '1762278' "
+                          "AND measure = 'late_count' AND value > 1000")])
+    r = ask("In how many months was the late count above 1,000 for CarMax 2019-1?", sql_store, fake)
+    assert r.status == "answered" and r.rows[0][0] == 2 and len(fake.calls) == 1

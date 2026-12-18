@@ -373,3 +373,29 @@ def test_how_many_loans_over_http_is_repaired_to_the_reported_count(client, monk
     body = client.post('/ask', json={'question': HOW_MANY}).json()
     assert body['status'] == 'limitation' and body['reason'] == 'no_safe_query'
     assert body['rows'] == [] and body['answer_line'] is None and len(model.calls) == 2
+
+
+COUNTED_ROWS = ("SELECT COUNT(*) AS late_loans FROM verified_measures WHERE cik = '1762278' "
+                "AND report_month = '2022-07' AND measure = 'late_count'")
+
+
+@pytest.mark.parametrize('question', ["How many loans were late for CarMax 2019-1 in July 2022?",
+                                      "What was the late loan count for CarMax 2019-1 in July 2022?",
+                                      "What was the late count for CarMax in July 2022?"])
+def test_every_loan_count_wording_over_http_reads_the_reported_count(client, monkeypatch, question):
+    from decimal import Decimal
+    model = replies(monkeypatch, COUNTED_ROWS, JULY_COUNT)
+    body = client.post('/ask', json={'question': question}).json()
+    assert body['status'] == 'answered' and len(model.calls) == 2
+    assert [Decimal(str(row[0])) for row in body['rows']] == [Decimal('1335')] and '1,335' in body['answer_line']
+    model = replies(monkeypatch, COUNTED_ROWS, COUNTED_ROWS)
+    body = client.post('/ask', json={'question': question}).json()
+    assert body['status'] == 'limitation' and body['reason'] == 'no_safe_query'
+    assert body['rows'] == [] and body['answer_line'] is None and len(model.calls) == 2
+
+
+def test_counting_trusts_over_http_needs_no_repair(client, monkeypatch):
+    model = replies(monkeypatch, "SELECT COUNT(*) AS trusts FROM verified_measures "
+                                 "WHERE measure = 'late_count' AND report_month = '2022-07'")
+    body = client.post('/ask', json={'question': 'How many trusts have a verified late count for July 2022?'}).json()
+    assert body['status'] == 'answered' and len(model.calls) == 1

@@ -10,8 +10,9 @@
 3. The SQL goes through the guard (agent/sql_guard.py) and runs on the read-only store. If the guard
    blocks it, it fails to run, it reads a different measure than the question names ("how many
    loans" must read late_count, also when the measure is only in an evidence ID), or it answers a
-   "how many loans" question by counting summary rows with COUNT, the model gets one repair attempt
-   with the reason; then a limitation.
+   loan-count question ("how many loans", "late loan count", "late count") by counting summary rows
+   with COUNT, the model gets one repair attempt with the reason; then a limitation. Questions that
+   count trusts, months or other records may still use COUNT.
 4. The result is the rows themselves, the SQL that ran, the definitions of the measures involved and
    the evidence IDs behind the rows (from the guard: evidence_id columns, or the records an aggregate
    read). Every number shown comes from DuckDB, not from the model.
@@ -58,6 +59,10 @@ LOAN_COUNT = re.compile(r"\bhow\s+many\s+(?:\w+\s+){0,2}(?:loans?|accounts?|cont
                         r"\bnumber\s+of\s+(?:\w+\s+){0,2}(?:loans?|accounts?|contracts?|borrowers?)\b"
                         r"(?!\s+(?:files?|tapes?|records?|months?|reports?))", re.I)
 COUNT_ROWS = re.compile(r"\bcount\s*\(", re.I)
+# A question that counts records (trusts, months, filings...), not loans: there COUNT(...) is right.
+COUNT_RECORDS = re.compile(r"\b(?:how\s+many|number\s+of|count\s+of)\s+(?:(?!(?:loans?|borrowers?|accounts?)\b)\w+\s+){0,2}"
+                           r"(?:trusts?|months?|periods?|records?|rows?|files?|filings?|reports?|lenders?|deals?|tapes?)\b",
+                           re.I)
 # Words that name exactly one measure. When a question names one (and only one), the SQL must read
 # that measure; otherwise the model gets one repair attempt. "How many loans were late" is late_count,
 # never late_share. "How much" alone names no measure: "How much did that change?" in a follow-up
@@ -315,7 +320,7 @@ def ask(question: str, store: SqlStore, model: ModelClient | Callable[[], ModelC
         used_in += reply.input_tokens if reply.input_tokens is not None else needed
         used_out += reply.output_tokens if reply.output_tokens is not None else max_tokens
 
-        result, outcome, problem = _handle(reply, store, asked_measure(q), bool(LOAN_COUNT.search(q)))
+        result, outcome, problem = _handle(reply, store, asked_measure(q), counts_loans(q))
         cost = cost_usd(model.model, reply.input_tokens, reply.output_tokens)
         record(event="call", attempt=calls, input_tokens=reply.input_tokens, output_tokens=reply.output_tokens,
                cost_usd=None if cost is None else str(cost), latency_ms=latency, outcome=outcome,
@@ -333,6 +338,13 @@ def asked_measure(question: str) -> str | None:
     """The one measure the question's words name, or None when they name none or more than one."""
     named = [m for m, words in MEASURE_WORDS.items() if words.search(question)]
     return named[0] if len(named) == 1 else None
+
+
+def counts_loans(question: str) -> bool:
+    """A question about how many loans were late, however it is worded ("how many loans", "late loan
+    count", "late count"), and not one that counts trusts, months or other records."""
+    return (bool(LOAN_COUNT.search(question)) or asked_measure(question) == "late_count") \
+        and not COUNT_RECORDS.search(question)
 
 
 def _handle(reply, store: SqlStore, asked: str | None = None,
