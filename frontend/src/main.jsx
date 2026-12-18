@@ -9,6 +9,7 @@ import { MemoWorkspace } from './memo.jsx';
 import { AmeriCreditShare } from './americredit-share.jsx';
 import { LoanTape } from './loan-tape.jsx';
 import { AskData } from './ask.jsx';
+import { readClaimReport, storeClaimReport } from './ask-suggestions.js';
 import { FilingUpdates, useFilingUpdates } from './filing-updates.jsx';
 import { MonthReview, SnapshotDetails } from './month-review.jsx';
 import './styles.css';
@@ -63,6 +64,13 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   const [page, setPage] = useState(() => ['memo', 'ask'].includes(sessionStorage.getItem('rtl.workspace.page')) ? sessionStorage.getItem('rtl.workspace.page') : 'dashboard');
   useEffect(() => { sessionStorage.setItem('rtl.workspace.page', page); }, [page]);
   const [memoTarget, setMemoTarget] = useState(null);
+  // The last Claim check feeds Ask the Data's suggested questions; "Ask about this" opens Ask with a
+  // question filled in, never run (#80). The request is cleared when Ask is left.
+  const [claimReport, setClaimReport] = useState(readClaimReport);
+  const [askRequest, setAskRequest] = useState(null);
+  useEffect(() => { if (page !== 'ask') setAskRequest(null); }, [page]);
+  const rememberClaimReport = useCallback((report) => setClaimReport(storeClaimReport(report)), []);
+  const askAbout = useCallback((question) => { setAskRequest({ question }); setPage('ask'); }, []);
   const [trustId, setTrustId] = useState('');
   const [period, setPeriod] = useState('');
   const [selection, setSelection] = useState(null);
@@ -107,8 +115,10 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
 
       </header>
       <main className="workspace-content">
-        {page === 'ask' ? <AskData freshness={payload?.freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod} /> :
+        {page === 'ask' ? <AskData freshness={payload?.freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
+          claimReport={claimReport} askRequest={askRequest} /> :
         page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
+          onClaimReport={rememberClaimReport} onAsk={askAbout}
           target={memoTarget} getToken={getToken} /> :
         page === 'profile' && getToken ? <UserProfile routing="hash" /> :
         page !== 'dashboard' ? <AccountPage page={page} account={account} theme={theme}
@@ -198,7 +208,7 @@ function MemoNotifications({ account, getToken, onOpen, filings, onOpenFiling })
   </details>;
 }
 
-function MemoPage({ account, measures, openEvidence, getToken, target, trust, period }) {
+function MemoPage({ account, measures, openEvidence, getToken, target, trust, period, onClaimReport, onAsk }) {
   const [selected, select] = useState(target?.memo_id || '');
   const [memos, setMemos] = useState([]);
   const [error, setError] = useState('');
@@ -214,7 +224,8 @@ function MemoPage({ account, measures, openEvidence, getToken, target, trust, pe
       .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, [getToken, selected]);
-  if (!getToken) return <MemoWorkspace account={account} measures={measures} openEvidence={openEvidence} trust={trust} period={period} />;
+  if (!getToken) return <MemoWorkspace account={account} measures={measures} openEvidence={openEvidence} trust={trust} period={period}
+    onClaimReport={onClaimReport} onAsk={onAsk} />;
   return <>
     <div className="memo-actions memo-selector">
       <label>Memo <select value={selected} onChange={event => select(event.target.value)}>
@@ -236,6 +247,7 @@ function MemoPage({ account, measures, openEvidence, getToken, target, trust, pe
     {selected && !request && <p role="status">Loading credit memo…</p>}
     {request?.data && <MemoWorkspace key={selected} account={selected === 'legacy' ? { ...account, roleId: 'viewer' } : account} measures={measures}
       openEvidence={openEvidence} initialMemo={request.data} getToken={getToken} reviewers={directory?.data ?? []} trust={trust} period={period}
+      onClaimReport={onClaimReport} onAsk={onAsk}
       requestedRevision={target?.memo_id === selected ? target.revision : undefined}
       onUpdate={memo => setMemos(items => items.map(item => item.id === memo.id ? memo : item))} />}
   </>;

@@ -126,3 +126,17 @@ test('a memo over the check limit can still be saved', async () => {
   assert.equal(saveButton(long), saveButton(short), 'Save draft does not depend on the check limit');
   assert.match(long, new RegExp('>' + 'a'.repeat(5001) + '</textarea>'), 'the memo text is not cut off');
 });
+
+test('Ask about this appears on sentences with evidence and carries a question about their figures (#80)', () => {
+  const asked = [];
+  const props = (onAsk) => ({ stale: false, openEvidence: noOpen, onAsk, report: report([
+    claim({ sentence: 'The late balance fell in July 2022.', verdict: 'supported',
+      evidence_ids: ['run-1:1762278:2022-06:late_balance', 'run-1:1762278:2022-07:late_balance'] }),
+    claim({ sentence: 'The ending pool balance fell.', verdict: 'insufficient_evidence', manual_review: true, source: 'none' }),
+  ]) });
+  const html = renderToStaticMarkup(React.createElement(mod.ClaimResults, props((q) => asked.push(q))));
+  assert.equal((html.match(/>Ask about this</g) ?? []).length, 1, 'only the sentence with evidence gets the button');
+  assert.match(html, /title="How did the late balance for CarMax 2019-1 change from June 2022 to July 2022\?">Ask about this/);
+  assert.deepEqual(asked, [], 'rendering never asks');
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(mod.ClaimResults, props(undefined))), /Ask about this/);
+});

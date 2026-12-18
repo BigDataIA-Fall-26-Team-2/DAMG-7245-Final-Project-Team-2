@@ -77,3 +77,12 @@ test('the Ask page shows the suggestions after the form and fills the box from A
   assert.match(html, />What was the late share for CarMax 2019-1 in July 2022\?<\/textarea>/);
   assert.doesNotMatch(html, /Use selected trust and month|Checking the question/);
 });
+
+test('the stored claim report keeps verdicts and evidence but not the memo sentences', async () => {
+  const { slimClaimReport } = await import('../src/ask-suggestions.js');
+  const slim = slimClaimReport({ ...REPORT, mode: 'rules_only', claims: REPORT.claims.map((c) => ({ ...c,
+    sentence: 'The late balance fell in July 2022.', reason: 'r', suggested_wording: 'w' })) });
+  assert.doesNotMatch(JSON.stringify(slim), /late balance fell|"reason"|suggested_wording|"sentence"/);
+  assert.deepEqual(suggestQuestions({ report: slim }).questions, suggestQuestions({ report: REPORT }).questions);
+  assert.equal(slimClaimReport(null), null);
+});

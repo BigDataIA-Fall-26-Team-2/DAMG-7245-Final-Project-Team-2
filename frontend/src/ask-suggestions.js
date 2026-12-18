@@ -6,7 +6,21 @@ import { suggestedQuestion } from './ask-format.js';
 
 export const claimReportKey = 'rtl.claimcheck.last';
 
-// The last Claim check report in this browser session (kept by the workspace in sessionStorage).
+// The last Claim check in this browser session. Only what the suggestions need is kept: the trust
+// and month, and each sentence's verdict and evidence IDs; the memo's sentences are not stored.
+export function slimClaimReport(report) {
+  return report && { context: report.context, claims: report.claims.map(({ status, verdict, manual_review, evidence_ids }) =>
+    ({ status, verdict, manual_review, evidence_ids })) };
+}
+
+export function storeClaimReport(report) {
+  const slim = slimClaimReport(report);
+  try {
+    sessionStorage.setItem(claimReportKey, JSON.stringify(slim));
+  } catch { /* storage unavailable: the suggestions still work for this page view */ }
+  return slim;
+}
+
 export function readClaimReport() {
   try {
     return JSON.parse(sessionStorage.getItem(claimReportKey));

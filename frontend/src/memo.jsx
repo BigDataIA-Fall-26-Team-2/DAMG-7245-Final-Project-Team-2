@@ -5,7 +5,7 @@ import { CheckClaimsButton, ClaimCheckCard, useClaimCheck } from './claim-check.
 
 const labels = { draft: 'Draft', submitted: 'Awaiting review', returned: 'Changes requested', approved: 'Approved', withdrawn: 'Withdrawn' };
 
-export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision, trust, period }) {
+export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision, trust, period, onClaimReport, onAsk }) {
   const [memo, setMemo] = useState(() => {
     if (initialMemo) return initialMemo;
     try { return JSON.parse(localStorage.getItem(memoKey)) ?? emptyMemo; }
@@ -19,7 +19,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [claimCheck, runClaimCheck] = useClaimCheck(getToken);
+  const [claimCheck, runClaimCheck] = useClaimCheck(getToken, onClaimReport);
   const analyst = (account.roleId ?? account.name.toLowerCase()) === 'analyst';
   const reviewer = (account.roleId ?? account.name.toLowerCase()) === 'reviewer';
   const dirty = saveDraft(memo, draft) !== memo;
@@ -201,7 +201,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
         </li>)}</ul>
       </section>
     </div>
-    <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} />
+    <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} onAsk={onAsk} />
     <section className="card" aria-labelledby="history-title">
       <h2 id="history-title">Review history</h2>
       {!memo.history.length && <p className="muted">Submissions and decisions appear here.</p>}
