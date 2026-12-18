@@ -123,6 +123,77 @@ test('more than three evidence figures: three as chips, the rest counted', () =>
   assert.match(html, /role="tab"[^>]*>Evidence \(5\)<\/button>/);
 });
 
+// #90 review: "answered" means the query ran, not that the figures reconcile.
+const VERIFIED_BADGE = /Answered from verified data|From verified evidence only/;
+const HELD = { status: 'answered', message: 'Results', snapshot_id: 'run', evidence_ids: [], definitions: [],
+  columns: ['trust', 'report_month', 'measure', 'status', 'reason'],
+  rows: [['CarMax Auto Owner Trust 2019-1', '2022-03', 'late_share', 'held', 'Pending review']],
+  sql: "SELECT trust, report_month, measure, status, reason FROM measure_status WHERE status = 'held'" };
+
+test('held, unreconciled and mixed results keep their statuses but get no verified badge', () => {
+  const cases = {
+    held: HELD,
+    not_reconciled: { ...HELD, rows: [['CarMax Auto Owner Trust 2019-1', '2022-04', 'late_balance', 'not_reconciled',
+      'Reported and calculated late balance differ']] },
+    mixed: { ...HELD, columns: ['trust', 'report_month', 'value', 'evidence_id', 'status', 'reason'],
+      rows: [['CarMax Auto Owner Trust 2019-1', '2022-02', '5.1', '1762278:2022-02:late_share', 'reconciled', null],
+        ['CarMax Auto Owner Trust 2019-1', '2022-03', '5.4', '1762278:2022-03:late_share', 'held', 'Pending review']],
+      evidence_ids: ['1762278:2022-02:late_share', '1762278:2022-03:late_share'] },
+  };
+  for (const [name, answer] of Object.entries(cases)) {
+    const html = render(answer);
+    assert.match(html, /<span class="badge ask-neutral">Query completed<\/span>/, name);
+    assert.doesNotMatch(html, VERIFIED_BADGE, name);
+    assert.match(html, /class="card ask-answer ask-completed"/, name);
+    assert.match(html, /Some rows are not reconciled, so their numbers\s+are not verified\./, name);
+  }
+  const held = render(HELD);
+  assert.match(held, /<td>Held<\/td><td>Pending review<\/td>/);
+  assert.match(render(cases.not_reconciled), /<td>Does not reconcile<\/td><td>Reported and calculated late balance differ<\/td>/);
+  assert.match(render(cases.mixed), /<td>Reconciled<\/td>.*<td>Held<\/td><td>Pending review<\/td>/);
+});
+
+test('definitions-only and unlinked rows are neutral; only reconciled, linked figures are verified', () => {
+  const definitions = render({ ...HELD, columns: ['measure', 'definition'], rows: [['late_share',
+    'late_balance as a percent of the end-of-period pool balance']], sql: 'SELECT measure, definition FROM definitions' });
+  assert.match(definitions, /<span class="badge ask-neutral">Query completed<\/span>/);
+  assert.doesNotMatch(definitions, /Answered from verified data|From verified evidence only|not reconciled/);
+  const unlinked = render({ ...LIVE, rows: [...LIVE.rows, ['CarMax Auto Owner Trust 2019-1', '2022-08', '6.1', 'percent', null]] });
+  assert.doesNotMatch(unlinked, VERIFIED_BADGE, 'a row without its evidence ID is not proof');
+  const unknownStatus = render({ ...LIVE, columns: [...LIVE.columns, 'status'], rows: [[...LIVE.rows[0], 'pending']] });
+  assert.doesNotMatch(unknownStatus, VERIFIED_BADGE, 'a status the app does not know is not proof');
+  const reconciledStatus = render({ ...LIVE, columns: [...LIVE.columns, 'status'], rows: [[...LIVE.rows[0], 'reconciled']] });
+  assert.match(reconciledStatus, /Answered from verified data/, 'a reconciled status column stays verified');
+  const verified = render(LIVE);
+  assert.match(verified, /class="card ask-answer ask-verified"/);
+  assert.match(verified, /<span class="badge reconciled">Answered from verified data<\/span>/);
+  assert.match(verified, /From verified evidence only \(reconciled numbers\)\./);
+  assert.doesNotMatch(verified, /Query completed|not reconciled/);
+});
+
+test('a limitation is labelled by its reason, keeps the API message, and shows no results', () => {
+  const expected = {
+    no_model: 'Service unavailable', model_error: 'Service unavailable',
+    budget_time: 'Time or token limit reached', budget_input: 'Time or token limit reached',
+    too_broad: 'Narrow your question', unsupported: 'Outside what the data covers',
+    out_of_scope: 'Outside what the data covers', refusal: 'Question declined', no_safe_query: 'No safe query found',
+    input_too_long: 'Check your question', something_new: 'Could not answer', undefined: 'Could not answer',
+  };
+  for (const [reason, label] of Object.entries(expected)) {
+    const message = `API message for ${reason}.`;
+    const html = render({ status: 'limitation', reason: reason === 'undefined' ? undefined : reason, message,
+      columns: ['value'], rows: [['1']], evidence_ids: ['1762278:2022-07:late_share'] });
+    assert.match(html, new RegExp(`<span class="badge ask-neutral">${label}</span>`), reason);
+    assert.match(html, new RegExp(`<p class="ask-headline" id="[^"]+">${message.replace('.', '\\.')}</p>`), reason);
+    assert.doesNotMatch(html, /<table|role="tab"|Where this came from/, reason);
+    assert.doesNotMatch(html, VERIFIED_BADGE, reason);
+    if (['no_model', 'model_error'].includes(reason)) {
+      assert.doesNotMatch(html, /Outside what the data covers|The agent answers about/, 'a service failure is not a data gap');
+      assert.match(html, /a problem on our side, not with your\s+question/);
+    }
+  }
+});
+
 test('the question asked is shown with the answer, and a clarification offers to edit it', () => {
   const html = renderToStaticMarkup(React.createElement(AskAnswer, { answer: { status: 'clarify',
     clarifying_question: 'Which trust?' }, question: 'What was the late share in July 2022?', openEvidence() {}, onEdit() {} }));

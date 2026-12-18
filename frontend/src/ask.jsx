@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { monthLabel, readApi } from './evidence.js';
+import { monthLabel, readApi, statuses } from './evidence.js';
 import { askMeasureLabel, columnLabel, dashboardEvidenceId, displayAskCell, plainWords, suggestedQuestion,
   visibleColumns } from './ask-format.js';
 import { shortTrustName, suggestionGroups } from './ask-suggestions.js';
@@ -181,15 +181,58 @@ export function AskProgress({ seconds = 0 }) {
   </div>;
 }
 
-const statuses = {
-  answered: { label: 'Answered from verified data', badge: 'reconciled' },
+// "answered" only means the query ran. It may list held or unreconciled months (measure_status) or
+// definitions, so the green badge needs proof: evidence IDs, an evidence ID on every row when the
+// table has that column, only "reconciled" in a status column, and no other status code in any cell.
+// Anything else is neutral.
+function unreconciledRows(answer) {
+  return (answer.rows ?? []).some((row) => row.some((cell) =>
+    typeof cell === 'string' && cell !== 'reconciled' && Object.hasOwn(statuses, cell)));
+}
+
+function verifiedAnswer(answer) {
+  const rows = answer.rows ?? [];
+  const column = (name) => answer.columns?.indexOf(name) ?? -1;
+  const evidenceColumn = column('evidence_id');
+  const statusColumn = column('status');
+  return answer.status === 'answered' && rows.length > 0 && (answer.evidence_ids ?? []).length > 0
+    && (evidenceColumn < 0 || rows.every((row) => row[evidenceColumn]))
+    && (statusColumn < 0 || rows.every((row) => row[statusColumn] === 'reconciled')) && !unreconciledRows(answer);
+}
+
+const kinds = {
+  verified: { label: 'Answered from verified data', badge: 'reconciled' },
+  completed: { label: 'Query completed', badge: 'ask-neutral' },
   clarify: { label: 'Needs more detail', badge: 'unverified_inputs' },
-  limitation: { label: 'Outside what the data covers', badge: 'ask-neutral' },
 };
+
+// A limitation's badge and hint come from its reason (agent/ask.py), so a service failure is never
+// shown as a gap in the data. An unknown reason gets a plain label, not the coverage one.
+const coverage = { label: 'Outside what the data covers', hint: 'The agent answers about the number of late '
+  + 'loans, the late balance, the late share, and why a month was held.' };
+const unavailable = { label: 'Service unavailable', hint: 'This is a problem on our side, not with your '
+  + 'question. Try again in a few minutes.' };
+const limitations = {
+  unsupported: coverage, out_of_scope: coverage, no_model: unavailable, model_error: unavailable,
+  budget: { label: 'Time or token limit reached', hint: 'Try a shorter question about one trust and month.' },
+  too_broad: { label: 'Narrow your question' },
+  no_safe_query: { label: 'No safe query found', hint: 'Try rewording it with the trust, month and measure.' },
+  refusal: { label: 'Question declined', hint: 'Ask about the published loan numbers for a trust and month.' },
+  empty: { label: 'Check your question' }, input_too_long: { label: 'Check your question' },
+  input_rejected: { label: 'Check your question' },
+};
+
+function limitationKind(reason) {
+  const key = String(reason ?? '').startsWith('budget') ? 'budget' : reason;
+  return Object.hasOwn(limitations, key) ? limitations[key] : { label: 'Could not answer' };
+}
 
 export function AskAnswer({ answer, question, earlier = false, openEvidence, onEdit }) {
   const answered = answer.status === 'answered';
-  const status = statuses[answer.status] ?? statuses.limitation;
+  const verified = verifiedAnswer(answer);
+  const kind = verified ? 'verified' : answered ? 'completed' : answer.status === 'clarify' ? 'clarify' : 'limitation';
+  const limitation = kind === 'limitation' ? limitationKind(answer.reason) : null;
+  const status = limitation ? { label: limitation.label, badge: 'ask-neutral' } : kinds[kind];
   const headlineId = useId();
   const rows = answered ? answer.rows ?? [] : [];
   const evidenceIds = answered ? answer.evidence_ids ?? [] : [];
@@ -234,15 +277,16 @@ export function AskAnswer({ answer, question, earlier = false, openEvidence, onE
     </> },
   ].filter(Boolean);
 
-  return <article className={'card ask-answer ask-' + (statuses[answer.status] ? answer.status : 'limitation')}
-    aria-labelledby={headlineId}>
+  return <article className={'card ask-answer ask-' + kind} aria-labelledby={headlineId}>
     <div className="ask-answer-top">
       <span className={'badge ' + status.badge}>{status.label}</span>
       {question && <p className="ask-asked"><span>You asked</span> {question}</p>}
     </div>
     <p className="ask-headline" id={headlineId}>{headline}</p>
     {earlier && <p className="muted">Asked earlier in this visit. Ask it again for the latest data.</p>}
-    {answered && <p className="muted">From verified evidence only (reconciled numbers).</p>}
+    {verified && <p className="muted">From verified evidence only (reconciled numbers).</p>}
+    {answered && unreconciledRows(answer) && <p className="muted">Some rows are not reconciled, so their numbers
+      are not verified.</p>}
     {evidenceIds.length > 0 && <div className="ask-sources">
       <span className="muted">Where this came from:</span>
       {evidenceIds.slice(0, 3).map((id) => <button type="button" key={id} className="ask-source" onClick={open(id)}>
@@ -250,8 +294,7 @@ export function AskAnswer({ answer, question, earlier = false, openEvidence, onE
       {evidenceIds.length > 3 && <span className="muted">and {evidenceIds.length - 3} more under Evidence</span>}
     </div>}
     {answer.status === 'clarify' && onEdit && <p><button type="button" className="secondary" onClick={onEdit}>Edit my question</button></p>}
-    {answer.status === 'limitation' && <p className="muted">The agent answers about the number of late loans, the late
-      balance, the late share, and why a month was held.</p>}
+    {limitation?.hint && <p className="muted">{limitation.hint}</p>}
     <AnswerTabs tabs={tabs} />
   </article>;
 }
