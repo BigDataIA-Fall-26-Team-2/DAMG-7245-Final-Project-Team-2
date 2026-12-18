@@ -1,0 +1,19 @@
+services:
+  web:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: us-east-1
+        awslogs-group: /read-the-loans/production/web
+        awslogs-create-group: "false"
+        mode: non-blocking
+        max-buffer-size: "4m"
+  api:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: us-east-1
+        awslogs-group: /read-the-loans/production/api
+        awslogs-create-group: "false"
+        mode: non-blocking
+        max-buffer-size: "4m"
