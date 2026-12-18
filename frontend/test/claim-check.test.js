@@ -43,7 +43,9 @@ test('each verdict gets its label, reason, wording and evidence buttons', () => 
     ['Ambiguous', 'unverified_inputs'], ['Needs clarification', 'unverified_inputs']]) {
     assert.match(html, new RegExp(`class="badge ${tone}">${label}<`));
   }
-  assert.match(html, /class="badge ">Insufficient evidence</);
+  assert.match(html, /class="badge insufficient">Insufficient evidence</);
+  // The insufficient-evidence sentence gets a red "How to fix" line; the clarifying question does not.
+  assert.equal(html.match(/class="claim-fix"/g)?.length, 1);
   assert.match(html, /Suggested wording: The late balance fell from \$1 to \$0\. <button type="button" class="secondary">Copy<\/button>/);
   assert.equal((html.match(/>Copy</g) ?? []).length, 1, 'only suggested wording gets a Copy button');
   assert.match(html, /<strong>1 supported · 1 contradicted · 1 ambiguous · 1 needs review · 1 needs clarification<\/strong>/);
@@ -51,7 +53,7 @@ test('each verdict gets its label, reason, wording and evidence buttons', () => 
   assert.match(html, /Needs manual review\./);
   assert.match(html, /<button class="figure">Balance over 30 days late · June 2022<\/button>/);
   assert.match(html, /<button class="figure">Balance over 30 days late · July 2022<\/button>/);
-  assert.doesNotMatch(html, /Rules only|memo changed|model limit/);
+  assert.doesNotMatch(html, /Rules only|Out of date|model limit/);
 });
 
 test('rules-only mode, the model limit and an edited memo are labelled', () => {
@@ -59,7 +61,7 @@ test('rules-only mode, the model limit and an edited memo are labelled', () => {
     report: report([claim({ sentence: 'S.', verdict: 'supported' })], { mode: 'rules_only', not_checked: 2 }) }, 'new text');
   assert.match(html, /Rules only: sentences the rules cannot read need manual review\./);
   assert.match(html, /2 sentences reached the model limit/);
-  assert.match(html, /The memo changed since this check\./);
+  assert.match(html, /<strong>Out of date:<\/strong> the memo text, its attached figures, the trust or the month changed since this check\./);
 });
 
 test('loading, error and nothing-yet states', () => {
@@ -137,15 +139,56 @@ test('the card says when the trust came from the memo’s attached figures', () 
   assert.match(card({ ...checked, basis: { source: 'dashboard', mixed: false } }), /\(selected on the Trust dashboard\)/);
 });
 
-test('Check claims sends the trust, month and basis it was given', () => {
+test('Check claims sends the trust, month, basis and what it checked against', () => {
   const calls = [];
   const trust = { trust_id: '1762278', name: 'CarMax Auto Owner Trust 2019-1' };
   const basis = { source: 'memo', mixed: false };
+  const citations = [{ id: '1762278:2022-07:late_share' }, { id: '1762278:2022-06:late_balance' }];
   const tree = mod.CheckClaimsButton({ check: { busy: false }, run: (...args) => calls.push(args),
-    text: 'The late balance fell.', trust, period: '2022-07', basis });
+    text: 'The late balance fell.', trust, period: '2022-07', basis, citations });
   const button = React.Children.toArray(tree.props.children).find((item) => item.type === 'button');
   button.props.onClick();
-  assert.deepEqual(calls, [['The late balance fell.', trust, '2022-07', basis]]);
+  assert.deepEqual(calls, [['The late balance fell.', trust, '2022-07', basis, mod.checkTarget(trust, '2022-07', citations)]]);
+  assert.equal(mod.checkTarget(trust, '2022-07', citations), mod.checkTarget(trust, '2022-07', [...citations].reverse()),
+    'the order of the figures does not matter');
+});
+
+// PR #87 review: a result is current only for the text, trust, month and attached figures it checked.
+test('changing only the attached figures, trust or month marks an earlier check out of date', () => {
+  const carmax = { trust_id: '1762278', name: 'CarMax Auto Owner Trust 2019-1' };
+  const ally = { trust_id: '1763799', name: 'Ally Auto Receivables Trust 2019-1' };
+  const julyShare = { id: '1762278:2022-07:late_share' };
+  const text = 'The late share rose.';
+  // The target is the one taken when Check claims was pressed, so a reply that arrives after the
+  // figures changed is still compared with the CarMax figures it actually checked.
+  const carmaxCheck = { busy: false, error: '', text, basis: { source: 'memo', mixed: false },
+    target: mod.checkTarget(carmax, '2022-07', [julyShare]), report: report([claim({ sentence: text, verdict: 'supported' })]) };
+  const render = (check, currentTarget) => renderToStaticMarkup(React.createElement(mod.ClaimCheckCard,
+    { check, currentText: text, currentTarget, openEvidence: noOpen }));
+
+  assert.doesNotMatch(render(carmaxCheck, mod.checkTarget(carmax, '2022-07', [julyShare])), /Out of date/,
+    'unchanged inputs stay current');
+  const allyAugust = mod.checkTarget(ally, '2022-08', [{ id: '1763799:2022-08:late_share' }]);
+  const changes = {
+    'CarMax figure replaced by an Ally August 2022 figure': allyAugust,
+    'month only': mod.checkTarget(carmax, '2022-08', [{ id: '1762278:2022-08:late_share' }]),
+    'another figure for the same trust and month': mod.checkTarget(carmax, '2022-07', [{ id: '1762278:2022-07:late_balance' }]),
+    'a figure added': mod.checkTarget(carmax, '2022-07', [julyShare, { id: '1762278:2022-07:late_count' }]),
+  };
+  for (const [change, now] of Object.entries(changes)) {
+    const html = render(carmaxCheck, now);
+    assert.match(html, /<strong>Out of date:<\/strong>/, change);
+    assert.match(html, />Supported</, `${change}: the old verdict is still shown, marked out of date`);
+  }
+
+  // Checking again stores Ally's target with Ally's result, so the warning goes away.
+  const allyCheck = { ...carmaxCheck, target: allyAugust, report: report([claim({ sentence: text, verdict: 'contradicted' })],
+    { context: { cik: '1763799', trust: 'Ally 2019-1', period: '2022-08' } }) };
+  const html = render(allyCheck, allyAugust);
+  assert.doesNotMatch(html, /Out of date/);
+  assert.match(html, /Trust: Ally 2019-1 \(from the memo’s attached figures\)/);
+  assert.match(html, /Month: from each sentence \(August 2022 if a sentence names no month\)/);
+  assert.match(html, />Contradicted</);
 });
 
 test('a reopened memo is checked against its own trust while the dashboard shows another', async () => {
@@ -170,4 +213,30 @@ test('a reopened memo is checked against its own trust while the dashboard shows
     initialMemo: { ...memo, status: 'submitted', reviewers: ['r1'] } });
   assert.doesNotMatch(reviewer, /The attached figures are from|>Use /, 'a reviewer cannot attach figures, so no switch');
   assert.doesNotMatch(checkButton(reviewer), /disabled/);
+});
+
+// PR #81 review: correct wording only from reconciled figures that match the claim's trust, month and measure.
+test('correct wording comes only from a matching reconciled figure', () => {
+  const july = 'run-1:1762278:2022-07:late_balance';
+  const insufficient = claim({ sentence: 'Late balance changed.', verdict: 'insufficient_evidence', evidence_ids: [july] });
+  const figure = (id, status) => ({ id, measure: id.split(':')[3], period: id.split(':')[2], value: '1000', unit: 'USD', status });
+  function render(citations, claims = [insufficient]) {
+    return renderToStaticMarkup(React.createElement(mod.ClaimCheckCard, {
+      check: { busy: false, error: '', report: report(claims), text: 'memo' }, currentText: 'memo', openEvidence: noOpen, citations }));
+  }
+  for (const status of ['held', 'not_reconciled', 'unverified_inputs', 'reported', undefined]) {
+    const html = render([figure(july, status)]);
+    assert.doesNotMatch(html, /claim-wordings/, `no correction for ${status}`);
+    assert.doesNotMatch(html, />Copy</, `no Copy button for ${status}`);
+  }
+  for (const other of ['run-1:9999999:2022-07:late_balance', 'run-1:1762278:2022-06:late_balance', 'run-1:1762278:2022-07:late_count']) {
+    assert.doesNotMatch(render([figure(other, 'reconciled')]), /claim-wordings/, `no correction for unrelated ${other}`);
+  }
+  // A claim the checker tied to no figure gets guidance only.
+  assert.doesNotMatch(render([figure(july, 'reconciled')], [{ ...insufficient, evidence_ids: [] }]), /claim-wordings/);
+  // A previous snapshot may contain a different amount for the same figure.
+  assert.doesNotMatch(render([figure('run-0:1762278:2022-07:late_balance', 'reconciled')]), /claim-wordings|>Copy</);
+  const html = render([figure(july, 'reconciled')]);
+  assert.match(html, /In July 2022, loans more than 30 days late owed \$1,000\.00\./);
+  assert.equal((html.match(/>Copy</g) ?? []).length, 1);
 });

@@ -218,8 +218,7 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .memo-notifications summary{display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none;padding:6px 10px;border:1px solid currentColor;border-radius:8px;font-size:.875rem}
 .memo-notifications summary::-webkit-details-marker{display:none}
 .memo-unread{display:inline-grid;place-items:center;min-width:1.25rem;padding:0 4px;border-radius:999px;background:#d9eee6;color:#164d3c;font-size:.75rem;font-weight:700}
-.memo-inbox{position:absolute;right:0;top:100%;z-index:10;width:min(320px,75vw);max-height:65vh;overflow:auto;color:var(--ink,#172437)}
-.memo-inbox button{display:block;width:100%;margin-top:8px;text-align:left}
+.memo-inbox{position:absolute;right:0;top:calc(100% + 8px);z-index:10;width:min(380px,92vw);max-height:70vh;overflow:auto;padding:0;color:#172437;box-shadow:0 12px 32px rgba(15,25,40,.18)}
 .memo-editor fieldset{margin:12px 0}
 .memo-editor input[type="checkbox"]{width:auto;margin-right:8px}
 
@@ -246,6 +245,89 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .month-review-summary{margin:9px 0;font-size:.98rem;font-weight:650}
 .month-review-status{display:block;margin-top:3px}
 
+/* Workspace bar: the app name stands apart from the tabs */
+.workspace-brand{display:flex;align-items:center;padding-right:clamp(10px,2vw,24px);border-right:1px solid #33465f}
+.workspace-bar .brand{font-size:1.18rem;font-weight:800;letter-spacing:-.02em}
+.workspace-bar nav button{font-weight:500;font-size:.92rem;color:#c9d4e3}
+.workspace-bar nav button[aria-current="page"]{font-weight:650;color:#fff}
+.workspace-bar nav button:hover{color:#fff}
+
+/* Inbox */
+.inbox-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:14px 16px 10px;border-bottom:1px solid #e3e9f1;position:sticky;top:0;background:inherit}
+.inbox-empty{padding:12px 16px;margin:0}
+.inbox-list{list-style:none;margin:0;padding:0}
+.inbox-list li + li{border-top:1px solid #edf1f6}
+.memo-inbox button.inbox-item{display:flex;align-items:flex-start;gap:10px;width:100%;margin:0;padding:12px 16px;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;font-weight:400}
+.memo-inbox button.inbox-item:hover{background:#f2f6fb}
+.inbox-dot{flex:0 0 8px;height:8px;margin-top:6px;border-radius:50%;background:transparent}
+.inbox-item.unread .inbox-dot{background:#2f6fb0}
+.inbox-text{display:grid;gap:2px;min-width:0;line-height:1.35}
+.inbox-text strong{font-size:.9rem;overflow-wrap:anywhere}
+.inbox-text span{font-size:.86rem;color:#3c4b5e;overflow-wrap:anywhere}
+.inbox-text small{font-size:.75rem;color:#68788c}
+.inbox-item:not(.unread) .inbox-text strong{font-weight:600}
+.memo-inbox section{padding:12px 16px;border-top:1px solid #e3e9f1}
+.memo-inbox section h3{margin:0 0 6px}
+.memo-inbox section > div{display:grid;gap:4px;margin-top:8px}
+.memo-inbox section button.secondary{width:100%;text-align:left;font-weight:500;font-size:.85rem;white-space:normal}
+[data-theme="dark"] .memo-inbox{color:#e5edf7}
+[data-theme="dark"] .memo-inbox button.inbox-item:hover{background:#22344a}
+[data-theme="dark"] :is(.inbox-head,.memo-inbox section){border-color:#3b4e66}
+[data-theme="dark"] .inbox-list li + li{border-color:#2c3d52}
+[data-theme="dark"] .inbox-text span{color:#c3d0de}
+[data-theme="dark"] .inbox-text small{color:#9fb0c4}
+
+/* Credit memo */
+.memo-selector{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.memo-selector label{display:grid;gap:6px;font-size:.86rem;font-weight:700}
+.memo-selector select{min-width:min(320px,100%);font-weight:400}
+.memo-editor fieldset{border:1px solid #d6dfeb;border-radius:10px;padding:12px 14px;margin:14px 0}
+.memo-editor legend{font-weight:700;font-size:.86rem;padding:0 4px}
+.memo-editor fieldset label{margin:8px 0}
+.reviewer-picker{position:relative}
+.reviewer-picker input{width:100%;font-weight:400}
+.reviewer-options{position:absolute;left:0;right:0;z-index:5;margin:4px 0 0;padding:4px;list-style:none;background:#fff;border:1px solid #c9d5e3;border-radius:8px;box-shadow:0 8px 24px rgba(15,25,40,.14);max-height:220px;overflow:auto}
+.reviewer-options li{padding:8px 10px;border-radius:6px;cursor:pointer;font-size:.9rem}
+.reviewer-options li[aria-selected="true"],.reviewer-options li:hover{background:#edf2f8}
+.reviewer-options li[aria-disabled="true"]{cursor:default;background:none}
+.reviewer-chips{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:10px 0 0;padding:0}
+.reviewer-chips li{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 12px;border-radius:999px;background:#e6eef8;color:#1c4264;font-size:.85rem;font-weight:600}
+.reviewer-chips button{border:0;background:transparent;color:inherit;font-size:1rem;line-height:1;padding:2px 6px;border-radius:50%}
+.reviewer-chips button:hover{background:#cfdcec}
+.citation-calc{color:#526172;font-size:.8rem;line-height:1.4}
+.memo-history li{font-size:.92rem}
+.memo-history li p{margin:.35em 0 0;font-weight:400}
+.badge.insufficient{background:#fde7e7;color:#a21c1c}
+.claim-fix{color:#a21c1c;font-size:.88rem}
+.comment-list{list-style:none;margin:0;padding:0}
+.comment-list li{padding:10px 0;border-top:1px solid #e3e9f1}
+.comment-list li:first-child{border-top:0}
+.comment-meta{margin:0 0 4px;font-size:.9rem}
+.comment-list .memo-text{margin:0}
+[data-theme="dark"] .reviewer-options{background:#1a2839;border-color:#3b4e66}
+[data-theme="dark"] :is(.reviewer-options li[aria-selected="true"],.reviewer-options li:hover){background:#293a4e}
+[data-theme="dark"] .reviewer-chips li{background:#293a4e;color:#e5edf7}
+[data-theme="dark"] .memo-editor fieldset{border-color:#3b4e66}
+[data-theme="dark"] .citation-calc{color:#abbcd0}
+[data-theme="dark"] .badge.insufficient{background:#4a1f24;color:#ffb4b4}
+[data-theme="dark"] .claim-fix{color:#ffb4b4}
+[data-theme="dark"] .comment-list li{border-color:#3b4e66}
+
+/* Typed text stays regular weight inside bold labels */
+.memo-editor :is(input,textarea,select),.memo-picker select,.memo-review textarea,.memo-selector select{font-weight:400}
+.memo-review textarea{width:100%;padding:10px;border:1px solid #b5c2d2;border-radius:6px;font:inherit;line-height:1.5;resize:vertical}
+.memo-actions .badge{white-space:nowrap}
+.memo-inbox section p{font-size:.86rem}
+[data-theme="dark"] .memo-review textarea{background:#1a2839;border-color:#3b4e66;color:#e5edf7}
+
+.claim-wordings{margin:4px 0 0;padding:10px 12px;border-radius:8px;background:#f2f6fb}
+.claim-wordings p{margin:0 0 6px;font-weight:600;font-size:.86rem}
+.claim-wordings ul{margin:0;padding-left:18px;display:grid;gap:6px;font-size:.9rem}
+[data-theme="dark"] .claim-wordings{background:#22344a}
+/* The memo status badge ("Draft · New memo") stays one line and keeps its pill shape */
+.badge{white-space:nowrap;line-height:1.3}
+.memo-header-tools{display:grid;justify-items:end;gap:6px}
+.memo-header-tools .muted{text-align:right}
 .trace-breakdown{margin-top:16px}
 .trace-breakdown h3{font-size:.9rem;margin:0 0 6px}
 .trace-breakdown dl{margin:0;font-size:.85rem}

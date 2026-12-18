@@ -19,7 +19,7 @@ EMPTY = {"title": "", "text": "", "citations": [], "status": "draft", "revision"
 class MemoAction(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    action: Literal["save", "submit", "return", "approve", "withdraw", "invite"]
+    action: Literal["save", "submit", "return", "approve", "withdraw", "invite", "comment"]
     reviewer_ids: list[str] = Field(default_factory=list, max_length=20)
     approval_rule: Literal["any", "all"] = "all"
     version: int = Field(ge=0)
@@ -261,9 +261,13 @@ def memo_router():
             else:
                 if memo["status"] != "submitted":
                     raise HTTPException(409, "Only a submitted revision can be reviewed")
-                if change.action == "return" and not change.note:
-                    raise HTTPException(422, "A reviewer note is required to request changes")
-                if change.action == "invite":
+                if change.action in ("return", "comment") and not change.note:
+                    raise HTTPException(422, "A reviewer note is required to request changes" if change.action == "return"
+                                        else "Write a comment before posting it")
+                if change.action == "comment":
+                    # A comment keeps the review open: no status change, no approval change.
+                    notify(db, memo, [memo["owner"]], "Reviewer comment: " + change.note)
+                elif change.action == "invite":
                     added = [key for key in selected if key not in memo["reviewers"]]
                     if not added or len(memo["reviewers"]) + len(added) > 20:
                         raise HTTPException(422, "Choose a new reviewer within the 20 reviewer limit")
@@ -282,7 +286,9 @@ def memo_router():
                     memo["status"] = "returned" if change.action == "return" else "approved"
                     notify(db, memo, [memo["owner"]], "Changes requested: " + change.note)
 
-            memo["version"] += 1
+            # A comment changes only the history, so an analyst's open copy stays current enough to withdraw.
+            if change.action != "comment":
+                memo["version"] += 1
             if change.action != "save":
                 citations = export_citations(db, request, memo["citations"]) if change.action == "approve" else memo["citations"]
                 memo["history"] = [*memo["history"], {
