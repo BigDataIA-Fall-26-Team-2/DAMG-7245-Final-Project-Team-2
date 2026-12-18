@@ -12,6 +12,7 @@ from contracts.evidence import EvidenceRecord
 from .ask import router as ask_router
 from .auth import require_session
 from .dashboard import dashboard_router
+from .filings import router as filings_router
 from .loan_tape import router as loan_tape_router
 from .memos import memo_router
 from .lantern import Snapshot, evidence_id, read_s3_snapshot, read_snapshot
@@ -138,6 +139,7 @@ def create_app() -> FastAPI:
             raise HTTPException(503, "Hosted sign-in is not configured on the API")
         return {"role": session["role"]}
 
+    app.include_router(filings_router)
     app.include_router(ask_router)
     app.include_router(dashboard_router())
     app.include_router(memo_router())

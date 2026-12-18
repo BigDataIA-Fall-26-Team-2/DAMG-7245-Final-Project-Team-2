@@ -22,9 +22,11 @@ services:
     env_file: ${RTL_API_ENV_FILE:-./deploy/api.env}
     environment:
       RTL_AUTH_MODE: clerk
+      RTL_EDGAR_WATCH_DIR: /var/lib/rtl-edgar
       RTL_MEMO_DB: /var/lib/rtl/memos.sqlite3
     volumes:
       - memo-data:/var/lib/rtl
+      - ./edgar-watch:/var/lib/rtl-edgar
     cap_drop:
       - ALL
     security_opt:
@@ -48,11 +50,13 @@ services:
       - path: ${RTL_PIPELINE_ENV_FILE:-./deploy/pipeline.env}
         required: false
     environment:
+      RTL_EDGAR_WATCH_DIR: /var/lib/rtl-edgar
       RTL_PIPELINE_S3: ${RTL_PIPELINE_S3:-s3://lantern-team2-dvc-fall-2026/final-project}
     volumes:
       - pipeline-raw:/app/data/raw
       - pipeline-curated:/app/data/curated
       - pipeline-state:/app/data/state
+      - ./edgar-watch:/var/lib/rtl-edgar
     cap_drop:
       - ALL
     security_opt:

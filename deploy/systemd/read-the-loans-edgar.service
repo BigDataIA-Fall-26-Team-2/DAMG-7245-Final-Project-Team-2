@@ -1,0 +1,14 @@
+[Unit]
+Description=Check SEC EDGAR and publish changed Read the Loans evidence
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target
+OnFailure=read-the-loans-daily-failure-alert.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/read-the-loans
+ExecStartPre=/usr/bin/rm -f edgar-watch/check-requested
+ExecStart=/usr/bin/flock /run/read-the-loans-pipeline.lock /usr/bin/docker compose run --rm -T pipeline python -m pipeline.filing_watch
+ExecStartPost=/bin/sh -ec 'if test -f edgar-watch/reload-api; then /usr/bin/docker compose restart api; rm edgar-watch/reload-api; fi'
+TimeoutStartSec=2h

@@ -9,10 +9,11 @@ import { MemoWorkspace } from './memo.jsx';
 import { AmeriCreditShare } from './americredit-share.jsx';
 import { LoanTape } from './loan-tape.jsx';
 import { AskData } from './ask.jsx';
+import { FilingUpdates, useFilingUpdates } from './filing-updates.jsx';
 import { MonthReview, SnapshotDetails } from './month-review.jsx';
 import './styles.css';
 
-function useApi(path, getToken) {
+function useApi(path, getToken, revision) {
   const [request, setRequest] = useState(null);
   useEffect(() => {
     if (!path) return;
@@ -26,7 +27,7 @@ function useApi(path, getToken) {
       },
     );
     return () => controller.abort();
-  }, [path, getToken]);
+  }, [path, getToken, revision]);
   return request?.path === path ? request : null;
 }
 
@@ -65,11 +66,12 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   const [trustId, setTrustId] = useState('');
   const [period, setPeriod] = useState('');
   const [selection, setSelection] = useState(null);
-  const trustRequest = useApi('/trusts', getToken);
+  const filings = useFilingUpdates(getToken);
+  const trustRequest = useApi('/trusts', getToken, filings?.snapshot_id);
   const trusts = trustRequest?.data ?? [];
   const trust = trusts.find((item) => item.trust_id === trustId) ?? trusts[0];
   const selectedPeriod = trust?.periods.includes(period) ? period : trust?.periods.at(-1);
-  const measuresRequest = useApi(trust && '/trusts/' + encodeURIComponent(trust.trust_id) + '/measures', getToken);
+  const measuresRequest = useApi(trust && '/trusts/' + encodeURIComponent(trust.trust_id) + '/measures', getToken, filings?.snapshot_id);
   const payload = measuresRequest?.data;
   const monthlyRows = payload?.measures.filter((row) => row.period === selectedPeriod) ?? [];
   const evidenceRequest = useApi(selection && '/evidence/' + encodeURIComponent(selection.id), getToken);
@@ -93,6 +95,12 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         </nav>
         <div className="workspace-account-tools">
           {getToken && <MemoNotifications account={account} getToken={getToken}
+            filings={filings} onOpenFiling={(item) => {
+              setTrustId(item.trust_id);
+              setPeriod(item.period ?? '');
+              setSelection(null);
+              setPage('dashboard');
+            }}
             onOpen={(item) => { setMemoTarget(item); setPage('memo'); }} />}
           <AccountMenu account={account} onNavigate={setPage} signOut={signOut} />
         </div>
@@ -150,7 +158,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   );
 }
 
-function MemoNotifications({ account, getToken, onOpen }) {
+function MemoNotifications({ account, getToken, onOpen, filings, onOpenFiling }) {
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -170,12 +178,14 @@ function MemoNotifications({ account, getToken, onOpen }) {
   }, [account.roleId, account.name, getToken]);
   const unread = items.filter(item => !item.seen).length;
   return <details className="memo-notifications">
-    <summary aria-label={`Inbox, ${unread} unread`}>
-      Inbox {unread > 0 && <span className="memo-unread" aria-hidden="true">{unread}</span>}
+    <summary aria-label={`Inbox, ${unread} unread memos${filings?.events.length ? ", EDGAR updates available" : ""}`}>
+      {filings?.events.length ? "Inbox · EDGAR" : "Inbox"} {unread > 0 && <span className="memo-unread" aria-hidden="true">{unread}</span>}
     </summary>
     <div className="card memo-inbox"><strong>Notifications</strong>
       {error && <p role="alert">{error}</p>}
-      {!items.length && !error && <p>No notifications yet.</p>}
+      {!items.length && !filings?.enabled && !error && <p>No notifications yet.</p>}
+      {filings?.enabled && <FilingUpdates data={filings} getToken={getToken}
+        canCheck={account.roleId === 'analyst'} onOpen={onOpenFiling} />}
       {items.map(item => <button key={item.id} type="button" className="secondary" onClick={async (event) => {
         try {
           await readApi(`/memo/notifications/${item.id}/read`, undefined, getToken, {});

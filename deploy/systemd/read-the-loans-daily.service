@@ -28,7 +28,7 @@ After=docker.service network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/read-the-loans
-ExecStart=/usr/bin/docker compose run --rm -T pipeline python -m pipeline.run daily
+ExecStart=/usr/bin/flock /run/read-the-loans-pipeline.lock /usr/bin/docker compose run --rm -T pipeline python -m pipeline.run daily
 # Runs only when the daily run succeeded (published to S3): load the new evidence into the app.
 ExecStartPost=/usr/bin/docker compose restart api
 # A normal day takes seconds to a few minutes. A run still going after 2 hours is stopped,
