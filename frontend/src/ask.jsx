@@ -181,22 +181,32 @@ export function AskProgress({ seconds = 0 }) {
   </div>;
 }
 
-// "answered" only means the query ran. It may list held or unreconciled months (measure_status) or
-// definitions, so the green badge needs proof: evidence IDs, an evidence ID on every row when the
-// table has that column, only "reconciled" in a status column, and no other status code in any cell.
+// "answered" only means the query ran. It may list held or unreconciled months (measure_status),
+// definitions, or a join of checked and unchecked rows, so the green badge needs proof. Columns can
+// have any alias, so the checks read values, not names: the SQL reads no view but verified_measures,
+// every row holds one of the answer's evidence IDs (or none does: a total whose records the server
+// listed), a status column says only "reconciled", and no cell holds another status code.
 // Anything else is neutral.
+const unverifiedViews = /\b(measure_status|definitions)\b/i;
+
 function unreconciledRows(answer) {
   return (answer.rows ?? []).some((row) => row.some((cell) =>
     typeof cell === 'string' && cell !== 'reconciled' && Object.hasOwn(statuses, cell)));
 }
 
+// How many rows hold one of the answer's evidence IDs, in whatever column.
+function linkedRows(answer) {
+  const ids = new Set(answer.evidence_ids ?? []);
+  return (answer.rows ?? []).filter((row) => row.some((cell) => cell != null && ids.has(String(cell)))).length;
+}
+
 function verifiedAnswer(answer) {
   const rows = answer.rows ?? [];
-  const column = (name) => answer.columns?.indexOf(name) ?? -1;
-  const evidenceColumn = column('evidence_id');
-  const statusColumn = column('status');
+  const linked = linkedRows(answer);
+  const statusColumn = answer.columns?.indexOf('status') ?? -1;
   return answer.status === 'answered' && rows.length > 0 && (answer.evidence_ids ?? []).length > 0
-    && (evidenceColumn < 0 || rows.every((row) => row[evidenceColumn]))
+    && typeof answer.sql === 'string' && !unverifiedViews.test(answer.sql)
+    && (linked === rows.length || (linked === 0 && !answer.columns?.includes('evidence_id')))
     && (statusColumn < 0 || rows.every((row) => row[statusColumn] === 'reconciled')) && !unreconciledRows(answer);
 }
 
@@ -285,8 +295,9 @@ export function AskAnswer({ answer, question, earlier = false, openEvidence, onE
     <p className="ask-headline" id={headlineId}>{headline}</p>
     {earlier && <p className="muted">Asked earlier in this visit. Ask it again for the latest data.</p>}
     {verified && <p className="muted">From verified evidence only (reconciled numbers).</p>}
-    {answered && unreconciledRows(answer) && <p className="muted">Some rows are not reconciled, so their numbers
-      are not verified.</p>}
+    {answered && (unreconciledRows(answer) ? <p className="muted">Some rows are not reconciled, so their numbers
+      are not verified.</p> : linkedRows(answer) > 0 && linkedRows(answer) < rows.length && <p className="muted">Some
+      rows have no verified evidence, so their numbers are not verified.</p>)}
     {evidenceIds.length > 0 && <div className="ask-sources">
       <span className="muted">Where this came from:</span>
       {evidenceIds.slice(0, 3).map((id) => <button type="button" key={id} className="ask-source" onClick={open(id)}>

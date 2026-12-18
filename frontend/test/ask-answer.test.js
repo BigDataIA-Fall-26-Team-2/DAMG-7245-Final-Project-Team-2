@@ -171,6 +171,52 @@ test('definitions-only and unlinked rows are neutral; only reconciled, linked fi
   assert.doesNotMatch(verified, /Query completed|not reconciled/);
 });
 
+// #90 review 2: Lokesh's query; the guard accepts it, and the evidence column can have any alias.
+const JOINED_SQL = 'SELECT m.trust, m.reason, v.value, v.evidence_id AS source_id FROM measure_status m '
+  + 'LEFT JOIN verified_measures v ON m.cik = v.cik AND m.report_month = v.report_month AND m.measure = v.measure '
+  + "WHERE m.measure = 'late_balance' AND m.report_month = '2022-07'";
+
+test('a join of checked and unchecked rows is neutral whatever the evidence column is called', () => {
+  for (const alias of ['source_id', 'filing_id']) {
+    const joined = { status: 'answered', message: 'Results', snapshot_id: 'run', definitions: [],
+      sql: JOINED_SQL.replace('source_id', alias), columns: ['trust', 'reason', 'value', alias],
+      rows: [['CarMax Auto Owner Trust 2019-1', 'matches the report', '14018770.88', '1762278:2022-07:late_balance'],
+        ['Example Auto Trust 2020-1', 'differs by $100.00', null, null]],
+      evidence_ids: ['1762278:2022-07:late_balance'] };
+    const html = render(joined);
+    assert.match(html, /<span class="badge ask-neutral">Query completed<\/span>/, alias);
+    assert.doesNotMatch(html, VERIFIED_BADGE, alias);
+    assert.match(html, /<td>CarMax Auto Owner Trust 2019-1<\/td><td>matches the report<\/td><td>14018770\.88<\/td>/, alias);
+    assert.match(html, /<td>Example Auto Trust 2020-1<\/td><td>differs by \$100\.00<\/td>/, alias);
+    assert.match(html, /Some\s+rows have no verified evidence, so their numbers are not verified\./, alias);
+
+    // Row coverage alone also stops it, even when the SQL names no other view.
+    const onlyVerified = `SELECT trust, value, evidence_id AS ${alias} FROM verified_measures`;
+    assert.doesNotMatch(render({ ...joined, sql: onlyVerified }), VERIFIED_BADGE, alias);
+
+    // Positive control: every row holds a confirmed ID under the alias.
+    const linked = render({ ...joined, sql: onlyVerified, columns: ['trust', 'value', alias],
+      rows: [['CarMax Auto Owner Trust 2019-1', '14018770.88', '1762278:2022-07:late_balance'],
+        ['CarMax Auto Owner Trust 2019-1', '14433950.26', '1762278:2022-06:late_balance']],
+      evidence_ids: ['1762278:2022-07:late_balance', '1762278:2022-06:late_balance'] });
+    assert.match(linked, /<span class="badge reconciled">Answered from verified data<\/span>/, alias);
+    assert.match(linked, /From verified evidence only \(reconciled numbers\)\./, alias);
+  }
+});
+
+test('a total is verified only when its query reads verified_measures alone', () => {
+  const total = { status: 'answered', message: 'Results', snapshot_id: 'run', definitions: [],
+    columns: ['total_late_balance'], rows: [['28452721.14']],
+    evidence_ids: ['1762278:2022-06:late_balance', '1762278:2022-07:late_balance'],
+    sql: "SELECT SUM(value) AS total_late_balance FROM verified_measures WHERE measure = 'late_balance'" };
+  assert.match(render(total), /Answered from verified data/);
+  const joined = render({ ...total, sql: 'SELECT SUM(v.value) AS total_late_balance FROM measure_status m '
+    + 'LEFT JOIN verified_measures v ON m.cik = v.cik' });
+  assert.match(joined, /Query completed/);
+  assert.doesNotMatch(joined, VERIFIED_BADGE);
+  assert.doesNotMatch(render({ ...total, sql: undefined }), VERIFIED_BADGE, 'no SQL, no proof');
+});
+
 test('a limitation is labelled by its reason, keeps the API message, and shows no results', () => {
   const expected = {
     no_model: 'Service unavailable', model_error: 'Service unavailable',
