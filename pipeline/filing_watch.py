@@ -64,6 +64,10 @@ def main():
             (folder / "reload-api").touch()
             state["pending"] = False
 
+    if not failed and not state["pending"]:
+        # Every trust answered and nothing on SEC is missing from the published evidence. The API counts this
+        # time as a check, so quiet days without new filings do not turn the data stale.
+        state["confirmed_at"] = state["checked_at"]
     failures = state.get("consecutive_failures", 0) + 1 if failed else 0
     state["consecutive_failures"] = failures
     save(path, state)
