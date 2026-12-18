@@ -1,16 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { monthLabel, readApi } from './evidence.js';
-import { askMeasureLabel, columnLabel, dashboardEvidenceId, displayAskCell, plainFormula, suggestedQuestion,
+import { askMeasureLabel, columnLabel, dashboardEvidenceId, displayAskCell, plainFormula,
   visibleColumns } from './ask-format.js';
+import { suggestQuestions } from './ask-suggestions.js';
 import { evidenceLabel } from './claim-check.jsx';
 
-export function AskData({ getToken, openEvidence, trust, period, freshness }) {
-  const [question, setQuestion] = useState('');
+export function AskData({ getToken, openEvidence, trust, period, freshness, claimReport, askRequest }) {
+  const [question, setQuestion] = useState(askRequest?.question ?? '');
   const [answer, setAnswer] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const active = useRef(null);
   useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => { if (askRequest?.question) setQuestion(askRequest.question); }, [askRequest]);
+  const suggestions = suggestQuestions({ report: claimReport, trust, period });
 
   async function submit(event) {
     event.preventDefault();
@@ -41,14 +44,25 @@ export function AskData({ getToken, openEvidence, trust, period, freshness }) {
         onChange={(event) => setQuestion(event.target.value)} /></label>
       <div className="ask-actions">
         <button className="primary" disabled={!getToken || busy || !question.trim()}>Run question</button>
-        {trust && period && <button type="button" className="secondary" disabled={busy || !getToken}
-          onClick={() => setQuestion(suggestedQuestion(trust.name, period))}>Use selected trust and month</button>}
       </div>
     </form>
+    <SuggestedQuestions suggestions={suggestions} disabled={busy} onPick={setQuestion} />
     {busy && <p role="status">Checking the question and running the query…</p>}
     {error && <p role="alert">{error}</p>}
     {answer && <AskAnswer answer={answer} openEvidence={openEvidence} />}
   </section>;
+}
+
+// Buttons that fill the question box; they never run a question (#80).
+export function SuggestedQuestions({ suggestions, disabled, onPick }) {
+  if (!suggestions.questions.length) return null;
+  return <div className="ask-suggestions">
+    <p className="muted">{suggestions.source === 'claims'
+      ? `Suggested from your last claim check (${suggestions.trust}). Select one to edit it, then run it.`
+      : 'Example questions. Select one to edit it, then run it.'}</p>
+    <div className="ask-actions">{suggestions.questions.map((item) => <button type="button" className="secondary" key={item}
+      disabled={disabled} onClick={() => onPick(item)}>{item}</button>)}</div>
+  </div>;
 }
 
 export function AskAnswer({ answer, openEvidence }) {
