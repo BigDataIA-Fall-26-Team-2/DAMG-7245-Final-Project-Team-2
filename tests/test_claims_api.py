@@ -296,3 +296,22 @@ def test_a_lowercase_second_sentence_is_checked_on_its_own(complete_app):
         got = results(client, "The late balance fell in July 2022. the late loan count fell in July 2022.")
     assert got == [("The late balance fell in July 2022.", "supported", BALANCE_FELL),
                    ("the late loan count fell in July 2022.", "contradicted", COUNT_ROSE)]
+
+
+def test_a_sentence_naming_two_measures_gets_no_verdict_and_the_split_version_gets_two(complete_app, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-a-real-key")
+    signed_in(complete_app, "analyst")          # signed in with a key: the model would be allowed, but is not needed
+    with TestClient(complete_app) as client:
+        both = client.post("/memo/check", json=body("The late loan count and late balance both fell in July 2022.")).json()
+        split = results(client, "The late loan count fell in July 2022. The late balance fell in July 2022.")
+        control = results(client, "The late balance fell in July 2022.")
+        share = results(client, "The share of the pool balance that was late increased by 0.2196 percentage points.")
+    claim = both["claims"][0]
+    assert (claim["verdict"], claim["manual_review"], claim["source"], claim["evidence_ids"]) == \
+        ("insufficient_evidence", True, "none", [])
+    assert claim["reason"] == ("This sentence makes claims about more than one measure (Loans over 30 days late and "
+                               "Balance over 30 days late). Split it into one sentence per measure so each can be checked.")
+    assert split == [("The late loan count fell in July 2022.", "contradicted", COUNT_ROSE),
+                     ("The late balance fell in July 2022.", "supported", BALANCE_FELL)]
+    assert control == [("The late balance fell in July 2022.", "supported", BALANCE_FELL)]
+    assert share[0][1] == "supported"

@@ -312,3 +312,20 @@ def test_memo_context_needs_a_series():
     from agent.check import memo_context
     with pytest.raises(ValueError, match="no series"):
         memo_context("1", "Example Auto Trust", "2022-07")
+
+
+@pytest.mark.parametrize("sentence, measures", [
+    ("The late loan count and late balance both fell in July 2022.", ["late_count", "late_balance"]),
+    ("The number of late loans rose and the late share fell.", ["late_count", "late_share"]),
+    ("The late balance fell while the pool balance rose.", ["late_balance", "pool_balance"]),
+    # One measure, however it is worded.
+    ("The late balance fell in July 2022.", ["late_balance"]),
+    ("The late loan count fell in July 2022.", ["late_count"]),
+    ("The share of the pool balance that was late increased by 0.2196 percentage points.", ["late_share"]),
+    ("The late balance as a share of the pool rose.", ["late_share"]),
+    ("The late share of the ending pool balance rose.", ["late_share"]),
+    ("Late loans rose in July 2022.", []),
+])
+def test_named_measures(sentence, measures):
+    from agent.check import named_measures
+    assert named_measures(sentence) == measures

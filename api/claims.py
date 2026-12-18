@@ -17,7 +17,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent.check import check_claim, memo_context, split_sentences
+from agent.check import check_claim, memo_context, named_measures, split_sentences
 from agent.evidence_store import EvidenceStore
 from agent.model_client import AnthropicModel, CallLog, LOG_PATH, ModelUnavailable
 
@@ -158,6 +158,17 @@ def _reword(text: str) -> str:
     return re.sub(_M, lambda m: NAMES[m[1]], text).strip()
 
 
+def several_measures(sentence: str, measures: list[str]) -> CheckedClaim:
+    """A sentence naming more than one measure gets no verdict: one measure's evidence cannot support
+    the whole sentence (PR #78 review). The writer is asked to split it; the model is not called."""
+    names = [LABELS.get(m, "Ending pool balance") for m in measures]
+    listed = ", ".join(names[:-1]) + " and " + names[-1]
+    return CheckedClaim(sentence=sentence, status="checked", verdict="insufficient_evidence", source="none",
+                        reason=f"This sentence makes claims about more than one measure ({listed}). Split it into "
+                               "one sentence per measure so each can be checked.",
+                        suggested_wording=None, clarifying_question=None, manual_review=True, evidence_ids=[])
+
+
 def readable_reason(reason: str, evidence_ids: list[str], records) -> str:
     """The verdict's reason with plain measure names, months, dollars and percents. When the verdict
     lists its verified evidence (cik:month:measure lines), that part is rebuilt from the records."""
@@ -198,6 +209,10 @@ def check_memo(body: MemoText, request: Request, session=Depends(require_session
 
         claims = []
         for sentence in sentences:
+            measures = named_measures(sentence)
+            if len(measures) > 1:
+                claims.append(several_measures(sentence, measures))
+                continue
             r = check_claim(sentence, ctx, store, model=model if live else None, log=log)
             claims.append(CheckedClaim(
                 sentence=sentence, status=r.status, verdict=r.verdict.verdict,

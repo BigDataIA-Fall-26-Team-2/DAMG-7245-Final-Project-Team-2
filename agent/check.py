@@ -110,6 +110,26 @@ def split_sentences(text: str) -> list[str]:
     return sentences
 
 
+# Measures a sentence names (PR #78 review). check_claim reads one measure per sentence, so a sentence
+# naming two ("the late loan count and late balance both fell") must not get a verdict for one of them.
+# "share of the pool balance" and "balance as a share of the pool" name only the share.
+_SHARE_OF_BALANCE = re.compile(r"\b(?:share|percent(?:age)?|portion|proportion)\s+of\s+(?:the\s+)?(?:\w+\s+){0,2}balances?\b"
+                               r"|\bbalances?\s+as\s+an?\s+(?:share|percent(?:age)?|portion|proportion)\b", re.I)
+_NAMED_MEASURES = {
+    "late_count": re.compile(r"\bnumber of\b|\bcounts?\b|\bhow many\b", re.I),
+    "late_balance": re.compile(r"(?<!pool )\bbalances?\b", re.I),
+    "late_share": re.compile(r"\bshare\b|\brate\b", re.I),
+    "pool_balance": re.compile(r"\bpool balances?\b", re.I),
+}
+
+
+def named_measures(sentence: str) -> list[str]:
+    """The measures a sentence names, in a fixed order. Used to send a sentence naming two or more to
+    manual review; check_claim itself (and so the evaluation) does not use it."""
+    text = _SHARE_OF_BALANCE.sub(" share ", sentence)
+    return [measure for measure, pattern in _NAMED_MEASURES.items() if pattern.search(text)]
+
+
 def memo_context(cik: str, full_name: str, period: str) -> MemoContext:
     """The memo's trust from its full SEC name: "CarMax Auto Owner Trust 2019-1" -> lender "CarMax",
     short name "CarMax 2019-1" (the form memos and agent/rules.py use)."""
