@@ -24,7 +24,7 @@ from .auth import require_session
 router = APIRouter(prefix="/sec-files", tags=["SEC files"])
 
 LOAN_FORMS = ("ABS-EE", "ABS-EE/A")                  # as pipeline.discover.LOAN_FORMS
-REPORT_FORMS = ("10-D", "10-D/A")
+REPORT_FORM = "10-D"                                 # where Santander attaches its loan file
 # The same file as pipeline.config.TRUSTS_CSV. Importing that module would make the pipeline's data folders,
 # which the API image cannot write.
 TRUSTS_CSV = Path(__file__).resolve().parents[1] / "data" / "reference" / "trusts_auto_loan.csv"
@@ -105,7 +105,7 @@ def _sec_filings(cik):
                 continue
             if form in LOAN_FORMS:
                 loans[accession] = {"accession": accession, "form": form, "filed": filed, "period": period[:7]}
-            elif form in REPORT_FORMS:
+            elif form == REPORT_FORM:
                 reports.setdefault(period[:7], []).append((filed, accession))
     answer = loans, {month: [a for _, a in sorted(rows)] for month, rows in reports.items()}
     with _cache_lock:
@@ -125,9 +125,14 @@ def _filing(cik, accession):
 
 
 def _loan_file(cik, filing, reports):
-    """The XML inside the filing, chosen as pipeline.discover does (an .xml that is not the EX-103 exhibit). Santander
-    attaches its XML to the month's 10-D instead, so that is the second place to look."""
-    for accession in [filing["accession"], *reversed(reports.get(filing["period"], []))]:
+    """The XML inside the filing, chosen as pipeline.discover does (an .xml that is not the EX-103 exhibit), or None.
+    Santander attaches its XML to the month's 10-D instead, so an original ABS-EE without one uses that 10-D's, and
+    says so in source_accession. A correction counts only with its own XML: another file of the same month is not the
+    correction (as discover skips a 10-D/A without a report of its own)."""
+    places = [filing["accession"]]
+    if filing["form"] == "ABS-EE":
+        places += reversed(reports.get(filing["period"], []))
+    for accession in places:
         try:
             items = edgar.filing_index(cik, accession)["directory"]["item"]
         except (RuntimeError, urllib.error.URLError, ValueError, KeyError) as exc:
@@ -136,8 +141,16 @@ def _loan_file(cik, filing, reports):
             if item["name"].lower().endswith(".xml") and "103" not in item["name"]:
                 size = str(item.get("size", ""))
                 return {"file_name": item["name"], "size_bytes": int(size) if size.isdigit() else None,
-                        "url": edgar.archive_url(cik, accession, item["name"])}
-    raise HTTPException(404, "SEC lists no loan file for this filing")
+                        "url": edgar.archive_url(cik, accession, item["name"]), "source_accession": accession,
+                        "source_form": filing["form"] if accession == filing["accession"] else REPORT_FORM}
+    return None
+
+
+def _no_file(filing):
+    if filing["form"].endswith("/A"):
+        return ("Corrected XML unavailable: SEC lists no loan file inside this correction. "
+                "The original filing for this month can still be downloaded.")
+    return "SEC lists no loan file for this filing."
 
 
 @router.get("/trusts")
@@ -159,13 +172,17 @@ def list_months(cik: str, _session=Depends(allowed)):
 @router.get("/trusts/{cik}/filings/{accession}")
 def describe_filing(cik: str, accession: str, _session=Depends(allowed)):
     trust, filing, reports = _filing(cik, accession)
-    return {**filing, **_loan_file(trust["cik"], filing, reports)}
+    file = _loan_file(trust["cik"], filing, reports)
+    return {**filing, **(file or dict.fromkeys(("file_name", "size_bytes", "url", "source_accession", "source_form"))),
+            "note": None if file else _no_file(filing)}
 
 
 @router.get("/trusts/{cik}/filings/{accession}/xml")
 def download_filing(cik: str, accession: str, _session=Depends(allowed)):
     trust, filing, reports = _filing(cik, accession)
     file = _loan_file(trust["cik"], filing, reports)
+    if file is None:
+        raise HTTPException(404, _no_file(filing))
     try:
         response = edgar.open_file(file["url"])
     except (OSError, urllib.error.URLError) as exc:

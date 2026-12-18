@@ -34,9 +34,12 @@ export function fileSize(bytes) {
   return bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(1) + ' MB';
 }
 
-export function downloadName(trust, filing) {
-  const label = [trust.lender, trust.deal ?? trust.cik, filing.period, filing.form.endsWith('/A') ? 'corrected' : '']
-    .filter(Boolean).join(' ');
+// The name the Download button saves under, or null when nothing may be saved: no loan file, or a correction whose
+// XML is not its own (another file of the same month is not the correction, so it is never named "corrected").
+export function downloadName(trust, filing, file) {
+  const corrected = filing.form.endsWith('/A');
+  if (!file?.file_name || (corrected && file.source_accession !== filing.accession)) return null;
+  const label = [trust.lender, trust.deal ?? trust.cik, filing.period, corrected ? 'corrected' : ''].filter(Boolean).join(' ');
   return label.replace(/[^A-Za-z0-9.-]+/g, '-') + '.xml';
 }
 

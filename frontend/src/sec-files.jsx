@@ -113,12 +113,13 @@ function FilingFile({ trust, filing, getToken }) {
   const details = useRead(path, getToken);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const name = downloadName(trust, filing, details?.data);
 
   async function download() {
     setBusy(true);
     setError('');
     try {
-      saveDownload(await readApi(path + '/xml', undefined, getToken, undefined, 'blob'), downloadName(trust, filing));
+      saveDownload(await readApi(path + '/xml', undefined, getToken, undefined, 'blob'), name);
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -126,17 +127,28 @@ function FilingFile({ trust, filing, getToken }) {
     }
   }
 
+  return <FilingFileCard trust={trust} filing={filing} details={details} name={name} busy={busy} error={error}
+    onDownload={download} />;
+}
+
+// One filing of the month: its loan file, where SEC keeps it, and the Download button (off when name is null).
+export function FilingFileCard({ trust, filing, details, name, busy, error, onDownload }) {
+  const file = details?.data;
+  const borrowed = file?.source_accession && file.source_accession !== filing.accession;
   return <div className="sec-filing">
-    <p><strong>{filing.form.endsWith('/A') ? 'Corrected loan file' : 'Loan file'}</strong> · {filing.form} filed {filing.filed}
-      {details?.data && <> · {details.data.file_name} · {fileSize(details.data.size_bytes)}</>}</p>
+    <p><strong>{filing.form.endsWith('/A') ? 'Correction' : 'Loan file'}</strong> · {filing.form} filed {filing.filed}
+      {file?.file_name && <> · {file.file_name} · {fileSize(file.size_bytes)}</>}</p>
+    {borrowed && <p className="muted">SEC keeps this month's loan file in the {file.source_form} filing {file.source_accession}{' '}
+      (<a href={filingIndexUrl(trust.cik, file.source_accession)} target="_blank" rel="noreferrer">open it</a>).</p>}
+    {file?.note && <p>{file.note}</p>}
     {details?.error && <p role="alert">{details.error.message}</p>}
     <div className="export-actions">
-      <button type="button" className="primary" disabled={busy || !details?.data} onClick={download}>
+      <button type="button" className="primary" disabled={busy || !name} onClick={onDownload}>
         {busy ? 'Downloading from SEC…' : 'Download XML'}
       </button>
       <a href={filingIndexUrl(trust.cik, filing.accession)} target="_blank" rel="noreferrer">Open SEC filing</a>
     </div>
-    {busy && <p role="status">Downloading {details?.data ? fileSize(details.data.size_bytes) : 'the file'} from SEC. Large months can take a minute.</p>}
+    {busy && <p role="status">Downloading {file?.size_bytes != null ? fileSize(file.size_bytes) : 'the file'} from SEC. Large months can take a minute.</p>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }
