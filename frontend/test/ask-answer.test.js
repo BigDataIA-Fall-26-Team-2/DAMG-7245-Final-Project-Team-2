@@ -76,11 +76,12 @@ test('a single-value answer reads plainly: answer line, labels, formatted value,
   assert.doesNotMatch(html, />1762278:2022-07:late_share</);
 });
 
-test('definitions name the trust, link the prospectus briefly and stay collapsed with the SQL', () => {
+test('definitions name the trust, use plain words, link the filing text and stay collapsed with the SQL', () => {
   const html = render(LIVE);
-  assert.match(html, /<strong>CarMax 2019-1 · Late share · report basis<\/strong>/);
-  assert.match(html, /<a href="https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/1762278\/000119312519012345\/d123\.htm" target="_blank" rel="noreferrer">prospectus<\/a>\)\./);
-  assert.doesNotMatch(html, />https:\/\/www\.sec\.gov/);
+  assert.match(html, /<strong>CarMax 2019-1 · Late share · report basis<\/strong>: late balance as a percent of/);
+  assert.match(html, /2019-1 prospectus, <a href="https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/1762278\/000119312519012345\/d123\.htm" target="_blank" rel="noreferrer">424B5 filed 2019-01-16<\/a>\)\./);
+  const definitions = html.match(/<summary>Measure definitions<\/summary>.*?<\/details>/)[0];
+  assert.doesNotMatch(definitions, />https:\/\/www\.sec\.gov|>prospectus<|late_(balance|count|share)/);
   assert.match(html, /Formula: late balance \/ report end-of-period pool balance \* 100\./);
   assert.doesNotMatch(html, /<details open/);
   assert.equal((html.match(/<details>/g) ?? []).length, 3);
@@ -93,3 +94,9 @@ test('evidence buttons name the trust when an answer covers more than one', () =
   assert.match(html, />Example 2020-1 · Late share · report basis · July 2022</);
 });
 
+
+test('a bare SEC link in a definition becomes a short "filing" link; other text is untouched', () => {
+  const html = render({ ...LIVE, definitions: [{ ...LIVE.definitions[0],
+    definition: 'See https://www.sec.gov/Archives/x.htm for details; http://example.com stays text.' }] });
+  assert.match(html, /See <a href="https:\/\/www\.sec\.gov\/Archives\/x\.htm" target="_blank" rel="noreferrer">filing<\/a> for details; http:\/\/example\.com stays text\./);
+});

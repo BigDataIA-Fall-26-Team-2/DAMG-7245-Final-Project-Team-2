@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { columnLabel, dashboardEvidenceId, displayAskCell, formatAskCell, plainFormula, suggestedQuestion,
+import { columnLabel, dashboardEvidenceId, displayAskCell, formatAskCell, plainWords, suggestedQuestion,
   visibleColumns } from '../src/ask-format.js';
 
 test('Ask results format money, percent and loans by each row unit', () => {
@@ -59,6 +59,7 @@ test('columns, months and measures read in words; the unit column goes once valu
   assert.deepEqual(visibleColumns({ columns: ['value', 'unit'], rows: [['x', 'loans']] }), [0, 1], 'unformatted value keeps its unit');
   assert.deepEqual(visibleColumns({ columns: ['n', 'unit'], rows: [['3', 'USD']] }), [0, 1]);
   assert.equal(dashboardEvidenceId('run', '1762278:2022-07:late_share'), 'run:1762278:2022-07:late_share_report_basis_pct');
-  assert.equal(plainFormula('late_balance / report end-of-period pool balance * 100'),
+  assert.equal(plainWords('late_balance / report end-of-period pool balance * 100'),
     'late balance / report end-of-period pool balance * 100');
+  assert.equal(plainWords('late_count and late_share of late_balance'), 'number of late loans and late share of late balance');
 });

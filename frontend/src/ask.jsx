@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { monthLabel, readApi } from './evidence.js';
-import { askMeasureLabel, columnLabel, dashboardEvidenceId, displayAskCell, plainFormula, suggestedQuestion,
+import { askMeasureLabel, columnLabel, dashboardEvidenceId, displayAskCell, plainWords, suggestedQuestion,
   visibleColumns } from './ask-format.js';
 import { suggestQuestions } from './ask-suggestions.js';
 import { evidenceLabel } from './claim-check.jsx';
@@ -99,8 +99,8 @@ export function AskAnswer({ answer, openEvidence }) {
         {answer.definitions.length > 0 && <details><summary>Measure definitions</summary><ul>
           {answer.definitions.map((item, index) => <li key={index}>
             <strong>{item.trust ? item.trust + ' · ' : ''}{item.label ?? askMeasureLabel(item.measure)}</strong>
-            {': '}<LinkedText text={item.definition} />
-            {item.formula && <> <span className="muted">Formula: {plainFormula(item.formula)}.</span></>}
+            {': '}<LinkedText text={plainWords(item.definition)} />
+            {item.formula && <> <span className="muted">Formula: {plainWords(item.formula)}.</span></>}
           </li>)}
         </ul></details>}
         {answer.sql && <details><summary>SQL that ran</summary><pre>{answer.sql}</pre></details>}
@@ -108,13 +108,16 @@ export function AskAnswer({ answer, openEvidence }) {
     </div>;
 }
 
-// SEC links inside a definition become a short link ("prospectus" when the text names one).
+// SEC links inside a definition: "424B5 filed 2019-01-18, https://www.sec.gov/..." becomes the link
+// "424B5 filed 2019-01-18" (the URL is not repeated). A bare SEC URL becomes the link "filing".
+const filedLink = /(\b[0-9A-Z][0-9A-Z/-]{1,9} filed \d{4}-\d{2}-\d{2}),?\s+(https:\/\/(?:www\.)?sec\.gov\/[^\s),;]+)/;
 const secLink = /(https:\/\/(?:www\.)?sec\.gov\/[^\s),;]+)/;
+const link = (key, href, label) => <a key={key} href={href} target="_blank" rel="noreferrer">{label}</a>;
 export function LinkedText({ text }) {
-  const parts = String(text ?? '').split(secLink);
-  return <>{parts.map((part, index) => index % 2 === 1
-    ? <a key={index} href={part} target="_blank" rel="noreferrer">{/prospectus/i.test(parts[index - 1]) ? 'prospectus' : 'filing'}</a>
-    : part)}</>;
+  const parts = String(text ?? '').split(filedLink);           // text, label, url, text, label, url, ...
+  return <>{parts.flatMap((part, index) => index % 3 === 1 ? [link(index, parts[index + 1], part)]
+    : index % 3 === 2 ? []
+    : part.split(secLink).map((piece, j) => j % 2 === 1 ? link(index + '-' + j, piece, 'filing') : piece))}</>;
 }
 
 const checkedDate = (checkedAt) => new Date(checkedAt).toLocaleDateString('en-US',

@@ -23,9 +23,10 @@ export function dashboardEvidenceId(snapshotId, id) {
   return snapshotId + ':' + id.replace(/:late_share$/, ':late_share_report_basis_pct');
 }
 
-// Measure names in formulas ("late_balance / report end-of-period pool balance * 100") in words.
-export function plainFormula(formula) {
-  return String(formula ?? '').replace(/\blate_(count|balance|share)\b/g, (_, m) =>
+// Measure code names in definitions and formulas ("late_balance / report end-of-period pool balance
+// * 100") in words.
+export function plainWords(text) {
+  return String(text ?? '').replace(/\blate_(count|balance|share)\b/g, (_, m) =>
     ({ count: 'number of late loans', balance: 'late balance', share: 'late share' })[m]);
 }
 
