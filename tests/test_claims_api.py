@@ -187,6 +187,12 @@ def test_limits_and_bad_input(app, payload, status):
         assert client.post("/memo/check", json=payload).status_code == status
 
 
+@pytest.mark.parametrize("length, status", [(claims_api.MAX_CHARS, 200), (claims_api.MAX_CHARS + 1, 422)])
+def test_the_character_limit_on_a_single_sentence(app, length, status):
+    with TestClient(app) as client:      # one sentence, so the 30-sentence cap plays no part
+        assert client.post("/memo/check", json=body("a" * length)).status_code == status
+
+
 def test_exactly_the_sentence_limit_is_allowed(app):
     with TestClient(app) as client:
         r = client.post("/memo/check", json=body("Late loans rose. " * claims_api.MAX_SENTENCES))

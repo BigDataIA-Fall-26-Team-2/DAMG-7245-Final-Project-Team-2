@@ -100,3 +100,29 @@ test('Copy writes exactly the suggested wording to the clipboard and reports fai
   assert.equal(await mod.copyText('x', { writeText: async () => { throw new Error('denied'); } }), 'Copy failed');
   assert.equal(await mod.copyText('x', undefined), 'Copy failed');
 });
+
+test('Check claims shows the 5,000-character limit and is disabled only above it', () => {
+  const button = (text) => renderToStaticMarkup(React.createElement(mod.CheckClaimsButton, {
+    check: { busy: false }, run: () => assert.fail('render must not run a check'),
+    text, trust: { trust_id: '1762278', name: 'CarMax' }, period: '2022-07' }));
+  const atLimit = button('a'.repeat(5000));
+  assert.doesNotMatch(atLimit, /disabled|characters/);
+  const over = button('a'.repeat(5001));
+  assert.match(over, /<button type="button" class="secondary" disabled="">Check claims<\/button>/);
+  assert.match(over, /Check claims works on up to 5,000 characters;\s+this memo has 5,001\. Shorten it to check it\./);
+  assert.doesNotMatch(button('a'.repeat(4999)), /disabled|characters/, 'enabled again after shortening');
+  assert.doesNotMatch(button('  ' + 'a'.repeat(5000) + '  \n'), /disabled/, 'surrounding spaces are not counted, as in the API');
+});
+
+test('a memo over the check limit can still be saved', async () => {
+  const { MemoWorkspace } = await server.ssrLoadModule('/src/memo.jsx');
+  const render = (text) => renderToStaticMarkup(React.createElement(MemoWorkspace, {
+    account: { name: 'Analyst', roleId: 'analyst' }, measures: [], openEvidence: noOpen,
+    trust: { trust_id: '1762278', name: 'CarMax' }, period: '2022-07',
+    initialMemo: { title: 'Memo', text, citations: [], revision: 1, status: 'draft', history: [] } }));
+  const saveButton = (html) => html.match(/<button[^>]*>Save draft<\/button>/)[0];
+  const short = render('The late balance fell.'), long = render('a'.repeat(5001));
+  assert.match(long, /Check claims works on up to 5,000 characters/);
+  assert.equal(saveButton(long), saveButton(short), 'Save draft does not depend on the check limit');
+  assert.match(long, new RegExp('>' + 'a'.repeat(5001) + '</textarea>'), 'the memo text is not cut off');
+});

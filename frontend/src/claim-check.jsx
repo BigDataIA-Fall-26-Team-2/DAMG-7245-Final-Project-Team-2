@@ -77,11 +77,19 @@ export function useClaimCheck(getToken) {
   return [state, run];
 }
 
+// The API's limit (api/claims.py MAX_CHARS), counted the same way: after trimming. The memo itself can be
+// longer (20,000 characters); only checking is unavailable, and nothing is cut off (PR #78 review).
+export const MAX_CHECK_CHARS = 5000;
+
 export function CheckClaimsButton({ check, run, text, trust, period, disabled }) {
+  const length = text.trim().length;
+  const tooLong = length > MAX_CHECK_CHARS;
   return <>
-    <button type="button" className="secondary" disabled={disabled || check.busy || !text.trim() || !trust || !period}
+    <button type="button" className="secondary" disabled={disabled || check.busy || !length || tooLong || !trust || !period}
       onClick={() => run(text, trust, period)}>{check.busy ? 'Checking claims…' : 'Check claims'}</button>
     {!trust && <span className="muted">Choose a trust on the Trust dashboard to check claims.</span>}
+    {tooLong && <span className="muted" role="status">Check claims works on up to {MAX_CHECK_CHARS.toLocaleString('en-US')} characters;
+      this memo has {length.toLocaleString('en-US')}. Shorten it to check it.</span>}
   </>;
 }
 
