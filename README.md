@@ -49,7 +49,7 @@ Our goal is to help credit analysts investigate changes across auto-loan trusts 
 4. **Use the results.** The AWS-hosted app will share the same measures and filing evidence across three screens:
 
    - **Dashboard.** Select a trust and month, follow trends, and compare trusts with compatible definitions. Click a loan-performance number to see its calculation, reported value, verification status and filing.
-   - **Ask the Data.** Ask a question in plain English. The agent asks for clarification when needed or generates SQL. The backend validates the query, limits runtime and data scanned, and returns the query-result numbers and their sources from approved read-only views.
+   - **Ask the Data.** Ask a question in plain English. The agent asks for clarification when needed or generates SQL. The backend validates the query, limits runtime and data scanned, and returns the query-result numbers and their sources from approved read-only views. Questions are kept as chats that only their owner can see, and a follow-up such as “And in November?” keeps the trust and measure of the chat's earlier questions.
    - **Memo Review.** Write a memo or draft from selected loan-performance numbers. The app flags ambiguous or unsupported claims. Reviewers can inspect the evidence, ask a follow-up, and approve or return the memo for edits. Analysts can export the approved memo to Word with references.
 
 5. **Evaluate the workflow.** Log query outcomes and model usage, compare answers with independently checked results, and measure review time and accuracy against manual review.
@@ -333,7 +333,7 @@ stateDiagram-v2
 | Guardrail and moderation layers | Between the API and the model: input checks before any model call; schema, evidence and limit checks after it. Generated SQL runs only if it is a single SELECT on approved views and columns, within row and scan limits. A citation is accepted only if trust, period, measure, unit and direction all match (5.6) |
 | HITL decision points | Diagram 8. A reviewer approves or returns every memo version; any edit to a material claim cancels approval. A person approves any definition proposed from filing text before it is used. Sentences the tool cannot check are labelled for manual review, never marked verified |
 | REST API endpoints | Listed below |
-| Front-end application | Diagrams 4 to 8. React app with three screens: Dashboard (trends, comparisons, evidence), Ask the Data (question, SQL, result, sources) and Memo Review (claims marked by verdict, evidence beside each sentence, follow-up questions, approval and Word export). The date the data was last updated is always shown |
+| Front-end application | Diagrams 4 to 8. React app with three screens: Dashboard (trends, comparisons, evidence), Ask the Data (a chat with saved chats and follow-up questions; each answer shows the SQL, result and sources) and Memo Review (claims marked by verdict, evidence beside each sentence, follow-up questions, approval and Word export). The date the data was last updated is always shown |
 | Deployment and operations | Diagram 3. GitHub Actions tests the code, publishes versioned images to Docker Hub and deploys them to EC2 through an AWS IAM role. CloudWatch raises pipeline failure alarms with SNS notifications. The web and API logging configuration is merged in #97 and awaits EC2 activation and verification |
 
 **REST API endpoints (FastAPI, planned)**
@@ -345,7 +345,8 @@ stateDiagram-v2
 | `GET /trusts/{trust_id}/measures` | Dashboard | Monthly values of each measure with its verification status |
 | `GET /compare` | Dashboard | Compare a measure across trusts that use the same definition |
 | `GET /evidence/{evidence_id}` | All | Calculation, inputs, reported value, report line, filing link and verification status |
-| `POST /ask` | Ask the Data | Plain-English question; returns the validated SQL, the result, definitions and sources, or a clear limitation |
+| `POST /ask` | Ask the Data | Plain-English question, with an optional `chat_id` for a follow-up; returns the validated SQL, the result, definitions and sources, or a clear limitation, and the chat it was saved in |
+| `GET /ask/chats`, `GET /ask/chats/{chat_id}`, `DELETE /ask/chats/{chat_id}` | Ask the Data | The signed-in user's own saved chats: list, open with every question and answer, delete |
 | `POST /memos` | Memo Review | Create a memo, blank or drafted from selected loan-performance numbers |
 | `PUT /memos/{memo_id}` | Memo Review | Save a new memo version; edited claims lose their approval |
 | `POST /memos/{memo_id}/versions/{version}/check` | Memo Review | Check every supported claim; returns verdicts with evidence IDs |

@@ -102,7 +102,11 @@ def project(snapshot, record):
 
 
 def active_evidence(request, key):
-    snapshot = request.app.state.snapshot
+    return snapshot_evidence(request.app.state.snapshot, key)
+
+
+def snapshot_evidence(snapshot, key):
+    """The dashboard record for a key of this snapshot, or None when the key is for another one."""
     run, _, shared_key = key.partition(":")
     if run != snapshot.snapshot_id:
         return None

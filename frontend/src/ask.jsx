@@ -7,32 +7,47 @@ import { evidenceLabel } from './claim-check.jsx';
 import './ask.css';
 
 const questionLimit = 500;
-export const askHistoryLimit = 8;
 
-// Questions asked in this workspace, newest first, each with its answer. The Workspace keeps the list in
-// memory, so it survives moving between pages but is never written to browser storage (a question may
-// quote a memo) and is gone on sign-out or reload. Asking a question again replaces its older entry.
-export function addAskHistory(history, entry, limit = askHistoryLimit) {
-  return [entry, ...history.filter((item) => item.question !== entry.question)].slice(0, limit);
+// Saved chats live on the server, only for the signed-in user (api/ask_chats.py). Nothing is written to
+// browser storage, because a question may quote a memo (#80).
+async function chatRequest(path, signal, getToken, method = 'GET') {
+  const token = await getToken();
+  if (!token) throw new Error('Your session expired. Sign in again.');
+  const response = await fetch('/api' + path, { method, signal, headers: { Authorization: 'Bearer ' + token } });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(typeof data?.detail === 'string' ? data.detail : 'API returned HTTP ' + response.status + '.');
+  }
+  return response.status === 204 ? null : response.json();
 }
 
-export function AskData({ getToken, openEvidence, trust, period, freshness, claimReport, askRequest, history = [],
-  onHistory }) {
+const chatDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+export function AskData({ getToken, openEvidence, trust, period, freshness, claimReport, askRequest, chatId = null,
+  onChat }) {
   const [question, setQuestion] = useState(askRequest?.question ?? '');
-  const [current, setCurrent] = useState(null);       // { id, question, answer, earlier } on screen
+  const [chat, setChat] = useState(chatId);           // the open saved chat, or null for a new one
+  const [turns, setTurns] = useState([]);             // [{ id, question, answer, saved }] oldest first
+  const [chats, setChats] = useState(null);           // the user's saved chats, newest first
+  const [listError, setListError] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState(null);       // the question being answered
   const [error, setError] = useState(null);           // { message, question }
-  const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const active = useRef(null);
   const box = useRef(null);
-  const result = useRef(null);
+  const last = useRef(null);
   const reveal = useRef(false);
   const boxId = useId();
-  const answer = current?.answer;
+  const busy = pending !== null;
+  const lastAnswer = turns.at(-1)?.answer;
   const groups = suggestionGroups({ report: claimReport, trust, period });
 
   useEffect(() => () => active.current?.abort(), []);
-  useEffect(() => { if (askRequest?.question) pick(askRequest.question); }, [askRequest]);
+  useEffect(() => { if (getToken) refreshChats(); }, [getToken]);
+  useEffect(() => { if (chatId && getToken && !askRequest?.question) openChat(chatId); }, []);
+  useEffect(() => { if (askRequest?.question) { startNew(); pick(askRequest.question); } }, [askRequest]);
+  useEffect(() => { onChat?.(chat); }, [chat]);
   useEffect(() => {
     if (!busy) return undefined;
     const started = Date.now();
@@ -40,17 +55,62 @@ export function AskData({ getToken, openEvidence, trust, period, freshness, clai
     const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
     return () => clearInterval(timer);
   }, [busy]);
-  // Bring a new or reopened answer into view when it is off screen.
+  // Bring the newest question and its answer into view.
   useEffect(() => {
-    if (!reveal.current || !result.current) return;
+    if (!reveal.current || !last.current) return;
     reveal.current = false;
-    const top = result.current.getBoundingClientRect().top;
-    if (top >= 0 && top < window.innerHeight * 0.6) return;
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    result.current.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
-  }, [current]);
+    last.current.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+  }, [turns, pending]);
 
-  // Suggestions and earlier questions only fill the box; the analyst still chooses to ask (#80).
+  async function refreshChats() {
+    try {
+      setChats(await chatRequest('/ask/chats', undefined, getToken));
+      setListError(null);
+    } catch (failure) {
+      setListError(failure.message);
+    }
+  }
+
+  function startNew() {
+    if (busy) return;
+    setChat(null);
+    setTurns([]);
+    setError(null);
+  }
+
+  async function openChat(id) {
+    if (busy) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const saved = await chatRequest(`/ask/chats/${encodeURIComponent(id)}`, undefined, getToken);
+      setChat(saved.id);
+      setTurns(saved.turns.map((turn, index) => ({ id: `${saved.id}-${index}`, question: turn.question,
+        answer: turn.answer, saved: true })));
+      reveal.current = true;
+    } catch (failure) {
+      setChat(null);
+      setTurns([]);
+      setError({ message: failure.message });
+      refreshChats();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function removeChat(item) {
+    if (busy || !window.confirm(`Delete the chat "${item.title}"? This cannot be undone.`)) return;
+    try {
+      await chatRequest(`/ask/chats/${encodeURIComponent(item.id)}`, undefined, getToken, 'DELETE');
+      if (item.id === chat) startNew();
+    } catch (failure) {
+      setError({ message: failure.message });
+    }
+    refreshChats();
+  }
+
+  // Suggestions only fill the box; the analyst still chooses to ask (#80).
   function pick(text) {
     setQuestion(text);
     requestAnimationFrame(() => {
@@ -66,21 +126,26 @@ export function AskData({ getToken, openEvidence, trust, period, freshness, clai
     if (active.current || !asked || !getToken) return;
     const controller = new AbortController();
     active.current = controller;
-    setBusy(true);
+    reveal.current = true;
+    setPending(asked);
     setError(null);
-    setCurrent(null);
+    setQuestion('');
     try {
-      const reply = await readApi('/ask', controller.signal, getToken, { question: asked });
+      const reply = await readApi('/ask', controller.signal, getToken, chat ? { question: asked, chat_id: chat }
+        : { question: asked });
       if (controller.signal.aborted) return;
-      const entry = { id: `${Date.now()}`, question: asked, answer: reply };
+      if (reply.chat_id) setChat(reply.chat_id);
+      setTurns((items) => [...items, { id: `${Date.now()}`, question: asked, answer: reply }]);
       reveal.current = true;
-      setCurrent(entry);
-      onHistory?.((items) => addAskHistory(items, entry));
+      refreshChats();
     } catch (failure) {
-      if (!controller.signal.aborted) setError({ message: failure.message, question: asked });
+      if (!controller.signal.aborted) {
+        setError({ message: failure.message, question: asked });
+        setQuestion((current) => current || asked);
+      }
     } finally {
       active.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setPending(null);
     }
   }
 
@@ -90,59 +155,95 @@ export function AskData({ getToken, openEvidence, trust, period, freshness, clai
     event.currentTarget.form?.requestSubmit();
   }
 
-  function show(item) {
-    setError(null);
-    reveal.current = true;
-    setCurrent({ ...item, earlier: true });
-  }
-
+  const empty = !turns.length && !busy && !loading;
   return <section className="ask" aria-labelledby="ask-title">
     <header className="ask-hero">
       <p className="ask-eyebrow"><span className="ask-pulse" aria-hidden="true" />AI agent · answers only from checked filing data</p>
       <h1 id="ask-title">Ask the Data</h1>
       <p className="ask-lede">Ask in plain English about a trust, a reporting month, or why a figure was held.
-        Name the trust and the month in your question: the agent does not read the dashboard filters.</p>
-      <AskTiming scope={answer ? 'answer' : 'trust'} checkedAt={answer?.checked_at ?? freshness?.checked_at}
-        latestPeriod={answer?.latest_period ?? freshness?.latest_period} />
+        Name the trust and the month in your first question. Follow-ups such as “And in November?” keep
+        the same trust and measure.</p>
+      <AskTiming scope={lastAnswer ? 'answer' : 'trust'} checkedAt={lastAnswer?.checked_at ?? freshness?.checked_at}
+        latestPeriod={lastAnswer?.latest_period ?? freshness?.latest_period} />
     </header>
 
-    <div className="card ask-composer">
-      {!getToken && <p role="status" className="ask-signin">Sign in with Clerk to ask a question.</p>}
-      <form onSubmit={(event) => { event.preventDefault(); ask(question); }}>
-        <div className="ask-label-row">
-          <label htmlFor={boxId}>Your question</label>
-          {trust && period && <span className="ask-selection">Dashboard selection:
-            <strong> {shortTrustName(trust.name)}</strong> · {monthLabel(period)}</span>}
-        </div>
-        <textarea id={boxId} ref={box} maxLength={questionLimit} rows={3} value={question} disabled={busy || !getToken}
-          placeholder="For example: What was the late share for CarMax 2019-1 in July 2022?" aria-describedby={boxId + '-hint'}
-          onChange={(event) => setQuestion(event.target.value)} onKeyDown={onKeyDown} />
-        <div className="ask-composer-foot">
-          <p className="ask-hint" id={boxId + '-hint'}><kbd>Enter</kbd> to ask · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line
-            <span className={question.length > questionLimit - 50 ? 'ask-count near' : 'ask-count'}>{question.length}/{questionLimit}</span></p>
-          <div className="ask-actions">
-            {trust && period && <button type="button" className="secondary" disabled={busy || !getToken}
-              onClick={() => pick(suggestedQuestion(trust.name, period))}>Use selected trust and month</button>}
-            <button className="primary ask-send" disabled={!getToken || busy || !question.trim()}>Ask<span className="ask-send-arrow" aria-hidden="true">→</span></button>
-          </div>
-        </div>
-      </form>
-      {!answer && !busy && <SuggestedQuestions groups={groups} onPick={pick} />}
-    </div>
+    <div className="ask-layout">
+      <ChatList chats={chats} error={listError} current={chat} signedIn={Boolean(getToken)}
+        disabled={busy || loading || !getToken}
+        onNew={startNew} onOpen={openChat} onDelete={removeChat} />
 
-    <div ref={result} className="ask-result" aria-live="polite">
-      {busy && <AskProgress seconds={seconds} />}
-      {answer && <AskAnswer key={current.id} answer={answer} question={current.question} earlier={current.earlier}
-        openEvidence={openEvidence} onEdit={() => pick(current.question)} />}
+      <div className="ask-main">
+        <div className="ask-thread" aria-live="polite">
+          {loading && <p className="card ask-loading" role="status">Opening the chat…</p>}
+          {turns.map((turn, index) => <div className="ask-turn" key={turn.id}
+            ref={index === turns.length - 1 && !busy ? last : undefined}>
+            <p className="ask-bubble"><span className="ask-visually-hidden">You asked: </span>{turn.question}</p>
+            <AskAnswer answer={turn.answer} earlier={turn.saved} openEvidence={openEvidence}
+              onEdit={() => pick(turn.question)} />
+          </div>)}
+          {busy && <div className="ask-turn" ref={last}>
+            <p className="ask-bubble"><span className="ask-visually-hidden">You asked: </span>{pending}</p>
+            <AskProgress seconds={seconds} />
+          </div>}
+          {error && <div className="card ask-error" role="alert">
+            <p><strong>The question could not be answered.</strong> {error.message}</p>
+            {error.question && <button type="button" className="secondary" disabled={busy}
+              onClick={() => ask(error.question)}>Try again</button>}
+          </div>}
+        </div>
+
+        <div className={'card ask-composer' + (turns.length || busy ? ' docked' : '')}>
+          {!getToken && <p role="status" className="ask-signin">Sign in with Clerk to ask a question.</p>}
+          <form onSubmit={(event) => { event.preventDefault(); ask(question); }}>
+            <div className="ask-label-row">
+              <label htmlFor={boxId}>{turns.length || busy ? 'Ask a follow-up' : 'Your question'}</label>
+              {trust && period && <span className="ask-selection">Dashboard selection:
+                <strong> {shortTrustName(trust.name)}</strong> · {monthLabel(period)}</span>}
+            </div>
+            <textarea id={boxId} ref={box} maxLength={questionLimit} rows={turns.length || busy ? 2 : 3} value={question}
+              disabled={busy || loading || !getToken} aria-describedby={boxId + '-hint'}
+              placeholder={turns.length || busy ? 'For example: And in November?'
+                : 'For example: What was the late share for CarMax 2019-1 in July 2022?'}
+              onChange={(event) => setQuestion(event.target.value)} onKeyDown={onKeyDown} />
+            <div className="ask-composer-foot">
+              <p className="ask-hint" id={boxId + '-hint'}><kbd>Enter</kbd> to ask · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line
+                <span className={question.length > questionLimit - 50 ? 'ask-count near' : 'ask-count'}>{question.length}/{questionLimit}</span></p>
+              <div className="ask-actions">
+                {trust && period && <button type="button" className="secondary" disabled={busy || !getToken}
+                  onClick={() => pick(suggestedQuestion(trust.name, period))}>Use selected trust and month</button>}
+                <button className="primary ask-send" disabled={!getToken || busy || loading || !question.trim()}>Ask<span className="ask-send-arrow" aria-hidden="true">→</span></button>
+              </div>
+            </div>
+          </form>
+          {turns.length > 0 && <p className="ask-follow-note">Follow-ups use this chat's last three questions, so you
+            can leave out the trust or measure. Use New chat for a different topic.</p>}
+          {empty && <SuggestedQuestions groups={groups} onPick={pick} />}
+        </div>
+      </div>
     </div>
-    {error && <div className="card ask-error" role="alert">
-      <p><strong>The question could not be answered.</strong> {error.message}</p>
-      <button type="button" className="secondary" disabled={busy} onClick={() => ask(error.question)}>Try again</button>
-    </div>}
-    {answer && <div className="card ask-related"><SuggestedQuestions groups={groups} disabled={busy} onPick={pick} related /></div>}
-    <AskHistory items={history.filter((item) => item.id !== current?.id)} disabled={busy} onShow={show} onEdit={pick}
-      onClear={() => onHistory?.([])} />
   </section>;
+}
+
+// The user's saved chats, newest first. Opening one shows its questions and saved answers.
+export function ChatList({ chats, error, current, signedIn = true, disabled, onNew, onOpen, onDelete }) {
+  return <aside className="card ask-sidebar" aria-labelledby="ask-chats-title">
+    <button type="button" className="primary ask-new-chat" disabled={disabled} onClick={onNew}>
+      <span aria-hidden="true">+</span> New chat</button>
+    <h2 id="ask-chats-title">Your chats</h2>
+    {!signedIn ? <p className="muted ask-chats-note">Sign in to see your saved chats.</p>
+      : error ? <p className="muted ask-chats-note">Saved chats could not load. {error}</p>
+      : chats === null ? <p className="muted ask-chats-note">Loading…</p>
+      : !chats.length ? <p className="muted ask-chats-note">No saved chats yet. Your questions are kept here, visible only to you.</p>
+      : <ul className="ask-chat-list">{chats.map((item) => <li key={item.id} className={item.id === current ? 'current' : undefined}>
+        <button type="button" className="ask-chat-open" disabled={disabled} aria-current={item.id === current ? 'true' : undefined}
+          onClick={() => onOpen(item.id)}>
+          <span className="ask-chat-title">{item.title}</span>
+          <span className="ask-chat-meta">{item.questions} {item.questions === 1 ? 'question' : 'questions'} · {chatDay(item.updated_at)}</span>
+        </button>
+        <button type="button" className="ask-chat-delete" disabled={disabled} aria-label={`Delete chat: ${item.title}`}
+          title="Delete chat" onClick={() => onDelete(item)}>×</button>
+      </li>)}</ul>}
+  </aside>;
 }
 
 // Cards that fill the question box; they never run a question (#80). Under the question box before any
@@ -230,6 +331,7 @@ const limitations = {
   refusal: { label: 'Question declined', hint: 'Ask about the published loan numbers for a trust and month.' },
   empty: { label: 'Check your question' }, input_too_long: { label: 'Check your question' },
   input_rejected: { label: 'Check your question' },
+  greeting: { label: 'Hello' }, thanks: { label: 'Hello' },
 };
 
 function limitationKind(reason) {
@@ -293,7 +395,7 @@ export function AskAnswer({ answer, question, earlier = false, openEvidence, onE
       {question && <p className="ask-asked"><span>You asked</span> {question}</p>}
     </div>
     <p className="ask-headline" id={headlineId}>{headline}</p>
-    {earlier && <p className="muted">Asked earlier in this visit. Ask it again for the latest data.</p>}
+    {earlier && <p className="muted">Saved answer from when it was asked. Ask it again for the latest data.</p>}
     {verified && <p className="muted">From verified evidence only (reconciled numbers).</p>}
     {answered && (unreconciledRows(answer) ? <p className="muted">Some rows are not reconciled, so their numbers
       are not verified.</p> : linkedRows(answer) > 0 && linkedRows(answer) < rows.length && <p className="muted">Some
@@ -336,27 +438,6 @@ function AnswerTabs({ tabs }) {
     {tabs.map((tab) => <div key={tab.key} className="ask-panel" role="tabpanel" id={`${id}-panel-${tab.key}`}
       aria-labelledby={`${id}-tab-${tab.key}`} tabIndex={0} hidden={tab.key !== current}>{tab.body}</div>)}
   </div>;
-}
-
-export function AskHistory({ items, disabled, onShow, onEdit, onClear }) {
-  if (!items.length) return null;
-  return <section className="card ask-history" aria-labelledby="ask-history-title">
-    <div className="ask-history-head">
-      <h2 id="ask-history-title">Earlier in this visit</h2>
-      <button type="button" className="ask-text-button" disabled={disabled} onClick={onClear}>Clear list</button>
-    </div>
-    <ul>{items.map((item) => <li key={item.id}>
-      <span className={'ask-history-dot ' + item.answer.status} aria-hidden="true" />
-      <div className="ask-history-text">
-        <p>{item.question}</p>
-        {item.answer.answer_line && <p className="muted">{item.answer.answer_line}</p>}
-      </div>
-      <div className="ask-history-actions">
-        <button type="button" className="secondary" disabled={disabled} onClick={() => onShow(item)}>Show answer</button>
-        <button type="button" className="secondary" disabled={disabled} onClick={() => onEdit(item.question)}>Edit and ask again</button>
-      </div>
-    </li>)}</ul>
-  </section>;
 }
 
 // SEC links inside a definition: "424B5 filed 2019-01-18, https://www.sec.gov/..." becomes the link

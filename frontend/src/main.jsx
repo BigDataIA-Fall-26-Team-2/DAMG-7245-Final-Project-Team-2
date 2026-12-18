@@ -71,7 +71,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   // question filled in, never run (#80). The request is cleared when Ask is left.
   const [claimReport, setClaimReport] = useState(readClaimReport);
   const [askRequest, setAskRequest] = useState(null);
-  const [askHistory, setAskHistory] = useState([]);   // Ask the Data's earlier questions, memory only
+  const [askChat, setAskChat] = useState(null);   // the open saved chat, kept while moving between pages
   useEffect(() => { if (page !== 'ask') setAskRequest(null); }, [page]);
   const rememberClaimReport = useCallback((report) => setClaimReport(storeClaimReport(report)), []);
   const askAbout = useCallback((question) => { setAskRequest({ question }); setPage('ask'); }, []);
@@ -128,7 +128,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
       </header>
       <main className="workspace-content">
         {page === 'ask' ? <AskData freshness={freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
-          claimReport={claimReport} askRequest={askRequest} history={askHistory} onHistory={setAskHistory} /> :
+          claimReport={claimReport} askRequest={askRequest} chatId={askChat} onChat={setAskChat} /> :
         page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
           trusts={trusts} onUseTrust={(id, month) => { setTrustId(id); setPeriod(month); setSelection(null); }}
           onClaimReport={rememberClaimReport} onAsk={askAbout}
