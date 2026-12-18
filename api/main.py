@@ -82,6 +82,7 @@ def create_app() -> FastAPI:
         # Any missing, denied, corrupt or inconsistent publication fails startup. No demo fallback.
         snapshot = configured_snapshot()
         app.state.snapshot = snapshot
+        app.state.snapshot_loaded_at = datetime.now(timezone.utc)
         app.state.evidence = {key: Evidence(**r.model_dump()) for key, r in snapshot.records.items()}
         trusts = {}
         for r in snapshot.records.values():

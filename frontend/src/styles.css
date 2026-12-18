@@ -215,3 +215,26 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .memo-inbox button{display:block;width:100%;margin-top:8px;text-align:left}
 .memo-editor fieldset{margin:12px 0}
 .memo-editor input[type="checkbox"]{width:auto;margin-right:8px}
+
+.dashboard-data-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.trend-coverage{font-weight:650;margin:12px 0 0}
+.trend-expanded{max-height:21rem;overflow:auto;overscroll-behavior:contain;padding-right:6px}
+.trend-row .gap{grid-column:2 / -1}
+.trend-row .gap p{margin:4px 0 0;font-size:.8rem;line-height:1.4}
+.trend-toggle{margin-top:12px}
+.data-status{position:relative;flex:none;align-self:start;z-index:3}
+.data-status summary{cursor:pointer;display:flex;align-items:center;gap:9px;list-style:none;font-size:.8rem;white-space:nowrap}
+.data-status summary::-webkit-details-marker{display:none}
+.data-status summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 1px 3px}
+.data-status[open] summary::after{transform:rotate(225deg);margin:3px 1px 0}
+.data-status-panel{position:absolute;right:0;margin-top:8px;width:min(19rem,calc(100vw - 40px));padding:14px 16px;border:1px solid #d6dfeb;border-radius:10px;background:#fff;color:#182438;box-shadow:0 10px 24px #18243820;font-size:.8rem}
+.page-header .data-status-panel > p{margin:0 0 8px;color:inherit}
+.data-status-panel dl{margin:0}
+.data-status-panel dl div{display:grid;gap:3px;padding:7px 0;border-top:1px solid #d6dfeb}
+.data-status-panel dt{color:#526860}
+.data-status-panel dd{margin:0;line-height:1.4;font-weight:650;font-variant-numeric:tabular-nums}
+[data-theme="dark"] .data-status-panel dl div{border-color:#3b4e66}
+[data-theme="dark"] .data-status-panel{background:#1a2839;border-color:#3b4e66;color:#e5edf7}
+@media(max-width:600px){.dashboard-data-status{position:relative}.dashboard-data-status .data-status{position:static}.data-status-panel{left:0;right:auto}}
+.month-review-summary{margin:9px 0;font-size:.98rem;font-weight:650}
+.month-review-status{display:block;margin-top:3px}
