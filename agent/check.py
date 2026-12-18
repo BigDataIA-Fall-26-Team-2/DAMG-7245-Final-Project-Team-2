@@ -78,23 +78,31 @@ def check_claim(sentence: str, ctx: MemoContext, store: EvidenceStore,
 
 # ---------- whole memos (#73): sentences and the memo's trust context ----------
 
-# A sentence ends at . ! or ? (plus any closing quote or bracket) followed by space and a capital
-# letter, digit, $ or opening quote. "5.7598%" and "2019-1" never split: no space follows the dot.
-_SENTENCE_END = re.compile(r"[.!?][\"')\]]*(?=\s+[\"'(\[]?[A-Z0-9$])")
+# A sentence ends at . ! or ? (plus any closing quote or bracket) followed by space and a letter,
+# digit, $ or opening quote; a lowercase start counts too (PR #78 review). "5.7598%" and "2019-1"
+# never split: no space follows the dot.
+_SENTENCE_END = re.compile(r"[.!?][\"')\]]*(?=\s+[\"'(\[]?[A-Za-z0-9$])")
+# Never end a sentence: "U.S.", "e.g.", "Dr.", "Inc." ...
 _ABBREVIATION = re.compile(r"(?:\b(?:[A-Za-z]\.){2,}|\b(?:Mr|Ms|Mrs|Dr|Inc|Co|Corp|Ltd|No|vs|approx))\.?$")
+# End a sentence only when a capital letter follows: "rose in Jan. and fell" and "fees, etc. and more"
+# stay whole, "rose in Jan. The balance fell." is two sentences.
+_SOFT_ABBREVIATION = re.compile(r"\b(?:etc|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.$")
 _SERIES = re.compile(r"\b\d{4}-\d+\b")
 
 
 def split_sentences(text: str) -> list[str]:
     """Memo text -> its sentences, in order. Lines are split first (a bullet or a line break ends a
-    sentence); a leading bullet mark is dropped. Abbreviations such as "U.S." or "Inc." do not end one."""
+    sentence); a leading bullet mark is dropped. Abbreviations such as "U.S." or "Inc." do not end one,
+    and "etc." or a month such as "Jan." ends one only before a capital letter."""
     sentences = []
     for line in text.splitlines():
         line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", line).strip()
         start = 0
         for m in _SENTENCE_END.finditer(line):
-            if m.group(0)[0] == "." and _ABBREVIATION.search(line[start:m.start() + 1]):
-                continue
+            if m.group(0)[0] == ".":
+                before, after = line[start:m.start() + 1], line[m.end():].lstrip()
+                if _ABBREVIATION.search(before) or (_SOFT_ABBREVIATION.search(before) and not after[:1].isupper()):
+                    continue
             sentences.append(line[start:m.end()].strip())
             start = m.end()
         if line[start:].strip():

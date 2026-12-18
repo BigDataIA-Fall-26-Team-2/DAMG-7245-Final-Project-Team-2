@@ -49,6 +49,23 @@ def app(publication, monkeypatch, tmp_path):
     return create_app()
 
 
+@pytest.fixture
+def complete_app(app, publication, evidence_records):
+    """CarMax 2019-1 June and July 2022 with all six records reconciled (the shared fixture marks June's
+    late count as reported only): the balance fell, the count rose (PR #78 review)."""
+    folder, records, _ = publication
+    records = [evidence_records[0].model_copy(update={"run_id": r.run_id, "checked_at": r.checked_at})
+               if i == 0 else r for i, r in enumerate(records)]
+    pq.write_table(to_table([r.model_copy(update={"loan_url": "https://www.sec.gov/loan"}) for r in records]),
+                   folder / "evidence.parquet")
+    return create_app()
+
+
+def results(client, text):
+    return [(c["sentence"], c["verdict"], [i.split(":", 1)[1] for i in c["evidence_ids"]])
+            for c in client.post("/memo/check", json=body(text)).json()["claims"]]
+
+
 def signed_in(app, role):
     app.dependency_overrides[require_session] = lambda: {"role": role, "user_id": "user_" + role}
 
@@ -266,3 +283,16 @@ def test_unverified_and_missing_evidence_read_plainly(app):
 def test_other_reasons_are_reworded_without_code_names(raw, readable):
     assert claims_api.readable_reason(raw, [], {}) == readable
     assert not CODE_NAMES.search(readable)
+
+
+# ---------- PR #78 review (Lokesh) ----------
+
+COUNT_ROSE = ["1762278:2022-06:late_count", "1762278:2022-07:late_count"]
+BALANCE_FELL = ["1762278:2022-06:late_balance", "1762278:2022-07:late_balance"]
+
+
+def test_a_lowercase_second_sentence_is_checked_on_its_own(complete_app):
+    with TestClient(complete_app) as client:
+        got = results(client, "The late balance fell in July 2022. the late loan count fell in July 2022.")
+    assert got == [("The late balance fell in July 2022.", "supported", BALANCE_FELL),
+                   ("the late loan count fell in July 2022.", "contradicted", COUNT_ROSE)]

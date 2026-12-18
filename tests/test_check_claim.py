@@ -257,6 +257,18 @@ def test_live_report_prints_the_model_errors_and_their_reasons(parquet, tmp_path
     ('He said "late loans rose." Then they fell!', ['He said "late loans rose."', "Then they fell!"]),
     ("- Late loans rose.\n2. The late balance fell\n\n", ["Late loans rose.", "The late balance fell"]),
     ("Did late loans rise? Yes.", ["Did late loans rise?", "Yes."]),
+    # PR #78 review: a lowercase start still begins a new sentence ...
+    ("The late balance fell in July 2022. the late loan count fell in July 2022.",
+     ["The late balance fell in July 2022.", "the late loan count fell in July 2022."]),
+    ("The late share was 5.7598%. the late balance fell.", ["The late share was 5.7598%.", "the late balance fell."]),
+    # ... but not after an abbreviation.
+    ("U.S. auto loans rose. e.g. the count did.", ["U.S. auto loans rose.", "e.g. the count did."]),
+    ("Late loans rose, e.g. the count did, in the U.S. market.", ["Late loans rose, e.g. the count did, in the U.S. market."]),
+    ("Late loans rose in Jan. and fell after.", ["Late loans rose in Jan. and fell after."]),
+    ("Servicing fees, etc. and more were paid.", ["Servicing fees, etc. and more were paid."]),
+    ("Late loans rose in Sept. 2022 and Oct. 2022.", ["Late loans rose in Sept. 2022 and Oct. 2022."]),
+    ("Late loans rose in Jan. The late balance fell.", ["Late loans rose in Jan.", "The late balance fell."]),
+    ("Fees, etc. The late balance fell.", ["Fees, etc.", "The late balance fell."]),
     ("", []),
     ("   \n  ", []),
 ])
