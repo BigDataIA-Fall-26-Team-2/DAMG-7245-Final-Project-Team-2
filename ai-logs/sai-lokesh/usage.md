@@ -74,3 +74,7 @@
 - Follow-up review against main (6931266) checked 2,416 threshold calculations across all 604 trust-months using independent Python Decimal totals. Added support for scientific-notation zero from the API and verified the Analyst Refresh button in the local browser. It is visible and disabled when the server cannot accept on-demand checks. Frontend and backend suites passed.
 
 - Packaged the dashboard changes with post-rollout EC2 setup for the on-demand systemd path trigger. Verified shell syntax, the shared API and pipeline mount in rendered Compose, and the setup script with a temporary command harness covering successful repeated use and denied prerequisites. Full backend and frontend tests and the frontend build passed again. No production changes were made.
+
+### Evidence drawer amount layout
+
+Codex constrained the Calculated and Reported cards to their pane and made them stack when the pane is narrow. Verified with amounts of $3,457,938.09 and $123,456,789,123,456.09 in a browser fixture at five widths, plus all 104 frontend tests and the production build. Token usage and cost are unknown.
