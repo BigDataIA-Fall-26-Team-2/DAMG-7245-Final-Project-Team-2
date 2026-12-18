@@ -211,6 +211,9 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .ask-answer details{border:1px solid #9baec1;border-radius:8px;padding:9px 12px}
 .ask-answer ul{max-height:13rem;overflow:auto}
 .ask-answer pre{overflow:auto;font-size:.82rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.ask-suggestions{display:grid;gap:8px;margin-top:16px}
+.ask-suggestions-title{font-size:1rem;margin:0}
+.ask-suggestions .secondary{font-size:.82rem;font-weight:400;padding:6px 10px;text-align:left}
 
 .workspace-account-tools,.memo-selector{display:flex;align-items:center;gap:12px}
 .memo-selector{margin-bottom:20px}

@@ -215,6 +215,20 @@ test('a reopened memo is checked against its own trust while the dashboard shows
   assert.doesNotMatch(checkButton(reviewer), /disabled/);
 });
 
+test('Ask about this appears on sentences with evidence and carries a question about their figures (#80)', () => {
+  const asked = [];
+  const props = (onAsk) => ({ stale: false, openEvidence: noOpen, onAsk, report: report([
+    claim({ sentence: 'The late balance fell in July 2022.', verdict: 'supported',
+      evidence_ids: ['run-1:1762278:2022-06:late_balance', 'run-1:1762278:2022-07:late_balance'] }),
+    claim({ sentence: 'The ending pool balance fell.', verdict: 'insufficient_evidence', manual_review: true, source: 'none' }),
+  ]) });
+  const html = renderToStaticMarkup(React.createElement(mod.ClaimResults, props((q) => asked.push(q))));
+  assert.equal((html.match(/>Ask about this</g) ?? []).length, 1, 'only the sentence with evidence gets the button');
+  assert.match(html, /title="How did the late balance for CarMax 2019-1 change from June 2022 to July 2022\?">Ask about this/);
+  assert.deepEqual(asked, [], 'rendering never asks');
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(mod.ClaimResults, props(undefined))), /Ask about this/);
+});
+
 // PR #81 review: correct wording only from reconciled figures that match the claim's trust, month and measure.
 test('correct wording comes only from a matching reconciled figure', () => {
   const july = 'run-1:1762278:2022-07:late_balance';
@@ -222,7 +236,7 @@ test('correct wording comes only from a matching reconciled figure', () => {
   const figure = (id, status) => ({ id, measure: id.split(':')[3], period: id.split(':')[2], value: '1000', unit: 'USD', status });
   function render(citations, claims = [insufficient]) {
     return renderToStaticMarkup(React.createElement(mod.ClaimCheckCard, {
-      check: { busy: false, error: '', report: report(claims), text: 'memo' }, currentText: 'memo', openEvidence: noOpen, citations }));
+      check: { busy: false, error: '', report: report(claims), text: 'memo' }, currentText: 'memo', openEvidence: noOpen, onAsk: () => {}, citations }));
   }
   for (const status of ['held', 'not_reconciled', 'unverified_inputs', 'reported', undefined]) {
     const html = render([figure(july, status)]);
@@ -237,6 +251,7 @@ test('correct wording comes only from a matching reconciled figure', () => {
   // A previous snapshot may contain a different amount for the same figure.
   assert.doesNotMatch(render([figure('run-0:1762278:2022-07:late_balance', 'reconciled')]), /claim-wordings|>Copy</);
   const html = render([figure(july, 'reconciled')]);
+  assert.match(html, />Ask about this</);
   assert.match(html, /In July 2022, loans more than 30 days late owed \$1,000\.00\./);
   assert.equal((html.match(/>Copy</g) ?? []).length, 1);
 });
