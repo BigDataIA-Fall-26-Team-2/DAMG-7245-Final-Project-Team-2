@@ -144,8 +144,43 @@ def test_the_answer_line_only_states_a_value_the_row_shows(evidence_records):
     r = evidence_records[5]
     records = {'1762278:2022-07:late_share': r}
     one = dict(status='answered', message='m', evidence_ids=['1762278:2022-07:late_share'])
-    assert ask_api.answer_line(AskResult(**one, columns=['value'], rows=[['5.97940000']]), records) == \
+    assert ask_api.answer_line(AskResult(**one, sql='SELECT value FROM verified_measures', columns=['value'], rows=[['5.97940000']]), records) == \
         'CarMax 2019-1: late share was 5.9794% in July 2022. Reconciled.'
     # count(*) over one record: the row shows 1, not the record's value, so no sentence.
     assert ask_api.answer_line(AskResult(**one, columns=['n'], rows=[[1]]), records) is None
     assert ask_api.answer_line(AskResult(**{**one, 'status': 'clarify'}), records) is None
+
+
+@pytest.mark.parametrize('projection', [
+    'pool_row_count, evidence_id',
+    'pool_row_count AS value, evidence_id',
+    'MAX(value) AS value',
+    'value, value AS other, evidence_id',
+    'value, pool_row_count AS value, evidence_id',
+])
+def test_equal_numbers_do_not_prove_a_single_filing_value(evidence_records, projection):
+    record = evidence_records[5]
+    key = '1762278:2022-07:late_share'
+    columns = [part.split()[-1] for part in projection.split(',')]
+    row = [key if name == 'evidence_id' else str(record.reported_value) for name in columns]
+    result = AskResult(status='answered', message='m', evidence_ids=[key], columns=columns,
+                       rows=[row], sql=f'SELECT {projection} FROM verified_measures')
+    assert ask_api.answer_line(result, {key: record}) is None
+
+
+def test_single_row_aggregate_is_not_a_filing_answer(client, monkeypatch):
+    sql = LATE_SHARE_JULY.replace('trust, report_month, measure, value, unit, evidence_id', 'MAX(value) AS value')
+    monkeypatch.setattr(ask_api, 'AnthropicModel', lambda: sql_reply(sql))
+    body = client.post('/ask', json={'question': 'Maximum late share for CarMax 2019-1 in July 2022?'}).json()
+    assert body['status'] == 'answered' and len(body['evidence_ids']) == 1
+    assert body['answer_line'] is None
+
+
+def test_answer_checks_only_the_projected_value(evidence_records):
+    record = evidence_records[5]
+    key = '1762278:2022-07:late_share'
+    result = AskResult(status='answered', message='m', evidence_ids=[key],
+                       columns=['pool_row_count', 'value', 'evidence_id'],
+                       rows=[[str(record.reported_value), '0', key]],
+                       sql='SELECT pool_row_count, value, evidence_id FROM verified_measures')
+    assert ask_api.answer_line(result, {key: record}) is None

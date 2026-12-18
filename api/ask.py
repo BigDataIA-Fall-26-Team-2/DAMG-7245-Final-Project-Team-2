@@ -3,9 +3,14 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from threading import BoundedSemaphore
 
+import sqlglot
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from agent.sql_guard import DIALECT
 from agent.ask import AskResult, MAX_QUESTION_CHARS, MESSAGES, ask
 from agent.check import memo_context
 from agent.model_client import AnthropicModel, CallLog, LOG_PATH
@@ -50,6 +55,31 @@ def trust_definitions(records, evidence_ids: list[str]) -> list[dict[str, str]]:
     return list(out.values())
 
 
+def _direct_value_index(result: AskResult) -> int | None:
+    # Only summarize a direct projection. An aggregate or unrelated column can
+    # be named "value" and equal the filing amount by coincidence.
+    if not result.sql or result.truncated:
+        return None
+    try:
+        query = sqlglot.parse_one(result.sql, read=DIALECT)
+    except SqlglotError:
+        return None
+    if not isinstance(query, exp.Select) or query.args.get("joins") or query.args.get("group"):
+        return None
+    source = query.args.get("from_")
+    if not source or not isinstance(source.this, exp.Table) or source.this.name.lower() != "verified_measures":
+        return None
+    fields = [item.unalias() for item in query.expressions]
+    if not all(isinstance(field, exp.Column) and not field.is_star for field in fields):
+        return None
+    names = [field.name.lower() for field in fields]
+    row = result.rows[0]
+    if (names.count("value") != 1 or names != [name.lower() for name in result.columns]
+            or len(row) != len(names)):
+        return None
+    return names.index("value")
+
+
 def answer_line(result: AskResult, records) -> str | None:
     """"CarMax 2019-1: late share was 5.9794% in July 2022. Reconciled." Only for one row backed by one
     evidence record whose value the row shows, so the sentence states exactly what the table shows."""
@@ -59,12 +89,13 @@ def answer_line(result: AskResult, records) -> str | None:
     if r is None or r.reported_value is None:
         return None
 
-    def same(cell):
-        try:
-            return cell is not None and Decimal(str(cell)) == r.reported_value
-        except InvalidOperation:
-            return False
-    if not any(same(cell) for cell in result.rows[0]):
+    index = _direct_value_index(result)
+    if index is None:
+        return None
+    try:
+        if Decimal(str(result.rows[0][index])) != r.reported_value:
+            return None
+    except InvalidOperation:
         return None
     status = "Reconciled" if r.status == "reconciled" else STATUS_WORDS.get(r.status, r.status).capitalize()
     return (f"{short_name(r)}: {NAMES.get(r.measure, r.measure)} was {amount(r.reported_value, r.unit)} "
