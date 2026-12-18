@@ -16,14 +16,14 @@ export function useFilingUpdates(getToken) {
   return state;
 }
 
-export function FilingUpdates({ data, getToken, canCheck, onOpen }) {
+export function FilingCheckButton({ getToken, available }) {
   const [message, setMessage] = useState('');
   const [checking, setChecking] = useState(false);
   async function requestCheck() {
     setChecking(true);
     try {
       await readApi('/filings/check', undefined, getToken, {});
-      setMessage('Filing check queued.');
+      setMessage('Filing check queued. Data status will update after the check.');
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -31,14 +31,20 @@ export function FilingUpdates({ data, getToken, canCheck, onOpen }) {
     }
   }
 
+  return <div className="filing-check">
+    <button className="secondary" type="button" disabled={!available || checking} aria-describedby={available ? undefined : 'filing-check-unavailable'}
+      aria-label="Refresh EDGAR filings" onClick={requestCheck}>{checking ? 'Queuing…' : 'Refresh'}</button>
+    {!available && <small id="filing-check-unavailable">Manual refresh is unavailable on this server.</small>}
+    {available && message && <span role="status">{message}</span>}
+  </div>;
+}
+
+export function FilingUpdates({ data, onOpen }) {
   return <section aria-label="EDGAR filing updates">
     <h3>EDGAR filing updates</h3>
     {data.checked_at && <p className="muted">Last check attempt {new Date(data.checked_at).toLocaleString()}</p>}
     {data.check_failed && <p role="status">An EDGAR check failed. The service will retry.</p>}
     {data.publication_pending && <p className="muted">Evidence processing pending.</p>}
-    {canCheck && <button className="secondary" type="button" disabled={checking}
-      onClick={requestCheck}>Check for new filings</button>}
-    {message && <p role="status">{message}</p>}
     {!data.events.length && <p>No new filings detected.</p>}
     {data.events.slice(0, 10).map(item => <div key={item.trust_id + ':' + item.accession}>
       <button className="secondary" type="button" onClick={(event) => {

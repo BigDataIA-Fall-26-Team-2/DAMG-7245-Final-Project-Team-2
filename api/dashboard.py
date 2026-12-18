@@ -62,6 +62,7 @@ class DashboardEvidence(Result):
     sources: list[Source]
     report_share_basis: str | None = None
     late_groups: dict[str, Loans] | None = None
+    rules_version: str | None = None
 
 
 def dashboard_id(snapshot, record, measure):
@@ -94,7 +95,7 @@ def project(snapshot, record):
         status=record.status, reason=record.reason, reason_code=record.reason_code,
         explanation=record.explanation, report_excerpt=record.report_text, denominator=denominator,
         definition=record.definition, calculation=record.formula, report_share_basis=record.report_share_basis,
-        late_groups=late_groups,
+        late_groups=late_groups, rules_version=record.rules_version,
         input_evidence_ids=[dashboard_id(snapshot, record, "late_balance")] if measure == "late_share_report_basis_pct" else [],
         sources=[source for source in (report, loan) if source],
     )

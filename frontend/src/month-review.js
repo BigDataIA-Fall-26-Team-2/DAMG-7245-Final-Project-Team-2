@@ -4,10 +4,15 @@ export function previousMonth(period) {
 }
 
 function scaled(value) {
-  const parts = /^(-?)(\d+)(?:\.(\d{1,8}))?$/.exec(String(value));
+  const parts = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d{1,2}))?$/i.exec(String(value));
   if (!parts) return null;
-  const magnitude = BigInt(parts[2] + (parts[3] ?? '').padEnd(8, '0'));
-  return parts[1] ? -magnitude : magnitude;
+  const fraction = parts[3] ?? '';
+  const shift = 8 + Number(parts[4] ?? 0) - fraction.length;
+  const magnitude = BigInt(parts[2] + fraction);
+  const scale = 10n ** BigInt(Math.abs(shift));
+  if (shift < 0 && magnitude % scale !== 0n) return null;
+  const integer = shift >= 0 ? magnitude * scale : magnitude / scale;
+  return parts[1] ? -integer : integer;
 }
 
 function change(current, prior, places) {
@@ -21,8 +26,11 @@ function change(current, prior, places) {
   return (negative ? '-' : '') + amount.slice(0, -places) + '.' + amount.slice(-places);
 }
 
-export function monthComparison(current, prior) {
-  if (!prior || prior.period !== previousMonth(current.period)) return { reason: 'Prior calendar month unavailable.' };
+export function monthComparison(current, prior, comparisonPeriod = previousMonth(current.period)) {
+  if (!prior || prior.period !== comparisonPeriod) return {
+    reason: comparisonPeriod === previousMonth(current.period) ? 'Prior calendar month unavailable.' : 'Comparison figure unavailable.',
+  };
+  if (prior.period >= current.period) return { reason: 'Select an earlier comparison month.' };
   if (current.trust_id !== prior.trust_id || current.measure !== prior.measure || current.unit !== prior.unit ||
       current.rules_version !== prior.rules_version ||
       (current.unit === 'percent' && (!current.report_share_basis || current.report_share_basis !== prior.report_share_basis))) {
@@ -39,6 +47,17 @@ export function monthIndex(rows) {
   return new Map(rows.map((row) => [row.trust_id + ':' + row.period + ':' + row.measure, row]));
 }
 
-export function priorMeasure(index, row) {
-  return index.get(row.trust_id + ':' + previousMonth(row.period) + ':' + row.measure);
+export function priorMeasure(index, row, period = previousMonth(row.period)) {
+  return index.get(row.trust_id + ':' + period + ':' + row.measure);
+}
+
+
+export function delinquencyTotal(row, threshold) {
+  const groups = threshold === 60 ? ['61-90', '91-120', '121+'] : ['91-120', '121+'];
+  const field = row.measure === 'late_balance' ? 'balance' : 'loans';
+  const amounts = groups.map((group) => scaled(row.late_groups?.[group]?.[field]));
+  if (amounts.includes(null)) return null;
+  const total = amounts.reduce((sum, amount) => sum + amount, 0n);
+  const magnitude = String(total < 0n ? -total : total).padStart(9, '0');
+  return (total < 0n ? '-' : '') + magnitude.slice(0, -8) + '.' + magnitude.slice(-8);
 }

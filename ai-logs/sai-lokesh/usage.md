@@ -58,3 +58,19 @@
 | 2026-12-18 | Codex | Fixed #83 summary generation to verify the direct filing value column and suppress ambiguous summaries. | Reproduced six failures before the fix. 827 Python tests passed, 2 skipped, 57 frontend tests passed and production build passed. | unknown | unknown | unknown |
 | 2026-12-18 | Codex | Merged main into #83, retaining memo reloads, reviewer comments, evidence corrections and Ask about this. | Checked both actions render together. 840 Python tests passed, 2 skipped, 79 frontend tests passed, build and whitespace checks passed. | unknown | unknown | unknown |
 | 2026-12-18 | Codex | Recovered the missing #85 timeline, comment bubbles and Inbox badge onto main. Preserved both usage histories. | Compared frontend additions and deletions against #85. Python 840 passed, 2 skipped. Frontend 87 passed. Production build and whitespace checks passed. | unknown | unknown | unknown |
+
+### 2026-12-18 — v1.1.0 release verification
+
+- Tested latest main (6931266). Python suite reported 840 passed and 2 skipped, frontend suite reported 87 passed, and the Vite build, CarMax demo and labeled claim check passed. An in-process API smoke check loaded all 12 trusts and checked health and anonymous access using a local evidence snapshot.
+- Pushed the v1.1.0 tag. Run 50254199211 passed validation, published both images and deployed them through SSM. Verified the new HTTPS bundle and healthy live API. The live snapshot still reported stale.
+- Token count and cost unknown.
+
+### 2026-12-18 — Local dashboard controls
+
+- Added browser-local status timestamps, moved the Analyst EDGAR check into Data status, added month selectors and delinquency thresholds, and clarified the loan CSV scope and sticky preview headers.
+- Verified 90 frontend tests, the Vite production build, and 840 Python tests with 2 skipped. Exercised both month controls with the signed-in local dashboard. Used a temporary browser fixture to verify the refresh request, bucket totals, preview reload, sticky scrolling and scoped CSV download because the local service was not configured for live EDGAR or Athena. Checked bucket availability in the 604-month local evidence snapshot.
+- Token count and cost unknown.
+
+- Follow-up review against main (6931266) checked 2,416 threshold calculations across all 604 trust-months using independent Python Decimal totals. Added support for scientific-notation zero from the API and verified the Analyst Refresh button in the local browser. It is visible and disabled when the server cannot accept on-demand checks. Frontend and backend suites passed.
+
+- Packaged the dashboard changes with post-rollout EC2 setup for the on-demand systemd path trigger. Verified shell syntax, the shared API and pipeline mount in rendered Compose, and the setup script with a temporary command harness covering successful repeated use and denied prerequisites. Full backend and frontend tests and the frontend build passed again. No production changes were made.

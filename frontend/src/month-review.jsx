@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { FilingCheckButton } from './filing-updates.jsx';
 import { formatValue, monthLabel, names, statuses } from './evidence.js';
 import { monthComparison, monthIndex, previousMonth, priorMeasure } from './month-review.js';
 
@@ -10,25 +11,34 @@ function displayChange(delta, unit) {
     : formatValue(Math.abs(value), unit));
 }
 
-export function MonthReview({ period, rows, openEvidence }) {
+export function MonthReview({ period, periods, rows, openEvidence }) {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState(period);
+  const earlier = periods.filter((month) => month < to);
+  const adjacent = previousMonth(to);
+  const baseline = earlier.includes(from) ? from : earlier.at(-1) ?? adjacent;
+  const monthControl = (label, value, choices, onChange) =>
+    <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
+      {choices.map((month) => <option key={month} value={month}>{monthLabel(month)}</option>)}
+    </select>;
   const index = monthIndex(rows);
-  const current = rows.filter((row) => row.period === period);
+  const current = rows.filter((row) => row.period === to);
   const share = current.find((row) => row.measure === 'late_share_report_basis_pct');
   const balance = current.find((row) => row.measure === 'late_balance');
-  const shareChange = share && monthComparison(share, priorMeasure(index, share));
-  const balanceChange = balance && monthComparison(balance, priorMeasure(index, balance));
+  const shareChange = share && monthComparison(share, priorMeasure(index, share, baseline), baseline);
+  const balanceChange = balance && monthComparison(balance, priorMeasure(index, balance, baseline), baseline);
   const shareDelta = shareChange?.delta;
   const balanceDelta = balanceChange?.delta;
-  const poolBefore = share && priorMeasure(index, share)?.denominator?.value;
+  const poolBefore = share && priorMeasure(index, share, baseline)?.denominator?.value;
   const poolAfter = share?.denominator?.value;
   const explainPool = Number(shareDelta) > 0 && Number(balanceDelta) < 0 && poolBefore != null && poolAfter != null
     && Number(poolAfter) < Number(poolBefore) && share?.report_share_basis === 'end of period';
-  let summary = 'A change in late share is unavailable for this month.';
+  let summary = 'A change in late share is unavailable for these months.';
   if (shareDelta != null) {
     summary = Number(shareDelta) === 0
       ? 'The reported late balance share was unchanged.'
       : 'The reported late balance share ' + (Number(shareDelta) > 0 ? 'rose ' : 'fell ') +
-        displayChange(String(Math.abs(Number(shareDelta))), 'percent').replace(/^\+/, '') + ' from the prior month.';
+        displayChange(String(Math.abs(Number(shareDelta))), 'percent').replace(/^\+/, '') + ' from ' + monthLabel(baseline) + ' to ' + monthLabel(to) + '.';
   }
 
   return <section className="card month-review" aria-labelledby="month-review-title">
@@ -36,11 +46,11 @@ export function MonthReview({ period, rows, openEvidence }) {
     <p className="month-review-summary">{summary}</p>
     {explainPool && <p className="muted">The late balance fell, but the ending pool shrank from {formatValue(poolBefore, 'USD')} to {formatValue(poolAfter, 'USD')}. A smaller pool can raise the late share even when fewer dollars are late.</p>}
     <div className="table-scroll"><table>
-      <thead><tr><th scope="col">Reported measure</th><th scope="col">{monthLabel(previousMonth(period))}</th>
-        <th scope="col">{monthLabel(period)}</th><th scope="col">Change</th></tr></thead>
+      <thead><tr><th scope="col">Reported measure</th><th scope="col">{earlier.length ? monthControl('Compare from month', baseline, earlier, setFrom) : monthLabel(baseline)}</th>
+        <th scope="col">{monthControl('Compare to month', to, periods, setTo)}</th><th scope="col">Change</th></tr></thead>
       <tbody>{current.map((row) => {
-        const prior = priorMeasure(index, row);
-        const comparison = monthComparison(row, prior);
+        const prior = priorMeasure(index, row, baseline);
+        const comparison = monthComparison(row, prior, baseline);
         function cell(record) {
           if (!record) return 'Unavailable';
           return <><button className="figure" aria-label={monthLabel(record.period) + ' ' + names[record.measure] + ' evidence'}
@@ -56,28 +66,31 @@ export function MonthReview({ period, rows, openEvidence }) {
   </section>;
 }
 
-export function DataStatus({ payload, freshness }) {
+export function DataStatus({ payload, freshness, getToken, isAnalyst, checkAvailable }) {
   return <div className="dashboard-data-status">
     <span className={'freshness ' + freshness.status}>
       {{ snapshot: 'Saved notebook snapshot', stale: 'Stale data', fresh: 'Current data' }[freshness.status]}
     </span>
-    <SnapshotDetails payload={payload} freshness={freshness} />
+    <SnapshotDetails payload={payload} freshness={freshness} getToken={getToken} isAnalyst={isAnalyst} checkAvailable={checkAvailable} />
   </div>;
 }
 
-function SnapshotDetails({ payload, freshness }) {
+function SnapshotDetails({ payload, freshness, getToken, isAnalyst, checkAvailable }) {
   function timestamp(iso) {
     if (!iso) return 'Unavailable';
     const date = new Date(iso);
-    const label = new Intl.DateTimeFormat('en-US', {
-      dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
+    const label = new Intl.DateTimeFormat(undefined, {
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
     }).format(date);
-    return <time dateTime={iso}>{label} UTC</time>;
+    return <time dateTime={iso}>{label}</time>;
   }
   return <details className="data-status">
     <summary className="secondary">Data status</summary>
     <div className="data-status-panel">
-      <p>Data through <strong>{monthLabel(freshness.latest_period)}</strong></p>
+      <div className="data-status-heading">
+        <p>Data through <strong>{monthLabel(freshness.latest_period)}</strong></p>
+        {isAnalyst && <FilingCheckButton getToken={getToken} available={checkAvailable} />}
+      </div>
       <dl>
         <div><dt>Evidence uploaded</dt><dd>{timestamp(payload.published_at)}</dd></div>
         <div><dt>Validated</dt><dd>{timestamp(freshness.checked_at)}</dd></div>
