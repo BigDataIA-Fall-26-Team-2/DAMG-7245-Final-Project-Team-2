@@ -54,8 +54,7 @@ export function MemoNotifications({ account, getToken, onOpen, filings, onOpenFi
           </button>
         </li>;
       })}</ul>}
-      {filings?.enabled && <FilingUpdates data={filings} getToken={getToken}
-        canCheck={account.roleId === 'analyst'} onOpen={onOpenFiling} />}
+      {filings?.enabled && <FilingUpdates data={filings} onOpen={onOpenFiling} />}
     </div>
   </details>;
 }

@@ -34,14 +34,14 @@ export function LoanTape({ cik, period, getToken }) {
 
   return <section className="card loan-tape" aria-labelledby="loan-tape-title">
     <h2 id="loan-tape-title">Loan-level drill-down</h2>
-    <p className="muted">Inspect balances and days late for {monthLabel(period)} and see how the same loans appeared in the prior month.</p>
+    <p className="muted">The preview and CSV cover {monthLabel(period)} for the selected trust, with prior-month values when available.</p>
     <p className="muted">Late means over 30 days past due with no zero-balance code, including zero or negative balances. Caught up means still active and at most 30 days late; left pool means absent or carrying a zero-balance code. Missing days-late values are not assumed current.</p>
     <p className="muted">CSV asset IDs are unchanged. Import the CSV with Asset ID as text, rather than opening it directly, to preserve IDs and prevent spreadsheet formula interpretation.</p>
     {getToken ? <div className="export-actions">
       <button type="button" className="secondary" disabled={busy} onClick={() => request(false)}>
         {data ? 'Reload loan preview' : 'Load loan preview'}
       </button>
-      <button type="button" className="secondary" disabled={busy} onClick={() => request(true)}>Download loan-tape CSV</button>
+      <button type="button" className="secondary" disabled={busy} onClick={() => request(true)}>Download loan data CSV</button>
     </div> : <p className="muted">Sign in to access the loan tape.</p>}
     {busy && <p role="status">Querying the selected loan filings…</p>}
     {error && <p role="alert">{error}</p>}

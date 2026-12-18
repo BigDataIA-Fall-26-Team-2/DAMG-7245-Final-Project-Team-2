@@ -178,18 +178,39 @@ sudo systemctl start read-the-loans-edgar.service
 sudo journalctl -u read-the-loans-edgar.service -n 100 --no-pager
 ```
 
-After verifying the first check and publication, enable intraday checks and the
-Analyst fallback. Leave the daily timer off during intraday validation. To run both
-schedules later, install the updated daily unit first so both services use the
-same host lock for publication.
+After verifying the first check and publication, enable only the 15-minute
+schedule if it is off:
 
 ```sh
-sudo systemctl enable --now read-the-loans-edgar.timer read-the-loans-edgar.path
-sudo touch /opt/read-the-loans/edgar-watch/enabled
+sudo systemctl enable --now read-the-loans-edgar.timer
 ```
 
-To disable the inbox action and automatic checks, remove the `enabled` marker
-and disable both the EDGAR path and timer. The rolling filing history is separate
+For an existing host, stage the reviewed `compose.yaml` before the web and API
+rollout. The rollout must recreate the API container with the writable
+`edgar-watch` bind mount. Once the release is healthy, run from the reviewed
+checkout:
+
+```sh
+sudo bash deploy/enable-edgar-refresh.sh
+systemctl is-active read-the-loans-edgar.path read-the-loans-edgar.timer
+systemctl is-active read-the-loans-daily.timer
+```
+
+The setup script verifies the running API mount and write access before enabling
+the path trigger and creating the availability marker. The path invokes the same
+locked service as the 15-minute timer. The setup script leaves both timer states
+alone. The last status command should report `inactive` for a host that runs only
+intraday checks. If both schedules are ever used, install the updated daily unit
+first so both services use the same host lock for publication.
+
+To verify manual refresh, sign in as an Analyst and select **Data status →
+Refresh** between scheduled runs. Check that the next service invocation begins
+before the scheduled time and that the dashboard updates **Checked against SEC**
+after a clean check. Reviewers and Viewers cannot queue a check.
+
+To turn off manual requests and dashboard watcher status, remove
+`edgar-watch/enabled` and disable the EDGAR path unit. Disable the EDGAR timer
+separately to stop scheduled checks. The rolling filing history is separate
 from the S3 evidence publication and remains in `edgar-watch/watch.json`. The
 watcher logs failures immediately and triggers its CloudWatch failure hook on
 the third consecutive failed check. A successful cycle resets the count.

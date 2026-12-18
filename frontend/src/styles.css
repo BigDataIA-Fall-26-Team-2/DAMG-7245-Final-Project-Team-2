@@ -203,7 +203,15 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 [data-theme="dark"] .trend-calculated .bar{background:#bd9bf4}
 [data-theme="dark"] .trend-calculated .trend-row > .figure{color:#d9bdff}
 .loan-table{max-height:25rem;overflow:auto}
-.loan-table thead th{position:sticky;top:0}
+.loan-tape .export-actions{display:flex;gap:12px;flex-wrap:wrap}
+.loan-table table{border-collapse:separate;border-spacing:0}
+.loan-table thead th{position:sticky;top:0;z-index:1;background:#fff}
+[data-theme="dark"] .loan-table thead th{background:#1a2839}
+.monthly-figures-heading,.data-status-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}
+.monthly-figures-heading label{display:flex;align-items:center;gap:8px;font-size:.82rem}
+.data-status .data-status-heading p{margin:0}
+.data-status .filing-check{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.data-status .filing-check button{padding:5px 9px;font-size:.75rem}
 .ask-card{max-width:850px;margin-inline:auto}
 .ask-form,.ask-form label,.ask-answer{display:grid;gap:12px}
 .ask-actions{display:flex;gap:8px;flex-wrap:wrap}
