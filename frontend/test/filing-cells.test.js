@@ -49,17 +49,24 @@ test('describes verified 378-loan report total using the exact highlighted bucke
   assert.deepEqual(verifiedFilingBreakdown(rows, verifiedFilingCells(rows, { ...count, value: '379' })), []);
 });
 
-test('checks the CarMax reported total against its four delinquency rows', () => {
-  const rows = filing([
-    ['a. 31 to 60 days past due', '295', '$', '300.00'],
-    ['b. 61 to 90 days past due', '62', '$', '60.00'],
-    ['c. 91 to 120 days past due', '21', '$', '18.00'],
-    ['d. 121 or more days past due', '0', '$', '0.00'],
-    ['e. Total Past Due (sum a - d)', '378', '$', '378.00'],
-  ]);
-  const total = { line: '74e', unit: 'loans', value: '378' };
-  assert.deepEqual(verifiedFilingBreakdown(rows, verifiedFilingCells(rows, total), total).map(({ value }) => value),
-    ['295', '62', '21', '0']);
-  rows[0].cells[1].text = '294';
-  assert.deepEqual(verifiedFilingBreakdown(rows, verifiedFilingCells(rows, total), total), []);
+for (const line of ['74e', '71e']) {
+  test(`checks CarMax line ${line} against its four delinquency rows`, () => {
+    const rows = filing([
+      ['a. 31 to 60 days past due', '295', '$', '300.00'],
+      ['b. 61 to 90 days past due', '62', '$', '60.00'],
+      ['c. 91 to 120 days past due', '21', '$', '18.00'],
+      ['d. 121 or more days past due', '0', '$', '0.00'],
+      ['e. Total Past Due (sum a - d)', '378', '$', '378.00'],
+    ]);
+    const total = { line, unit: 'loans', value: '378' };
+    assert.deepEqual(verifiedFilingBreakdown(rows, verifiedFilingCells(rows, total), total).map(({ value }) => value),
+      ['295', '62', '21', '0']);
+    rows[0].cells[1].text = '294';
+    assert.deepEqual(verifiedFilingBreakdown(rows, verifiedFilingCells(rows, total), total), []);
+  });
+}
+test('verifies a CarMax reported percentage only on a matching labelled row', () => {
+  const rows = filing([['f. Delinquent Loans as a percentage of end of period Pool Balance', '5.9794', '%']]);
+  assert.deepEqual(verifiedFilingCells(rows, { line: '71f', unit: 'percent', value: '5.97940000' }), [1]);
+  assert.deepEqual(verifiedFilingCells(rows, { line: '71f', unit: 'percent', value: '5.9795' }), []);
 });

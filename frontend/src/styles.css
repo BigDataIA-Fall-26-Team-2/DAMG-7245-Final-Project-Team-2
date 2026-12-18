@@ -252,3 +252,9 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .trace-breakdown dl div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #a0abb44d}
 .trace-breakdown dd{margin:0;font-variant-numeric:tabular-nums;text-align:right}
 .trace-sum{margin:8px 0 0;font-size:.85rem;line-height:1.55;overflow-wrap:anywhere}
+
+.trace-status{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;margin-bottom:9px}
+.trace-reason{min-width:0;font-size:.85rem}
+.trace-reason summary{cursor:pointer;font-weight:650}
+.trace-reason p{margin:6px 0;overflow-wrap:anywhere}
+.trace-preview-title{display:grid;min-width:0;gap:3px;overflow-wrap:anywhere}

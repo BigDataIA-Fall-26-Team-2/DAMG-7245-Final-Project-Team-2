@@ -132,10 +132,15 @@ function FilingFrame({ source, figure, getToken, previewKey, onBreakdown }) {
 
   return <section className="trace-preview" aria-label="Filing preview">
     <div className="trace-preview-head">
-      <strong>{isReport ? 'SEC servicer report' : 'Loan-level filing'}</strong>
+      <div className="trace-preview-title">
+        <strong>{isReport ? 'SEC servicer report' : 'Loan-level filing'}</strong>
+        {source.line && <small className="muted">{/^\d+\w?$/i.test(source.line) ? 'Line ' + source.line : source.line}</small>}
+      </div>
       {url && <a className="trace-source-link" href={url} target="_blank" rel="noreferrer">Open SEC filing ↗</a>}
     </div>
-    {archived && !verified && <p className="muted">Highlight unavailable for this layout.</p>}
+    {archived && !verified && <p className="muted">{figure.unit === 'percent'
+      ? 'The reported percentage could not be highlighted in this filing.'
+      : 'Highlight unavailable for this layout.'}</p>}
     {isReport && archived === null ? <p role="status">Loading filing…</p> : archived
       ? <iframe ref={frame} sandbox="allow-same-origin" onLoad={focusSource} title="Archived SEC filing" srcDoc={archived} />
       : <p className="muted" role="status">{isReport ? 'Filing preview unavailable.' : 'Loan-level XML opens on SEC EDGAR.'}</p>}
@@ -177,7 +182,7 @@ export function EvidencePanel({ request, close, getToken }) {
   const baseFigure = detail && { id: detail.evidence_id, value: detail.reported_value, unit: detail.unit };
   const reportSource = preferredSource(detail, 'servicer_report');
   const activeChoice = chosenPreview?.evidenceId === detail?.evidence_id ? chosenPreview : null;
-  const preview = activeChoice ?? (reportSource && detail.reported_value != null
+  const preview = activeChoice ?? (reportSource && detail.reported_value != null && detail.unit !== 'percent'
     ? { source: reportSource, figure: baseFigure, input: 'reported' } : null);
   const previewKey = preview && [preview.input, preview.source.url, preview.figure.id].join(':');
   const reportRows = filingBreakdown?.key === previewKey ? filingBreakdown?.rows ?? [] : [];
@@ -202,7 +207,13 @@ export function EvidencePanel({ request, close, getToken }) {
           <div><dt>Calculated</dt><dd>{evidenceAmount(detail.calculated_value, detail.unit)}</dd></div>
           <div><dt>Reported</dt><dd>{evidenceAmount(detail.reported_value, detail.unit)}</dd></div>
         </dl>
-        <Badge row={detail} />
+        <div className="trace-status">
+          <Badge row={detail} />
+          {detail.status !== 'reconciled' && detail.reason && <details className="trace-reason">
+            <summary>Why?</summary>
+            <p className="muted">{detail.reason}</p>
+          </details>}
+        </div>
         {detail.denominator ? <div className="trace-inputs">
           <div><span>Late loan balance</span>
             <button type="button" className="figure trace-figure" aria-pressed={preview?.input === 'numerator'} disabled={!numeratorRecord} onClick={() => {
@@ -237,7 +248,8 @@ export function EvidencePanel({ request, close, getToken }) {
       </section>
       {preview ? <FilingFrame key={previewKey} source={preview.source} figure={preview.figure} getToken={getToken} previewKey={previewKey}
         onBreakdown={setFilingBreakdown} />
-        : <div className="trace-preview trace-placeholder">No report preview for this figure.</div>}
+        : <div className="trace-preview trace-placeholder">{reportSource && detail.reported_value != null && detail.unit === 'percent'
+          ? 'Select a calculation input or the reported share to open its filing.' : 'No report preview for this figure.'}</div>}
     </div>}
   </dialog>;
 }
