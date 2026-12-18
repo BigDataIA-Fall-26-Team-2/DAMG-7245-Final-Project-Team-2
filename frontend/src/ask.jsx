@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { monthLabel, readApi } from './evidence.js';
-import { formatAskCell, suggestedQuestion } from './ask-format.js';
+import { askMeasureLabel, columnLabel, dashboardEvidenceId, displayAskCell, plainFormula, suggestedQuestion,
+  visibleColumns } from './ask-format.js';
+import { evidenceLabel } from './claim-check.jsx';
 
 export function AskData({ getToken, openEvidence, trust, period, freshness }) {
   const [question, setQuestion] = useState('');
@@ -32,7 +34,7 @@ export function AskData({ getToken, openEvidence, trust, period, freshness }) {
   return <section className="card ask-card" aria-labelledby="ask-title">
     <h1 id="ask-title">Ask the Data</h1>
     <p className="muted">Ask about a trust, a reporting month, or why a figure was held. Include the trust and period in each question.</p>
-    <AskTiming scope={answer ? "answer publication" : "selected trust"} checkedAt={answer?.checked_at ?? freshness?.checked_at} latestPeriod={answer?.latest_period ?? freshness?.latest_period} />
+    <AskTiming scope={answer ? "answer" : "trust"} checkedAt={answer?.checked_at ?? freshness?.checked_at} latestPeriod={answer?.latest_period ?? freshness?.latest_period} />
     {!getToken && <p role="status">Sign in with Clerk to ask a question.</p>}
     <form className="ask-form" onSubmit={submit}>
       <label>Your question<textarea maxLength={500} rows={3} value={question} disabled={busy || !getToken}
@@ -50,31 +52,57 @@ export function AskData({ getToken, openEvidence, trust, period, freshness }) {
 }
 
 export function AskAnswer({ answer, openEvidence }) {
+  const shown = answer.status === 'answered' ? visibleColumns(answer) : [];
+  const evidenceColumn = answer.columns?.indexOf('evidence_id') ?? -1;
+  const trusts = new Map((answer.definitions ?? []).filter((item) => item.cik).map((item) => [item.cik, item.trust]));
+  const label = (id) => (trusts.size > 1 && trusts.has(id.split(':')[0]) ? trusts.get(id.split(':')[0]) + ' · ' : '')
+    + evidenceLabel(dashboardEvidenceId(answer.snapshot_id, id));
+  const evidenceButton = (id) => <button className="figure" onClick={(event) =>
+    openEvidence(dashboardEvidenceId(answer.snapshot_id, id), event.currentTarget)}>{label(id)}</button>;
   return <div className="ask-answer" aria-live="polite">
-      <p>{answer.clarifying_question || answer.message}</p>
+      {answer.status === 'answered'
+        ? <>{answer.answer_line && <p><strong>{answer.answer_line}</strong></p>}
+          <p className="muted">From verified evidence only (reconciled numbers).</p></>
+        : <p>{answer.clarifying_question || answer.message}</p>}
       {answer.status === 'answered' && <>
         {answer.rows.length > 0 ? <div className="table-scroll"><table>
           <caption>Query results</caption>
-          <thead><tr>{answer.columns.map((column, index) => <th scope="col" key={index}>{column}</th>)}</tr></thead>
-          <tbody>{answer.rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>
-            {formatAskCell(value, column, row, answer.columns, answer.sql)}
+          <thead><tr>{shown.map((index) => <th scope="col" key={index}>{columnLabel(answer.columns[index])}</th>)}</tr></thead>
+          <tbody>{answer.rows.map((row, rowIndex) => <tr key={rowIndex}>{shown.map((index) => <td key={index}>
+            {index === evidenceColumn && row[index] ? evidenceButton(String(row[index]))
+              : displayAskCell(row[index], index, row, answer.columns, answer.sql)}
           </td>)}</tr>)}</tbody>
         </table></div> : <p>No rows matched this question.</p>}
         {answer.truncated && <p>Showing the first {answer.rows.length} results.</p>}
         {answer.evidence_ids.length > 0 && <details><summary>Filing evidence ({answer.evidence_ids.length})</summary>
-          <ul>{answer.evidence_ids.map((id) => <li key={id}><button className="figure" onClick={(event) =>
-            openEvidence(answer.snapshot_id + ':' + id.replace(/:late_share$/, ':late_share_report_basis_pct'), event.currentTarget)}>{id}</button></li>)}</ul>
+          <ul>{answer.evidence_ids.map((id) => <li key={id}>{evidenceButton(id)}</li>)}</ul>
         </details>}
         {answer.definitions.length > 0 && <details><summary>Measure definitions</summary><ul>
-          {answer.definitions.map((item, index) => <li key={index}><strong>{item.measure}</strong> {item.definition} {item.formula}</li>)}
+          {answer.definitions.map((item, index) => <li key={index}>
+            <strong>{item.trust ? item.trust + ' · ' : ''}{item.label ?? askMeasureLabel(item.measure)}</strong>
+            {': '}<LinkedText text={item.definition} />
+            {item.formula && <> <span className="muted">Formula: {plainFormula(item.formula)}.</span></>}
+          </li>)}
         </ul></details>}
         {answer.sql && <details><summary>SQL that ran</summary><pre>{answer.sql}</pre></details>}
       </>}
     </div>;
 }
 
-export function AskTiming({ checkedAt, latestPeriod, scope = 'selected trust' }) {
+// SEC links inside a definition become a short link ("prospectus" when the text names one).
+const secLink = /(https:\/\/(?:www\.)?sec\.gov\/[^\s),;]+)/;
+export function LinkedText({ text }) {
+  const parts = String(text ?? '').split(secLink);
+  return <>{parts.map((part, index) => index % 2 === 1
+    ? <a key={index} href={part} target="_blank" rel="noreferrer">{/prospectus/i.test(parts[index - 1]) ? 'prospectus' : 'filing'}</a>
+    : part)}</>;
+}
+
+const checkedDate = (checkedAt) => new Date(checkedAt).toLocaleDateString('en-US',
+  { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+export function AskTiming({ checkedAt, latestPeriod, scope = 'trust' }) {
   return <p className="muted">{checkedAt && latestPeriod
-    ? `Latest reporting period for ${scope}: ${monthLabel(latestPeriod)}. Evidence checked: ${new Date(checkedAt).toLocaleString('en-US', { timeZone: 'UTC' })} UTC.`
+    ? `${scope === 'answer' ? 'Latest month in the data' : 'Latest month for the selected trust'}: ${monthLabel(latestPeriod)} · Evidence last checked ${checkedDate(checkedAt)}`
     : 'Data timing is unavailable while the publication loads.'}</p>;
 }

@@ -45,7 +45,7 @@ def trust_definitions(records, evidence_ids: list[str]) -> list[dict[str, str]]:
         r = records.get(key)
         if r is not None:
             out.setdefault((r.cik, r.measure), {
-                "trust": short_name(r), "measure": r.measure, "label": LABELS.get(r.measure, r.measure),
+                "cik": r.cik, "trust": short_name(r), "measure": r.measure, "label": LABELS.get(r.measure, r.measure),
                 "unit": r.unit, "definition": r.definition, "formula": r.formula, "rules_version": r.rules_version})
     return list(out.values())
 

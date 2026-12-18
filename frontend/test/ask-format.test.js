@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatAskCell, suggestedQuestion } from '../src/ask-format.js';
+import { columnLabel, dashboardEvidenceId, displayAskCell, formatAskCell, plainFormula, suggestedQuestion,
+  visibleColumns } from '../src/ask-format.js';
 
 test('Ask results format money, percent and loans by each row unit', () => {
   for (const [value, unit, expected] of [
@@ -38,4 +39,26 @@ test('joined or ambiguous results never borrow a dollar unit for a loan count', 
     'SELECT c.value, b.unit FROM verified_measures c JOIN verified_measures b ON c.cik=b.cik'), '1335');
   assert.equal(formatAskCell('1335', 0, ['1335', 'late_count', 'x:late_balance'],
     ['value', 'measure', 'evidence_id']), '1335');
+});
+
+test('a column named after a measure is formatted only when the row confirms its unit (#80)', () => {
+  assert.equal(formatAskCell('5.97940000', 0, ['5.97940000', 'percent'], ['late_share', 'unit']), '5.9794%');
+  assert.equal(formatAskCell('5.97940000', 0, ['5.97940000', '1762278:2022-07:late_share'], ['late_share', 'evidence_id']), '5.9794%');
+  assert.equal(formatAskCell('5.97940000', 0, ['5.97940000'], ['late_share']), '5.97940000', 'no unit is guessed from the name');
+  assert.equal(formatAskCell('1335', 0, ['1335', 'USD'], ['late_count', 'unit']), '1335', 'units that disagree stay raw');
+  assert.equal(formatAskCell('3', 0, ['3', 'percent'], ['late_share_change', 'unit']), '3', 'other aliases stay raw');
+});
+
+test('columns, months and measures read in words; the unit column goes once values are formatted', () => {
+  assert.equal(columnLabel('report_month'), 'Month');
+  assert.equal(columnLabel('late_share'), 'Late share · report basis');
+  assert.equal(columnLabel('n_months'), 'n_months');
+  assert.equal(displayAskCell('2022-07', 0, ['2022-07'], ['report_month']), 'July 2022');
+  assert.equal(displayAskCell('late_count', 0, ['late_count'], ['measure']), 'Loans over 30 days late');
+  assert.deepEqual(visibleColumns({ columns: ['value', 'unit'], rows: [['1335', 'loans']] }), [0]);
+  assert.deepEqual(visibleColumns({ columns: ['value', 'unit'], rows: [['x', 'loans']] }), [0, 1], 'unformatted value keeps its unit');
+  assert.deepEqual(visibleColumns({ columns: ['n', 'unit'], rows: [['3', 'USD']] }), [0, 1]);
+  assert.equal(dashboardEvidenceId('run', '1762278:2022-07:late_share'), 'run:1762278:2022-07:late_share_report_basis_pct');
+  assert.equal(plainFormula('late_balance / report end-of-period pool balance * 100'),
+    'late balance / report end-of-period pool balance * 100');
 });
