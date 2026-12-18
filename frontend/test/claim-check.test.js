@@ -148,8 +148,9 @@ test('correct wording comes only from a matching reconciled figure', () => {
   }
   // A claim the checker tied to no figure gets guidance only.
   assert.doesNotMatch(render([figure(july, 'reconciled')], [{ ...insufficient, evidence_ids: [] }]), /claim-wordings/);
-  // Control: the matching reconciled figure (minted in another snapshot) is offered, with a Copy button.
-  const html = render([figure('run-0:1762278:2022-07:late_balance', 'reconciled')]);
+  // A previous snapshot may contain a different amount for the same figure.
+  assert.doesNotMatch(render([figure('run-0:1762278:2022-07:late_balance', 'reconciled')]), /claim-wordings|>Copy</);
+  const html = render([figure(july, 'reconciled')]);
   assert.match(html, /In July 2022, loans more than 30 days late owed \$1,000\.00\./);
   assert.equal((html.match(/>Copy</g) ?? []).length, 1);
 });

@@ -52,18 +52,11 @@ export function citationSentence(citation) {
   return 'In ' + monthLabel(citation.period) + ', ' + sentence(formatValue(citation.value, citation.unit));
 }
 
-// "<snapshot>:<cik>:<period>:<measure>" -> "<cik>:<period>:<measure>": the same trust, month and measure,
-// whichever snapshot the ID was minted in.
-function figureKey(id) {
-  return (id ?? '').split(':').slice(-3).join(':');
-}
-
-// Corrections for one claim: reconciled attached figures whose trust, month and measure match a figure the
-// checker tied to that claim. When the checker tied none, nothing is offered (guidance only).
+// A prior snapshot can have a different value for the same trust, month and measure.
 export function correctionsFor(claim, citations) {
-  const keys = new Set((claim.evidence_ids ?? []).map(figureKey));
+  const keys = new Set((claim.evidence_ids ?? []).filter(Boolean));
   if (!keys.size) return [];
-  return citations.filter((item) => keys.has(figureKey(item.id))).map(citationSentence).filter(Boolean);
+  return citations.filter((item) => keys.has(item.id)).map(citationSentence).filter(Boolean);
 }
 
 // The memo to show after the server sends a fresh copy of the open memo: the server's copy, whose history
