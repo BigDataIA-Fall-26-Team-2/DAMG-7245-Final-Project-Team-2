@@ -82,3 +82,16 @@ export function suggestQuestions({ report, trust, period, limit = 4 }) {
     `Which months for ${name} have a late share that was held or did not reconcile, and why?`,
   ].filter(Boolean) };
 }
+
+// The suggestions as the Ask page groups them: questions from the last Claim check first, then questions
+// about the trust and month selected on the dashboard. A question is shown once.
+export function suggestionGroups({ report, trust, period }) {
+  const claims = suggestQuestions({ report });
+  const examples = suggestQuestions({ report: null, trust, period });
+  const fromClaims = claims.source === 'claims' ? claims.questions : [];
+  return [
+    { source: 'claims', title: `From your last claim check · ${claims.trust}`, questions: fromClaims },
+    { source: 'examples', title: `For ${examples.trust} · ${period ? monthLabel(period) : ''}`,
+      questions: examples.questions.filter((question) => !fromClaims.includes(question)) },
+  ].filter((group) => group.questions.length);
+}
