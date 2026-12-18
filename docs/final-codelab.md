@@ -13,6 +13,8 @@ Owner: Shravya
 
 Links: [Repository](https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2), [Live app](https://app.readtheloans.me/), [Published Codelab](https://bigdataia-fall-26-team-2.github.io/DAMG-7245-Final-Project-Team-2/read-the-loans-final/), [Proposal Codelab](https://bigdataia-fall-26-team-2.github.io/DAMG-7245-Final-Project-Team-2/read-the-loans/). 
 
+[Final demo video](https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQD4VB_eeZY7SaMj_JGvxRGUARJzSWIlQOvqHslWuln16v0?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=VEcxAO) (Northeastern sign-in required).
+
 | Member | Responsibility | Contribution |
 | :---- | :---- | :---- |
 | Sai Lokesh | API, web app, AWS deployment, CI/CD | 33% |
@@ -359,6 +361,16 @@ The model is Claude Haiku 5.5 through the Anthropic API, priced at \$0.10 per mi
 Owner: Guna (pipeline), Lokesh (app), Shravya (evaluation)
 
 For the app walkthrough, open the live application with a course account. For an operator-managed installation, follow the EC2 runbook for Docker Compose, the evidence snapshot and server-side Clerk settings. Run docker compose config \--quiet before starting services, then confirm the API health response. Use a private configuration for runtime secrets and a persistent volume for memo data.
+
+### TA demo accounts
+
+Open the [live app](https://app.readtheloans.me/) and select **Sign in**. Use email and password with the account for the role you want to test. Request the demo passwords through the private course submission channel.
+
+| Role | Sign-in email | What to test |
+| --- | --- | --- |
+| Analyst | `nandavarapu.s+analyst@northeastern.edu` | Explore trust evidence and submit a credit memo for review. |
+| Reviewer | `nandavarapu.s+reviewer@northeastern.edu` | Open an assigned memo, review evidence, and approve or request changes. |
+| Viewer | `nandavarapu.s+viewer@northeastern.edu` | Browse trust evidence and read approved memos. |
 
 **Run the pipeline** 
 

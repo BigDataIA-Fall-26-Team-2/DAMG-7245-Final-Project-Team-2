@@ -31,6 +31,7 @@
       <google-codelab-step label="Overview" duration="0">
         <p>Owner: Shravya</p>
 <p>Links: <a href="https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2" target="_blank">Repository</a>, <a href="https://app.readtheloans.me/" target="_blank">Live app</a>, <a href="https://bigdataia-fall-26-team-2.github.io/DAMG-7245-Final-Project-Team-2/read-the-loans-final/" target="_blank">Published Codelab</a>, <a href="https://bigdataia-fall-26-team-2.github.io/DAMG-7245-Final-Project-Team-2/read-the-loans/" target="_blank">Proposal Codelab</a>.</p>
+<p><a href="https://northeastern-my.sharepoint.com/:v:/g/personal/nandavarapu_s_northeastern_edu/IQD4VB_eeZY7SaMj_JGvxRGUARJzSWIlQOvqHslWuln16v0?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=VEcxAO" target="_blank">Final demo video</a> (Northeastern sign-in required).</p>
 <table>
 <tr><td colspan="1" rowspan="1"><p>Member</p>
 </td><td colspan="1" rowspan="1"><p>Responsibility</p>
@@ -452,6 +453,26 @@
       <google-codelab-step label="Run It Yourself" duration="0">
         <p>Owner: Guna (pipeline), Lokesh (app), Shravya (evaluation)</p>
 <p>For the app walkthrough, open the live application with a course account. For an operator-managed installation, follow the EC2 runbook for Docker Compose, the evidence snapshot and server-side Clerk settings. Run docker compose config --quiet before starting services, then confirm the API health response. Use a private configuration for runtime secrets and a persistent volume for memo data.</p>
+<h2 is-upgraded>TA demo accounts</h2>
+<p>Open the <a href="https://app.readtheloans.me/" target="_blank">live app</a> and select <strong>Sign in</strong>. Use email and password with the account for the role you want to test. Request the demo passwords through the private course submission channel.</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Role</p>
+</td><td colspan="1" rowspan="1"><p>Sign-in email</p>
+</td><td colspan="1" rowspan="1"><p>What to test</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Analyst</p>
+</td><td colspan="1" rowspan="1"><p><code>nandavarapu.s+analyst@northeastern.edu</code></p>
+</td><td colspan="1" rowspan="1"><p>Explore trust evidence and submit a credit memo for review.</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Reviewer</p>
+</td><td colspan="1" rowspan="1"><p><code>nandavarapu.s+reviewer@northeastern.edu</code></p>
+</td><td colspan="1" rowspan="1"><p>Open an assigned memo, review evidence, and approve or request changes.</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Viewer</p>
+</td><td colspan="1" rowspan="1"><p><code>nandavarapu.s+viewer@northeastern.edu</code></p>
+</td><td colspan="1" rowspan="1"><p>Browse trust evidence and read approved memos.</p>
+</td></tr>
+</table>
 <p><strong>Run the pipeline</strong></p>
 <p><strong>1. Get the code and the environment</strong> (conda, from the repository&#39;s environment.yml):</p>
 <p>git clone <a href="https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2.git" target="_blank">https://github.com/BigDataIA-Fall-26-Team-2/DAMG-7245-Final-Project-Team-2.git</a></p>
