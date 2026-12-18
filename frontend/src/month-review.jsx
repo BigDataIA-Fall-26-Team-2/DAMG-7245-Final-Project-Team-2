@@ -72,6 +72,8 @@ export function SnapshotDetails({ payload }) {
       <dl>
         <div><dt>Evidence uploaded</dt><dd>{timestamp(payload.published_at)}</dd></div>
         <div><dt>Validated</dt><dd>{timestamp(payload.freshness.checked_at)}</dd></div>
+        {payload.freshness.sec_confirmed_at &&
+          <div><dt>Checked against SEC</dt><dd>{timestamp(payload.freshness.sec_confirmed_at)}</dd></div>}
         <div><dt>Loaded by API</dt><dd>{timestamp(payload.loaded_at)}</dd></div>
       </dl>
     </div>

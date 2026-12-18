@@ -2,6 +2,7 @@
 import json
 import os
 import re
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -14,6 +15,21 @@ router = APIRouter(prefix="/filings")
 def watch_dir():
     directory = os.getenv("RTL_EDGAR_WATCH_DIR")
     return Path(directory) if directory else None
+
+
+def confirmed_at():
+    """When the EDGAR watcher last found nothing on SEC missing from the published evidence, or None.
+
+    None while the watcher is off, while a new publication waits for this API to reload it (reload-api marker),
+    or when watch.json has no readable time. A missing or damaged file never fails a request."""
+    directory = watch_dir()
+    if directory is None or not (directory / "enabled").is_file() or (directory / "reload-api").exists():
+        return None
+    try:
+        value = datetime.fromisoformat(json.loads((directory / "watch.json").read_text())["confirmed_at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return value if value.tzinfo else None
 
 
 @router.get("/updates")

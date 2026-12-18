@@ -30,17 +30,29 @@ def test_baseline_delta_and_retry(tmp_path, monkeypatch):
     results = iter([0, 1, 0])
     monkeypatch.setattr(filing_watch.run, "main", lambda args: next(results))
 
+    def times():
+        state = json.loads(path.read_text())
+        return state.get("confirmed_at"), state["checked_at"]
+
     assert filing_watch.main() == 0
     path = tmp_path / "watch.json"
     assert '"events": []' in path.read_text()
+    confirmed, checked = times()
+    assert confirmed == checked
     (tmp_path / "reload-api").unlink()
     assert filing_watch.main() == 0
     assert not (tmp_path / "reload-api").exists()
+    confirmed, checked = times()
+    assert confirmed == checked
     feed += [amendment, other]
     assert filing_watch.main() == 0
     assert not (tmp_path / "reload-api").exists()
+    # A failed publication must not count as a confirmed check.
+    assert times()[0] == confirmed
     assert filing_watch.main() == 0
     assert (tmp_path / "reload-api").exists()
+    confirmed, checked = times()
+    assert confirmed == checked
     assert path.read_text().count('"form": "10-D/A"') == 1
     assert "8-K" not in path.read_text()
 
@@ -95,7 +107,8 @@ def test_partial_scan_processes_new_filings_and_retries_without_partial_publicat
     monkeypatch.setattr(filing_watch.run, "main", daily)
     assert filing_watch.main() == 0
     assert calls == [["daily"]]
-    assert json.loads(path.read_text())["pending"]
+    state = json.loads(path.read_text())
+    assert state["pending"] and "confirmed_at" not in state
     assert not (tmp_path / "reload-api").exists()
     # On retry the full daily validation succeeds despite the earlier scan failure.
     assert filing_watch.main() == 0
@@ -103,8 +116,13 @@ def test_partial_scan_processes_new_filings_and_retries_without_partial_publicat
     state = json.loads(path.read_text())
     assert not state["pending"] and len(state["events"]) == 1
     assert state["seen"]["11"] == [] and state["errors"] == ["11: SEC timeout"]
+    # The successful daily run rechecked every trust, so this cycle counts as confirmed.
+    assert state["confirmed_at"] == state["checked_at"]
+    confirmed = state["confirmed_at"]
     assert filing_watch.main() == 0
     assert calls == [["daily"], ["daily"]]
+    # A scan with a failed trust and no daily run leaves the last confirmed check unchanged.
+    assert json.loads(path.read_text())["confirmed_at"] == confirmed
 
 def test_alerts_on_third_failed_cycle_once_and_rearms_after_recovery(tmp_path, monkeypatch):
     monkeypatch.setenv("RTL_EDGAR_WATCH_DIR", str(tmp_path))
@@ -123,9 +141,11 @@ def test_alerts_on_third_failed_cycle_once_and_rearms_after_recovery(tmp_path, m
 
     monkeypatch.setattr(filing_watch.edgar, "submissions", scan)
     assert [filing_watch.main() for _ in range(4)] == [0, 0, 1, 0]
-    assert json.loads(path.read_text())["consecutive_failures"] == 4
+    state = json.loads(path.read_text())
+    assert state["consecutive_failures"] == 4 and "confirmed_at" not in state
     healthy = True
     assert filing_watch.main() == 0
-    assert json.loads(path.read_text())["consecutive_failures"] == 0
+    state = json.loads(path.read_text())
+    assert state["consecutive_failures"] == 0 and state["confirmed_at"] == state["checked_at"]
     healthy = False
     assert [filing_watch.main() for _ in range(3)] == [0, 0, 1]

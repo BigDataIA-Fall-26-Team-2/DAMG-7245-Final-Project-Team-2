@@ -193,3 +193,8 @@ and disable both the EDGAR path and timer. The rolling filing history is separat
 from the S3 evidence publication and remains in `edgar-watch/watch.json`. The
 watcher logs failures immediately and triggers its CloudWatch failure hook on
 the third consecutive failed check. A successful cycle resets the count.
+
+While the watcher is enabled, each clean check (every trust answered and nothing
+left to publish) also counts as the API's freshness check. Unchanged evidence then
+stays current without the daily run. The dashboard shows stale data when
+neither the pipeline nor the watcher has completed a clean check for 24 hours.
