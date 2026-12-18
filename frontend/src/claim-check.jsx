@@ -1,0 +1,131 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { monthLabel, names, readApi } from './evidence.js';
+
+// Advisory claim check for the Credit memo page (#73). It only shows verdicts: it never saves,
+// submits, approves or rejects the memo, and its results are not stored.
+
+const verdicts = {
+  supported: ['Supported', 'reconciled'],
+  contradicted: ['Contradicted', 'not_reconciled'],
+  ambiguous: ['Ambiguous', 'unverified_inputs'],
+  insufficient_evidence: ['Insufficient evidence', ''],
+};
+
+export function verdictBadge(claim) {
+  return claim.status === 'clarify' ? ['Needs clarification', 'unverified_inputs'] : verdicts[claim.verdict] ?? [claim.verdict, ''];
+}
+
+// "1 supported · 1 contradicted · 1 needs review": insufficient evidence and manual review count as
+// needs review; a clarifying question is counted on its own.
+export function claimSummary(claims) {
+  const counts = new Map();
+  for (const claim of claims) {
+    const key = claim.status === 'clarify' ? 'needs clarification'
+      : claim.verdict === 'insufficient_evidence' || claim.manual_review ? 'needs review' : claim.verdict;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return ['supported', 'contradicted', 'ambiguous', 'needs review', 'needs clarification']
+    .filter((key) => counts.has(key)).map((key) => counts.get(key) + ' ' + key).join(' · ');
+}
+
+// Copies text to the clipboard and nothing else: the memo is never edited.
+export async function copyText(text, clipboard = globalThis.navigator?.clipboard) {
+  try {
+    await clipboard.writeText(text);
+    return 'Copied';
+  } catch {
+    return 'Copy failed';
+  }
+}
+
+export function CopyButton({ text }) {
+  const [state, setState] = useState('');
+  async function copy() {
+    setState(await copyText(text));
+    setTimeout(() => setState(''), 2000);
+  }
+  return <>
+    <button type="button" className="secondary" onClick={copy}>Copy</button>
+    {state && <span role="status" className="muted"> {state}</span>}
+  </>;
+}
+
+export function evidenceLabel(id) {
+  const [period, measure] = id.split(':').slice(-2);
+  return (names[measure] ?? measure) + ' · ' + monthLabel(period);
+}
+
+export function useClaimCheck(getToken) {
+  const [state, setState] = useState({ busy: false, error: '', report: null, text: null });
+  const active = useRef(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function run(text, trust, period) {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setState((current) => ({ ...current, busy: true, error: '' }));
+    try {
+      const report = await readApi('/memo/check', controller.signal, getToken, { text, cik: trust.trust_id, period });
+      if (!controller.signal.aborted) setState({ busy: false, error: '', report, text });
+    } catch (failure) {
+      if (!controller.signal.aborted) setState((current) => ({ ...current, busy: false, error: failure.message }));
+    } finally {
+      active.current = null;
+    }
+  }
+  return [state, run];
+}
+
+// The API's limit (api/claims.py MAX_CHARS), counted the same way: after trimming. The memo itself can be
+// longer (20,000 characters); only checking is unavailable, and nothing is cut off (PR #78 review).
+export const MAX_CHECK_CHARS = 5000;
+
+export function CheckClaimsButton({ check, run, text, trust, period, disabled }) {
+  const length = text.trim().length;
+  const tooLong = length > MAX_CHECK_CHARS;
+  return <>
+    <button type="button" className="secondary" disabled={disabled || check.busy || !length || tooLong || !trust || !period}
+      onClick={() => run(text, trust, period)}>{check.busy ? 'Checking claims…' : 'Check claims'}</button>
+    {!trust && <span className="muted">Choose a trust on the Trust dashboard to check claims.</span>}
+    {tooLong && <span className="muted" role="status">Check claims works on up to {MAX_CHECK_CHARS.toLocaleString('en-US')} characters;
+      this memo has {length.toLocaleString('en-US')}. Shorten it to check it.</span>}
+  </>;
+}
+
+export function ClaimCheckCard({ check, currentText, openEvidence }) {
+  if (!check.busy && !check.error && !check.report) return null;
+  const { report } = check;
+  return <section className="card claim-check" aria-labelledby="claim-check-title">
+    <h2 id="claim-check-title">Claim check</h2>
+    <p className="muted">Advice only. The checker never changes or approves the memo. A reviewer approves memo claims.</p>
+    {check.busy && <p role="status">Checking the memo’s claims against the filing evidence…</p>}
+    {check.error && <p role="alert">{check.error}</p>}
+    {report && <ClaimResults report={report} stale={currentText !== check.text} openEvidence={openEvidence} />}
+  </section>;
+}
+
+export function ClaimResults({ report, stale, openEvidence }) {
+  return <div aria-live="polite">
+    {report.claims.length > 0 && <p><strong>{claimSummary(report.claims)}</strong></p>}
+    <p>Trust: {report.context.trust} (selected on the Trust dashboard)<br />
+      Month: from each sentence ({monthLabel(report.context.period)} if a sentence names no month)</p>
+    {stale && <p className="muted">The memo changed since this check. Check again to update the verdicts.</p>}
+    {report.mode === 'rules_only' && <p className="muted">Rules only: sentences the rules cannot read need manual review.</p>}
+    {report.not_checked > 0 && <p className="muted">{report.not_checked} sentence{report.not_checked === 1 ? '' : 's'} reached the model limit for one check and need manual review.</p>}
+    {!report.claims.length && <p>No sentences to check.</p>}
+    <ol className="memo-history">{report.claims.map((claim, index) => {
+      const [label, tone] = verdictBadge(claim);
+      return <li key={index}>
+        <p><q>{claim.sentence}</q> <span className={'badge ' + tone}>{label}</span></p>
+        <p className="muted">{claim.reason}</p>
+        {claim.clarifying_question && <p>Question: {claim.clarifying_question}</p>}
+        {claim.suggested_wording && <p>Suggested wording: {claim.suggested_wording} <CopyButton text={claim.suggested_wording} /></p>}
+        {claim.manual_review && <p className="muted">Needs manual review.</p>}
+        {claim.evidence_ids.length > 0 && <ul className="citation-list">{claim.evidence_ids.map((id) => <li key={id}>
+          <button className="figure" onClick={(event) => openEvidence(id, event.currentTarget)}>{evidenceLabel(id)}</button>
+        </li>)}</ul>}
+      </li>;
+    })}</ol>
+  </div>;
+}
