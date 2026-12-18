@@ -128,3 +128,28 @@ test('a memo over the check limit can still be saved', async () => {
   assert.equal(saveButton(long), saveButton(short), 'Save draft does not depend on the check limit');
   assert.match(long, new RegExp('>' + 'a'.repeat(5001) + '</textarea>'), 'the memo text is not cut off');
 });
+
+// PR #81 review: correct wording only from reconciled figures that match the claim's trust, month and measure.
+test('correct wording comes only from a matching reconciled figure', () => {
+  const july = 'run-1:1762278:2022-07:late_balance';
+  const insufficient = claim({ sentence: 'Late balance changed.', verdict: 'insufficient_evidence', evidence_ids: [july] });
+  const figure = (id, status) => ({ id, measure: id.split(':')[3], period: id.split(':')[2], value: '1000', unit: 'USD', status });
+  function render(citations, claims = [insufficient]) {
+    return renderToStaticMarkup(React.createElement(mod.ClaimCheckCard, {
+      check: { busy: false, error: '', report: report(claims), text: 'memo' }, currentText: 'memo', openEvidence: noOpen, citations }));
+  }
+  for (const status of ['held', 'not_reconciled', 'unverified_inputs', 'reported', undefined]) {
+    const html = render([figure(july, status)]);
+    assert.doesNotMatch(html, /claim-wordings/, `no correction for ${status}`);
+    assert.doesNotMatch(html, />Copy</, `no Copy button for ${status}`);
+  }
+  for (const other of ['run-1:9999999:2022-07:late_balance', 'run-1:1762278:2022-06:late_balance', 'run-1:1762278:2022-07:late_count']) {
+    assert.doesNotMatch(render([figure(other, 'reconciled')]), /claim-wordings/, `no correction for unrelated ${other}`);
+  }
+  // A claim the checker tied to no figure gets guidance only.
+  assert.doesNotMatch(render([figure(july, 'reconciled')], [{ ...insufficient, evidence_ids: [] }]), /claim-wordings/);
+  // Control: the matching reconciled figure (minted in another snapshot) is offered, with a Copy button.
+  const html = render([figure('run-0:1762278:2022-07:late_balance', 'reconciled')]);
+  assert.match(html, /In July 2022, loans more than 30 days late owed \$1,000\.00\./);
+  assert.equal((html.match(/>Copy</g) ?? []).length, 1);
+});

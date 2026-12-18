@@ -40,9 +40,52 @@ test('a notification splits into the memo title and what happened', () => {
 import { citationSentence } from '../src/memo-helpers.js';
 
 test('an attached figure becomes a sentence with its month and exact value', () => {
-  assert.equal(citationSentence({ measure: 'late_balance', period: '2022-07', value: '14018770.88', unit: 'USD' }),
+  assert.equal(citationSentence({ measure: 'late_balance', period: '2022-07', value: '14018770.88', unit: 'USD', status: 'reconciled' }),
     'In July 2022, loans more than 30 days late owed $14,018,770.88.');
-  assert.equal(citationSentence({ measure: 'late_count', period: '2022-06', value: '1331', unit: 'loans' }),
+  assert.equal(citationSentence({ measure: 'late_count', period: '2022-06', value: '1331', unit: 'loans', status: 'reconciled' }),
     'In June 2022, 1,331 loans were more than 30 days late.');
-  assert.equal(citationSentence({ measure: 'late_count', period: '2022-06', value: null, unit: 'loans' }), null);
+  assert.equal(citationSentence({ measure: 'late_count', period: '2022-06', value: null, unit: 'loans', status: 'reconciled' }), null);
+});
+
+import { correctionsFor, mergeServerMemo } from '../src/memo-helpers.js';
+
+test('only a reconciled figure becomes a sentence', () => {
+  const base = { measure: 'late_balance', period: '2022-07', value: '1000', unit: 'USD' };
+  for (const status of ['held', 'not_reconciled', 'unverified_inputs', 'reported', undefined]) {
+    assert.equal(citationSentence({ ...base, status }), null, String(status));
+  }
+  assert.equal(citationSentence({ ...base, status: 'reconciled' }), 'In July 2022, loans more than 30 days late owed $1,000.00.');
+});
+
+test('a correction needs the same trust, month and measure as the claim', () => {
+  const claim = { evidence_ids: ['s2:1762278:2022-07:late_balance'] };
+  const fig = (id, status = 'reconciled') => ({ id, measure: id.split(':')[3], period: id.split(':')[2], value: '5', unit: 'USD', status });
+  assert.deepEqual(correctionsFor(claim, [fig('s1:1762278:2022-07:late_balance')]), ['In July 2022, loans more than 30 days late owed $5.00.']);
+  assert.deepEqual(correctionsFor(claim, [fig('s1:1111111:2022-07:late_balance')]), []);
+  assert.deepEqual(correctionsFor(claim, [fig('s1:1762278:2022-06:late_balance')]), []);
+  assert.deepEqual(correctionsFor(claim, [fig('s1:1762278:2022-07:late_count')]), []);
+  assert.deepEqual(correctionsFor(claim, [fig('s1:1762278:2022-07:late_balance', 'held')]), []);
+  assert.deepEqual(correctionsFor({ evidence_ids: [] }, [fig('s1:1762278:2022-07:late_balance')]), []);
+});
+
+test('reopening the open memo shows each new comment exactly once, same revision and version', () => {
+  const open = { id: 'A', version: 3, revision: 2, history: [{ role: 'Analyst', action: 'submit', note: '' }] };
+  const comment = (note) => ({ role: 'Reviewer', action: 'comment', note, revision: 2 });
+  const first = { ...open, history: [...open.history, comment('Name the month')] };
+  let shown = mergeServerMemo(open, first);
+  assert.deepEqual(reviewerComments(shown.history).map((e) => e.note), ['Name the month']);
+  shown = mergeServerMemo(shown, first); // the same notification opened twice
+  assert.equal(reviewerComments(shown.history).length, 1);
+  const second = { ...first, history: [...first.history, comment('Attach the share')] };
+  shown = mergeServerMemo(shown, second);
+  assert.deepEqual(reviewerComments(shown.history).map((e) => e.note), ['Attach the share', 'Name the month']);
+  assert.equal(shown.history.filter((e) => e.action === 'comment').length, 2);
+  // An older copy never replaces newer work on screen; another memo always replaces it.
+  assert.equal(mergeServerMemo({ ...open, version: 5 }, first).version, 5);
+  assert.equal(mergeServerMemo(open, { id: 'B', version: 1, history: [] }).id, 'B');
+});
+
+test('a figure resolved by its pinned evidence ID shows its calculation under any selected trust', () => {
+  const pinnedRow = { evidence_id: 'run-0:1762278:2022-07:late_count', measure: 'late_count', unit: 'loans', calculated_value: '1335', reported_value: '1335' };
+  assert.deepEqual(citationCalculation(pinnedRow), ['Count of loans more than 30 days late that are still in the pool', 'Loan file 1,335 · Servicer report 1,335']);
 });

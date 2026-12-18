@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { monthLabel, names, readApi } from './evidence.js';
-import { citationSentence } from './memo-helpers.js';
+import { correctionsFor } from './memo-helpers.js';
 
 // Advisory claim check for the Credit memo page (#73). It only shows verdicts: it never saves,
 // submits, approves or rejects the memo, and its results are not stored.
@@ -107,7 +107,6 @@ export function ClaimCheckCard({ check, currentText, openEvidence, citations = [
 }
 
 export function ClaimResults({ report, stale, openEvidence, citations = [] }) {
-  const wordings = citations.map(citationSentence).filter(Boolean).slice(0, 3);
   return <div aria-live="polite">
     {report.claims.length > 0 && <p><strong>{claimSummary(report.claims)}</strong></p>}
     <p>Trust: {report.context.trust} (selected on the Trust dashboard)<br />
@@ -118,6 +117,7 @@ export function ClaimResults({ report, stale, openEvidence, citations = [] }) {
     {!report.claims.length && <p>No sentences to check.</p>}
     <ol className="memo-history">{report.claims.map((claim, index) => {
       const [label, tone] = verdictBadge(claim);
+      const wordings = correctionsFor(claim, citations);
       return <li key={index}>
         <p><q>{claim.sentence}</q> <span className={'badge ' + tone}>{label}</span></p>
         <p className="muted">{claim.reason}</p>
@@ -125,7 +125,7 @@ export function ClaimResults({ report, stale, openEvidence, citations = [] }) {
         {claim.suggested_wording && <p>Suggested wording: {claim.suggested_wording} <CopyButton text={claim.suggested_wording} /></p>}
         {claim.verdict === 'insufficient_evidence' && claim.status !== 'clarify' && !claim.suggested_wording && <>
           <p className="claim-fix">How to fix: name a month and a figure that this trust has checked evidence for, or attach that figure and reword the sentence to match it.</p>
-          {wordings.length > 0 && <div className="claim-wordings"><p>Correct wording from your attached evidence:</p>
+          {wordings.length > 0 && <div className="claim-wordings"><p>Correct wording from matching reconciled evidence:</p>
             <ul>{wordings.map((text) => <li key={text}>{text} <CopyButton text={text} /></li>)}</ul></div>}
         </>}
         {claim.manual_review && <p className="muted">Needs manual review.</p>}

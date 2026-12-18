@@ -109,7 +109,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
               setSelection(null);
               setPage('dashboard');
             }}
-            onOpen={(item) => { setMemoTarget(item); setPage('memo'); }} />}
+            onOpen={(item) => { setMemoTarget({ ...item, openedAt: Date.now() }); setPage('memo'); }} />}
           <AccountMenu account={account} onNavigate={setPage} signOut={signOut} />
         </div>
 
@@ -166,10 +166,16 @@ function MemoPage({ account, measures, openEvidence, getToken, target, trust, pe
   const [memos, setMemos] = useState([]);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
-  const request = useApi(getToken && selected ? (selected === 'legacy' ? '/memo' : '/memo/items/' + selected) : null, getToken);
+  // Every notification open reloads the memo, even the one already open with the same revision (a reviewer
+  // comment changes only its history). The last loaded copy stays on screen meanwhile, so unsaved edits survive.
+  const [reload, setReload] = useState(0);
+  const request = useApi(getToken && selected ? (selected === 'legacy' ? '/memo' : '/memo/items/' + selected) : null, getToken, reload);
+  const [loaded, setLoaded] = useState(null);
+  useEffect(() => { if (request?.data) setLoaded({ id: selected, data: request.data }); }, [request?.data, selected]);
+  const memoData = request?.data ?? (loaded?.id === selected ? loaded.data : null);
   const legacy = useApi(getToken ? '/memo' : null, getToken);
   const directory = useApi(getToken ? '/memo/reviewers' : null, getToken);
-  useEffect(() => { if (target) select(target.memo_id); }, [target]);
+  useEffect(() => { if (target) { select(target.memo_id); setReload((count) => count + 1); } }, [target]);
   useEffect(() => {
     if (!getToken) return;
     const controller = new AbortController();
@@ -195,10 +201,12 @@ function MemoPage({ account, measures, openEvidence, getToken, target, trust, pe
         finally { setCreating(false); }
       }}>New memo</button>}
     </div>
-    {(error || request?.error || directory?.error) && <p role="alert">{error || request?.error?.message || directory?.error?.message}</p>}
-    {selected && !request && <p role="status">Loading credit memo…</p>}
-    {request?.data && <MemoWorkspace key={selected} account={selected === 'legacy' ? { ...account, roleId: 'viewer' } : account} measures={measures}
-      openEvidence={openEvidence} initialMemo={request.data} getToken={getToken} reviewers={directory?.data ?? []} trust={trust} period={period}
+    {(error || directory?.error) && <p role="alert">{error || directory?.error?.message}</p>}
+    {request?.error && <p role="alert">Could not load the memo: {request.error.message}{' '}
+      <button type="button" className="secondary" onClick={() => setReload((count) => count + 1)}>Retry</button></p>}
+    {selected && !memoData && !request?.error && <p role="status">Loading credit memo…</p>}
+    {memoData && <MemoWorkspace key={selected} account={selected === 'legacy' ? { ...account, roleId: 'viewer' } : account} measures={measures}
+      openEvidence={openEvidence} initialMemo={memoData} getToken={getToken} reviewers={directory?.data ?? []} trust={trust} period={period}
       requestedRevision={target?.memo_id === selected ? target.revision : undefined}
       onUpdate={memo => setMemos(items => items.map(item => item.id === memo.id ? memo : item))} />}
   </>;

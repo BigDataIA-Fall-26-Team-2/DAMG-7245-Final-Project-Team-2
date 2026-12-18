@@ -46,6 +46,30 @@ const sentences = {
 };
 export function citationSentence(citation) {
   const sentence = sentences[citation.measure];
-  if (!sentence || citation.value == null || !citation.period) return null;
+  // Only a reconciled figure may be stated as fact (PR #81 review): held, not reconciled, unverified,
+  // reported-only or unknown-status figures never become a sentence.
+  if (!sentence || citation.status !== 'reconciled' || citation.value == null || !citation.period) return null;
   return 'In ' + monthLabel(citation.period) + ', ' + sentence(formatValue(citation.value, citation.unit));
+}
+
+// "<snapshot>:<cik>:<period>:<measure>" -> "<cik>:<period>:<measure>": the same trust, month and measure,
+// whichever snapshot the ID was minted in.
+function figureKey(id) {
+  return (id ?? '').split(':').slice(-3).join(':');
+}
+
+// Corrections for one claim: reconciled attached figures whose trust, month and measure match a figure the
+// checker tied to that claim. When the checker tied none, nothing is offered (guidance only).
+export function correctionsFor(claim, citations) {
+  const keys = new Set((claim.evidence_ids ?? []).map(figureKey));
+  if (!keys.size) return [];
+  return citations.filter((item) => keys.has(figureKey(item.id))).map(citationSentence).filter(Boolean);
+}
+
+// The memo to show after the server sends a fresh copy of the open memo: the server's copy, whose history
+// already holds every comment once. A copy older than what is on screen (lower version) is ignored.
+export function mergeServerMemo(current, incoming) {
+  if (!current || current.id !== incoming.id) return incoming;
+  if ((incoming.version ?? 0) < (current.version ?? 0)) return current;
+  return incoming;
 }

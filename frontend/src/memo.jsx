@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { formatValue, monthLabel, names, readApi, saveDownload, statuses } from './evidence.js';
 import { emptyMemo, memoKey, moveMemo, saveDraft } from './memo-state.js';
 import { CheckClaimsButton, ClaimCheckCard, useClaimCheck } from './claim-check.jsx';
-import { citationCalculation, reviewerComments } from './memo-helpers.js';
+import { citationCalculation, mergeServerMemo, reviewerComments } from './memo-helpers.js';
 import { ReviewerPicker } from './reviewer-picker.jsx';
 
 const labels = { draft: 'Draft', submitted: 'Awaiting review', returned: 'Changes requested', approved: 'Approved', withdrawn: 'Withdrawn' };
@@ -14,6 +14,9 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
     catch { return emptyMemo; }
   });
   const [draft, setDraft] = useState(() => ({ title: memo.title, text: memo.text, citations: memo.citations }));
+  // A reloaded copy from the server (opened from a notification) replaces the memo record and its history.
+  // The draft, reviewer choices and note are separate state, so unsaved edits stay as they are.
+  useEffect(() => { if (initialMemo) setMemo((current) => mergeServerMemo(current, initialMemo)); }, [initialMemo]);
   const [assigned, setAssigned] = useState(initialMemo?.reviewers ?? []);
   const [approvalRule, setApprovalRule] = useState(initialMemo?.approval_rule ?? 'all');
   const [invite, setInvite] = useState('');
@@ -34,6 +37,24 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
   const checkText = analyst ? draft.text : memo.text;
   const checkButton = <CheckClaimsButton check={claimCheck} run={runClaimCheck} text={checkText} trust={trust} period={period} disabled={busy} />;
   const comments = reviewerComments(memo.history);
+  // Each attached figure's calculation comes from its own pinned evidence record, not from the trust that
+  // happens to be selected on the dashboard (PR #81 review). Records not in the loaded measures are fetched.
+  const [pinned, setPinned] = useState({});
+  const citationIds = citations.map((item) => item.id).join('|');
+  useEffect(() => {
+    const missing = citations.map((item) => item.id)
+      .filter((id) => !(measures ?? []).some((row) => row.evidence_id === id) && !(id in pinned));
+    if (!missing.length) return;
+    const controller = new AbortController();
+    for (const id of missing) {
+      readApi('/evidence/' + encodeURIComponent(id), controller.signal, getToken)
+        .then((row) => setPinned((current) => ({ ...current, [id]: row })))
+        .catch(() => { if (!controller.signal.aborted) setPinned((current) => ({ ...current, [id]: null })); });
+    }
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [citationIds, measures, getToken]);
+  const evidenceRow = (id) => (measures ?? []).find((row) => row.evidence_id === id) ?? pinned[id];
   const available = (measures ?? []).filter((row) => !citations.some((item) => item.id === row.evidence_id));
 
   function persist(next) {
@@ -198,8 +219,8 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
           <div>
             <button className="figure" onClick={(event) => openEvidence(item.id, event.currentTarget)}>{item.label ?? names[item.measure]} · {item.amount ?? formatValue(item.value, item.unit)}</button>
             <small>{monthLabel(item.period)} · {statuses[item.status]}</small>
-            {citationCalculation((measures ?? []).find((row) => row.evidence_id === item.id)).map((line) =>
-              <small key={line} className="citation-calc">{line}</small>)}
+            {evidenceRow(item.id) === null ? <small className="citation-calc">Calculation unavailable for this figure.</small>
+              : citationCalculation(evidenceRow(item.id)).map((line) => <small key={line} className="citation-calc">{line}</small>)}
           </div>
           {analyst && !(memo.id && submitted) && <button className="secondary" disabled={busy} aria-label={'Remove ' + (item.label ?? names[item.measure]) + ' for ' + monthLabel(item.period)}
             onClick={() => setDraft({ ...draft, citations: citations.filter((citation) => citation.id !== item.id) })}>Remove</button>}
