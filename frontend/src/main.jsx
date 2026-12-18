@@ -129,6 +129,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         {page === 'ask' ? <AskData freshness={freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
           claimReport={claimReport} askRequest={askRequest} /> :
         page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
+          trusts={trusts} onUseTrust={(id, month) => { setTrustId(id); setPeriod(month); setSelection(null); }}
           onClaimReport={rememberClaimReport} onAsk={askAbout}
           target={memoTarget} getToken={getToken} /> :
         page === 'files' && canDownloadFiles ? <SecFiles getToken={getToken} /> :
@@ -175,7 +176,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   );
 }
 
-function MemoPage({ account, measures, openEvidence, getToken, target, trust, period, onClaimReport, onAsk }) {
+function MemoPage({ account, measures, openEvidence, getToken, target, trust, period, trusts, onUseTrust, onClaimReport, onAsk }) {
   const [selected, select] = useState(target?.memo_id || '');
   const [memos, setMemos] = useState([]);
   const [error, setError] = useState('');
@@ -198,7 +199,7 @@ function MemoPage({ account, measures, openEvidence, getToken, target, trust, pe
     return () => controller.abort();
   }, [getToken, selected]);
   if (!getToken) return <MemoWorkspace account={account} measures={measures} openEvidence={openEvidence} trust={trust} period={period}
-    onClaimReport={onClaimReport} onAsk={onAsk} />;
+    trusts={trusts} onUseTrust={onUseTrust} onClaimReport={onClaimReport} onAsk={onAsk} />;
   return <>
     <div className="memo-selector">
       <label>Memo<select value={selected} onChange={event => select(event.target.value)}>
@@ -222,7 +223,7 @@ function MemoPage({ account, measures, openEvidence, getToken, target, trust, pe
     {selected && !memoData && !request?.error && <p role="status">Loading credit memo…</p>}
     {memoData && <MemoWorkspace key={selected} account={selected === 'legacy' ? { ...account, roleId: 'viewer' } : account} measures={measures}
       openEvidence={openEvidence} initialMemo={memoData} getToken={getToken} reviewers={directory?.data ?? []} trust={trust} period={period}
-      onClaimReport={onClaimReport} onAsk={onAsk}
+      trusts={trusts} onUseTrust={onUseTrust} onClaimReport={onClaimReport} onAsk={onAsk}
       requestedRevision={target?.memo_id === selected ? target.revision : undefined}
       onUpdate={memo => setMemos(items => items.map(item => item.id === memo.id ? memo : item))} />}
   </>;

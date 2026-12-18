@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { formatValue, monthLabel, names, readApi, saveDownload, statuses } from './evidence.js';
-import { emptyMemo, memoKey, moveMemo, saveDraft } from './memo-state.js';
-import { CheckClaimsButton, ClaimCheckCard, useClaimCheck } from './claim-check.jsx';
+import { claimCheckTarget, emptyMemo, memoKey, moveMemo, saveDraft } from './memo-state.js';
+import { CheckClaimsButton, ClaimCheckCard, checkTarget, useClaimCheck } from './claim-check.jsx';
 import { citationCalculation, mergeServerMemo, reviewerComments } from './memo-helpers.js';
 import { ReviewerPicker } from './reviewer-picker.jsx';
 
 const labels = { draft: 'Draft', submitted: 'Awaiting review', returned: 'Changes requested', approved: 'Approved', withdrawn: 'Withdrawn' };
 
-export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision, trust, period, onClaimReport, onAsk }) {
+export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision, trust, period, trusts, onUseTrust, onClaimReport, onAsk }) {
   const [memo, setMemo] = useState(() => {
     if (initialMemo) return initialMemo;
     try { return JSON.parse(localStorage.getItem(memoKey)) ?? emptyMemo; }
@@ -35,7 +35,11 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
     ? memo.history.findLast(event => event.revision === requestedRevision) : null;
   const citations = analyst ? draft.citations : memo.citations;
   const checkText = analyst ? draft.text : memo.text;
-  const checkButton = <CheckClaimsButton check={claimCheck} run={runClaimCheck} text={checkText} trust={trust} period={period} disabled={busy} />;
+  // A memo with figures is checked against their trust, not whatever the Trust dashboard shows now.
+  const target = claimCheckTarget({ citations, trust, period, trusts });
+  const otherTrust = target?.basis === 'memo' && trust && trust.trust_id !== target.trust.trust_id;
+  const checkButton = <CheckClaimsButton check={claimCheck} run={runClaimCheck} text={checkText} trust={target?.trust}
+    period={target?.period} basis={target && { source: target.basis, mixed: target.mixed }} citations={citations} disabled={busy} />;
   const comments = reviewerComments(memo.history);
   // Each attached figure's calculation comes from its own pinned evidence record, not from the trust that
   // happens to be selected on the dashboard (PR #81 review). Records not in the loaded measures are fetched.
@@ -205,8 +209,13 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
       </section>
       <section className="card memo-evidence" aria-labelledby="memo-evidence">
         <h2 id="memo-evidence">Filing evidence</h2>
+        {analyst && !(memo.id && submitted) && otherTrust && <p className="muted" role="status">
+          The attached figures are from {target.trust.name}. The Trust dashboard shows {trust.name}.
+          {onUseTrust && <> <button type="button" className="secondary" disabled={busy}
+            onClick={() => onUseTrust(target.trust.trust_id, target.period)}>Use {target.trust.name}</button></>}
+        </p>}
         {analyst && !(memo.id && submitted) && <div className="memo-picker">
-          <label>Choose a figure from the selected trust<select disabled={busy} value={chosen} onChange={(event) => setChosen(event.target.value)}>
+          <label>Choose a figure from {trust?.name ?? 'the selected trust'}<select disabled={busy} value={chosen} onChange={(event) => setChosen(event.target.value)}>
             <option value="">{available.length ? 'Select a figure' : 'No additional figures available'}</option>
             {available.map((row) => <option key={row.evidence_id} value={row.evidence_id}>
               {monthLabel(row.period)} · {names[row.measure]}
@@ -227,7 +236,8 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
         </li>)}</ul>
       </section>
     </div>
-    <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} onAsk={onAsk} citations={citations} />
+    <ClaimCheckCard check={claimCheck} currentText={checkText} currentTarget={checkTarget(target?.trust, target?.period, citations)}
+      openEvidence={openEvidence} onAsk={onAsk} citations={citations} />
     {comments.length > 0 && <section className="card reviewer-comments" aria-labelledby="comments-title">
       <h2 id="comments-title">Reviewer comments</h2>
       <ol className="comment-list">{comments.map((event, index) => <li key={index}>

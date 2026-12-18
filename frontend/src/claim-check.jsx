@@ -57,12 +57,21 @@ export function evidenceLabel(id) {
   return (names[measure] ?? measure) + ' · ' + monthLabel(period);
 }
 
+// What a check ran against besides the text: the trust, the default month and the attached figures.
+// If any of them changes, the earlier result is out of date (PR #87 review).
+export function checkTarget(trust, period, citations = []) {
+  return JSON.stringify([trust?.trust_id ?? null, period ?? null, citations.map((item) => item.id).sort()]);
+}
+
 export function useClaimCheck(getToken, onReport) {
-  const [state, setState] = useState({ busy: false, error: '', report: null, text: null });
+  const [state, setState] = useState({ busy: false, error: '', report: null, text: null, basis: null, target: null });
   const active = useRef(null);
   useEffect(() => () => active.current?.abort(), []);
 
-  async function run(text, trust, period) {
+  // basis says where the trust came from: 'memo' (the attached figures) or 'dashboard' (the default).
+  // target is checkTarget() taken when the button was pressed, so a reply that arrives after the
+  // figures changed is still compared with what was actually checked.
+  async function run(text, trust, period, basis = { source: 'dashboard', mixed: false }, target = checkTarget(trust, period)) {
     if (active.current) return;
     const controller = new AbortController();
     active.current = controller;
@@ -70,7 +79,7 @@ export function useClaimCheck(getToken, onReport) {
     try {
       const report = await readApi('/memo/check', controller.signal, getToken, { text, cik: trust.trust_id, period });
       if (!controller.signal.aborted) {
-        setState({ busy: false, error: '', report, text });
+        setState({ busy: false, error: '', report, text, basis, target });
         onReport?.(report);
       }
     } catch (failure) {
@@ -86,36 +95,39 @@ export function useClaimCheck(getToken, onReport) {
 // longer (20,000 characters); only checking is unavailable, and nothing is cut off (PR #78 review).
 export const MAX_CHECK_CHARS = 5000;
 
-export function CheckClaimsButton({ check, run, text, trust, period, disabled }) {
+export function CheckClaimsButton({ check, run, text, trust, period, basis, citations = [], disabled }) {
   const length = text.trim().length;
   const tooLong = length > MAX_CHECK_CHARS;
   return <>
     <button type="button" className="secondary" disabled={disabled || check.busy || !length || tooLong || !trust || !period}
-      onClick={() => run(text, trust, period)}>{check.busy ? 'Checking claims…' : 'Check claims'}</button>
+      onClick={() => run(text, trust, period, basis, checkTarget(trust, period, citations))}>{check.busy ? 'Checking claims…' : 'Check claims'}</button>
     {!trust && <span className="muted">Choose a trust on the Trust dashboard to check claims.</span>}
     {tooLong && <span className="muted" role="status">Check claims works on up to {MAX_CHECK_CHARS.toLocaleString('en-US')} characters;
       this memo has {length.toLocaleString('en-US')}. Shorten it to check it.</span>}
   </>;
 }
 
-export function ClaimCheckCard({ check, currentText, openEvidence, onAsk, citations = [] }) {
+// currentTarget is checkTarget() for the memo as it is now; leave it out to compare the text only.
+export function ClaimCheckCard({ check, currentText, currentTarget, openEvidence, onAsk, citations = [] }) {
   if (!check.busy && !check.error && !check.report) return null;
   const { report } = check;
+  const stale = currentText !== check.text || (currentTarget !== undefined && currentTarget !== check.target);
   return <section className="card claim-check" aria-labelledby="claim-check-title">
     <h2 id="claim-check-title">Claim check</h2>
     <p className="muted">Advice only. The checker never changes or approves the memo. A reviewer approves memo claims.</p>
     {check.busy && <p role="status">Checking the memo’s claims against the filing evidence…</p>}
     {check.error && <p role="alert">{check.error}</p>}
-    {report && <ClaimResults report={report} stale={currentText !== check.text} openEvidence={openEvidence} onAsk={onAsk} citations={citations} />}
+    {report && <ClaimResults report={report} basis={check.basis} stale={stale} openEvidence={openEvidence} onAsk={onAsk} citations={citations} />}
   </section>;
 }
 
-export function ClaimResults({ report, stale, openEvidence, onAsk, citations = [] }) {
+export function ClaimResults({ report, basis, stale, openEvidence, onAsk, citations = [] }) {
   return <div aria-live="polite">
     {report.claims.length > 0 && <p><strong>{claimSummary(report.claims)}</strong></p>}
-    <p>Trust: {report.context.trust} (selected on the Trust dashboard)<br />
+    <p>Trust: {report.context.trust} ({basis?.source === 'memo' ? 'from the memo’s attached figures' : 'selected on the Trust dashboard'})<br />
       Month: from each sentence ({monthLabel(report.context.period)} if a sentence names no month)</p>
-    {stale && <p className="muted">The memo changed since this check. Check again to update the verdicts.</p>}
+    {basis?.mixed && <p className="muted">Some attached figures are from another trust. Every sentence was checked against {report.context.trust}.</p>}
+    {stale && <p role="status"><strong>Out of date:</strong> the memo text, its attached figures, the trust or the month changed since this check. Check again to update the verdicts.</p>}
     {report.mode === 'rules_only' && <p className="muted">Rules only: sentences the rules cannot read need manual review.</p>}
     {report.not_checked > 0 && <p className="muted">{report.not_checked} sentence{report.not_checked === 1 ? '' : 's'} reached the model limit for one check and need manual review.</p>}
     {!report.claims.length && <p>No sentences to check.</p>}
