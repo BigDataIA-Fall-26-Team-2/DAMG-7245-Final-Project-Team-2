@@ -32,6 +32,7 @@ Open `/docs` for Swagger UI or `/openapi.json` for the schema:
 2. `GET /trusts/1762278/measures?period=2022-07` returns shared records for that trust-month.
 3. `GET /evidence/1762278:2022-07:late_share` retrieves the same record by its shared identity.
 4. `GET /health` reports the loaded snapshot ID and freshness.
+5. `POST /memo/check` checks memo text claim by claim (#73); see [Memo claim check](#memo-claim-check).
 
 All original record fields remain intact: `cik`, `report_month`, `measure`, `computed_value`, `reported_value`, definitions, formulas, versions, filing URLs, inputs, diagnostics, reasons and denominator metadata. Decimal numbers are serialized as strings. Measures remain `late_count`, `late_balance`, and `late_share`; the API does not introduce another share calculation. `denominator_basis`, `report_share_basis`, `denominator_source`, `denominator_amount`, `pool_check`, and `pool_difference` describe the pipeline's actual basis, including a held pool check.
 
@@ -40,6 +41,15 @@ The response adds `evidence_id` (`cik:report_month:measure`), `data_origin="lant
 Freshness uses the pipeline's `checked_at`, **not an invented upload/publication time**. More than 24 hours since that check is stale. It describes the loaded snapshot, not the age of the underlying collection month. IDs identify trust-month-measure and remain stable across runs; `snapshot_id`, `run_id` and `rules_version` identify the loaded revision.
 
 This replaces the original unmerged fixture API contract: clients must migrate `trust_id` to `cik`, `period` to `report_month`, `calculated_value` to `computed_value`, and old share aliases to `late_share`. Old fixture IDs return 404. No legacy fixture records are mixed into production results.
+
+## Memo claim check
+
+`POST /memo/check` takes `{"text", "cik", "period"}`: the memo text and the trust and month selected on the dashboard. It splits the text into sentences and runs `agent.check.check_claim` on each one against the loaded snapshot. Each claim returns `sentence`, `status` (`checked` or `clarify`), `verdict`, `reason`, `source` (`rules`, `llm` or `none`), `suggested_wording`, `clarifying_question`, `manual_review` and `evidence_ids`. The IDs are dashboard IDs (`snapshot_id:cik:month:measure`, with `late_share` as `late_share_report_basis_pct`), so `GET /dashboard/evidence/{id}` opens them. The response also has `snapshot_id`, `checked_at`, `context` (short trust name and month), `mode` and `not_checked`.
+
+- **Advice only.** The check never reads or writes the memo store and cannot save, submit, approve or reject a memo.
+- **Roles.** Analysts and reviewers; viewers get 403. With Clerk configured, a signed-out request gets 401.
+- **Rules only.** In local demo mode (`RTL_AUTH_MODE=local`, no Clerk settings) or without `ANTHROPIC_API_KEY`, the model is never called; sentences the rules cannot read come back as insufficient evidence for manual review (`mode: "rules_only"`).
+- **Limits.** At most 5,000 characters and 30 sentences (422 beyond either). At most 3 sentences per check go to the model, each with the per-claim budget (3 calls, 8k input / 1k output tokens, 30 s); later ones are counted in `not_checked` and need manual review. One check runs at a time; another gets 429 with `Retry-After: 1`. Model calls are logged to `logs/model_calls.jsonl` without the memo text.
 
 ## Validation
 

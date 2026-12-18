@@ -54,6 +54,10 @@ Report previews use `RTL_SEC_ARCHIVE_DIR` (default `data/raw`) or the configured
 
 Cell highlighting is a viewer convenience, separate from the pipeline's reconciliation status. Unsupported report layouts still display the full filing and explain that highlighting is unavailable.
 
+### Check claims on the Credit memo
+
+Analysts (next to **Save draft**) and reviewers (under the memo text) can select **Check claims**. It sends the memo text and the trust and month selected on the Trust dashboard to `POST /memo/check` (see [the Evidence API guide](../docs/evidence_api.md#memo-claim-check)). The **Claim check** card lists each sentence with its verdict, reason, any suggested wording or clarifying question, and buttons that open the cited evidence in the evidence panel. Results are advice only: they are not saved and do not change, approve or reject the memo. Editing the memo marks them out of date. In the local walkthrough (`RTL_AUTH_MODE=local`) the check uses the rules only and never calls the model.
+
 ### Ask the Data
 
 Sign in with an assigned Clerk role and open **Ask the Data**. Set `ANTHROPIC_API_KEY` on FastAPI to enable live queries. A missing key returns a visible limitation. The server uses Shravya’s guarded SQL workflow and builds the read-only query store from the same Lantern publication as the dashboard. The workspace shows query rows, source references, definitions and the SQL that ran. Each submission is independent and keeps the existing per-question model budget.
