@@ -217,7 +217,7 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .memo-notifications{position:relative}
 .memo-notifications summary{display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none;padding:6px 10px;border:1px solid currentColor;border-radius:8px;font-size:.875rem}
 .memo-notifications summary::-webkit-details-marker{display:none}
-.memo-unread{display:inline-grid;place-items:center;min-width:1.25rem;padding:0 4px;border-radius:999px;background:#d9eee6;color:#164d3c;font-size:.75rem;font-weight:700}
+.memo-unread{display:inline-grid;place-items:center;min-width:1.25rem;padding:0 4px;border-radius:999px;background:#b42318;color:#fff;font-size:.75rem;font-weight:700}
 .memo-inbox{position:absolute;right:0;top:calc(100% + 8px);z-index:10;width:min(380px,92vw);max-height:70vh;overflow:auto;padding:0;color:#172437;box-shadow:0 12px 32px rgba(15,25,40,.18)}
 .memo-editor fieldset{margin:12px 0}
 .memo-editor input[type="checkbox"]{width:auto;margin-right:8px}
@@ -299,10 +299,9 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .memo-history li p{margin:.35em 0 0;font-weight:400}
 .badge.insufficient{background:#fde7e7;color:#a21c1c}
 .claim-fix{color:#a21c1c;font-size:.88rem}
-.comment-list{list-style:none;margin:0;padding:0}
-.comment-list li{padding:10px 0;border-top:1px solid #e3e9f1}
-.comment-list li:first-child{border-top:0}
-.comment-meta{margin:0 0 4px;font-size:.9rem}
+.comment-list{display:grid;gap:12px;justify-items:start;list-style:none;margin:0;padding:0}
+.comment-bubble{width:fit-content;max-width:min(100%,42rem);min-width:0;padding:12px 16px;background:#f2f6fb;border:1px solid #d6dfeb;border-radius:4px 14px 14px 14px;overflow-wrap:anywhere}
+.comment-meta{margin:0 0 6px;font-size:.85rem}
 .comment-list .memo-text{margin:0}
 [data-theme="dark"] .reviewer-options{background:#1a2839;border-color:#3b4e66}
 [data-theme="dark"] :is(.reviewer-options li[aria-selected="true"],.reviewer-options li:hover){background:#293a4e}
@@ -311,7 +310,7 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 [data-theme="dark"] .citation-calc{color:#abbcd0}
 [data-theme="dark"] .badge.insufficient{background:#4a1f24;color:#ffb4b4}
 [data-theme="dark"] .claim-fix{color:#ffb4b4}
-[data-theme="dark"] .comment-list li{border-color:#3b4e66}
+[data-theme="dark"] .comment-bubble{background:#22344a;border-color:#3b4e66}
 
 /* Typed text stays regular weight inside bold labels */
 .memo-editor :is(input,textarea,select),.memo-picker select,.memo-review textarea,.memo-selector select{font-weight:400}
@@ -328,3 +327,8 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .badge{white-space:nowrap;line-height:1.3}
 .memo-header-tools{display:grid;justify-items:end;gap:6px}
 .memo-header-tools .muted{text-align:right}
+
+.memo-review-timeline > li{position:relative;padding-inline-start:24px}
+.memo-review-timeline > li::before{content:"";position:absolute;inset-block-start:13px;inset-inline-start:2px;width:10px;height:10px;border-radius:50%;background:#d97706}
+.memo-review-timeline > li:not(:last-child)::after{content:"";position:absolute;inset-block:25px -11px;inset-inline-start:6px;border-inline-start:2px dotted #8e9eaf}
+.memo-review-timeline > .review-event-approved::before{background:#168354}

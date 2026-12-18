@@ -230,7 +230,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
     <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} citations={citations} />
     {comments.length > 0 && <section className="card reviewer-comments" aria-labelledby="comments-title">
       <h2 id="comments-title">Reviewer comments</h2>
-      <ol className="comment-list">{comments.map((event, index) => <li key={index}>
+      <ol className="comment-list">{comments.map((event, index) => <li key={index} className="comment-bubble">
         <p className="comment-meta"><strong>{event.actor ? reviewerName(event.actor) : 'Reviewer'}</strong>
           <span className="muted"> · Revision {event.revision} · {event.action === 'comment' ? 'Comment' : event.action === 'return' ? 'Changes requested' : 'Approved'}</span></p>
         <p className="memo-text">{event.note}</p>
@@ -239,7 +239,9 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
     <section className="card" aria-labelledby="history-title">
       <h2 id="history-title">Review history</h2>
       {!memo.history.length && <p className="muted">Submissions and decisions appear here.</p>}
-      <ol className="memo-history">{[...memo.history].reverse().map((event, index) => <li key={memo.history.length - index}>
+      <ol className="memo-history memo-review-timeline">{[...memo.history].reverse().map((event, index) => <li
+        key={memo.history.length - index}
+        className={event.action === 'approve' && event.status === 'approved' ? 'review-event-approved' : undefined}>
         <strong>Revision {event.revision} · {event.action === 'invite' ? 'Reviewer invited' : event.action === 'comment' ? 'Reviewer comment' : event.action === 'approve' && event.status === 'submitted' ? 'Partial approval' : labels[event.status]}</strong> <span className="muted">by {event.role === 'Reviewer' && event.actor ? reviewerName(event.actor) : event.role}</span>
         {event.note && <p>{event.note}</p>}
       </li>)}</ol>

@@ -20,14 +20,14 @@ test('a count or balance shows both inputs; a share shows its pool balance', () 
   assert.deepEqual(citationCalculation(undefined), []);
 });
 
-test('reviewer comments are reviewer notes only, newest first', () => {
+test('reviewer comments are reviewer notes only, oldest first', () => {
   const history = [
     { role: 'Analyst', action: 'submit', note: '' },
     { role: 'Reviewer', action: 'comment', note: 'First' },
     { role: 'Reviewer', action: 'approve', note: '' },
     { role: 'Reviewer', action: 'return', note: 'Second' },
   ];
-  assert.deepEqual(reviewerComments(history).map((e) => e.note), ['Second', 'First']);
+  assert.deepEqual(reviewerComments(history).map((e) => e.note), ['First', 'Second']);
 });
 
 test('a notification splits into the memo title and what happened', () => {
@@ -78,7 +78,7 @@ test('reopening the open memo shows each new comment exactly once, same revision
   assert.equal(reviewerComments(shown.history).length, 1);
   const second = { ...first, history: [...first.history, comment('Attach the share')] };
   shown = mergeServerMemo(shown, second);
-  assert.deepEqual(reviewerComments(shown.history).map((e) => e.note), ['Attach the share', 'Name the month']);
+  assert.deepEqual(reviewerComments(shown.history).map((e) => e.note), ['Name the month', 'Attach the share']);
   assert.equal(shown.history.filter((e) => e.action === 'comment').length, 2);
   // An older copy never replaces newer work on screen; another memo always replaces it.
   assert.equal(mergeServerMemo({ ...open, version: 5 }, first).version, 5);
