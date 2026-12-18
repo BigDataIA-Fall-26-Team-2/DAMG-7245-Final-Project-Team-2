@@ -132,3 +132,11 @@ export function filingPollState(previous, data) {
     revision: previous.revision + (changed ? 1 : 0),
   };
 }
+
+// A clean EDGAR check changes freshness without a new snapshot. Take the poll's
+// status only when it describes the snapshot whose measures are on screen.
+export function currentFreshness(payload, poll) {
+  if (!payload) return undefined;
+  if (!poll?.freshness || poll.snapshot_id !== payload.snapshot_id) return payload.freshness;
+  return { ...payload.freshness, ...poll.freshness };
+}

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ClerkProvider, SignIn as ClerkSignIn, SignUp as ClerkSignUp, UserProfile, useAuth, useClerk, useUser } from '@clerk/react';
 import { createRoot } from 'react-dom/client';
 import { EvidencePanel, Measures, Trend } from './panels.jsx';
-import { downloadMeasures, monthLabel, readApi, currentResponse } from './evidence.js';
+import { downloadMeasures, monthLabel, readApi, currentFreshness, currentResponse } from './evidence.js';
 import { AccountMenu, AccountPage, readAccount, SignIn, TrustPicker } from './workspace.jsx';
 import { Brand, Landing } from './landing.jsx';
 import { MemoWorkspace } from './memo.jsx';
@@ -10,7 +10,7 @@ import { AmeriCreditShare } from './americredit-share.jsx';
 import { LoanTape } from './loan-tape.jsx';
 import { AskData } from './ask.jsx';
 import { FilingUpdates, useFilingUpdates } from './filing-updates.jsx';
-import { MonthReview, SnapshotDetails } from './month-review.jsx';
+import { DataStatus, MonthReview } from './month-review.jsx';
 import './styles.css';
 
 function useApi(path, getToken, revision) {
@@ -73,6 +73,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   const selectedPeriod = trust?.periods.includes(period) ? period : trust?.periods.at(-1);
   const measuresRequest = useApi(trust && '/trusts/' + encodeURIComponent(trust.trust_id) + '/measures', getToken, filingRevision);
   const payload = measuresRequest?.data;
+  const freshness = currentFreshness(payload, filings);
   const monthlyRows = payload?.measures.filter((row) => row.period === selectedPeriod) ?? [];
   const evidenceRequest = useApi(selection && '/evidence/' + encodeURIComponent(selection.id), getToken, filingRevision);
   const closeEvidence = useCallback(() => {
@@ -107,7 +108,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
 
       </header>
       <main className="workspace-content">
-        {page === 'ask' ? <AskData freshness={payload?.freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod} /> :
+        {page === 'ask' ? <AskData freshness={freshness} getToken={getToken} openEvidence={openEvidence} trust={trust} period={selectedPeriod} /> :
         page === 'memo' ? <MemoPage account={account} measures={payload?.measures} openEvidence={openEvidence} trust={trust} period={selectedPeriod}
           target={memoTarget} getToken={getToken} /> :
         page === 'profile' && getToken ? <UserProfile routing="hash" /> :
@@ -116,12 +117,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         <header className="page-header">
           <div><p className="eyebrow">Portfolio surveillance</p><h1>Trust dashboard</h1>
             <p>Review monthly performance and trace each figure back to its filing.</p></div>
-          {payload && <div className="dashboard-data-status">
-            <span className={'freshness ' + payload.freshness.status}>
-              {{ snapshot: 'Saved notebook snapshot', stale: 'Stale data', fresh: 'Current data' }[payload.freshness.status]}
-            </span>
-            <SnapshotDetails payload={payload} />
-          </div>}
+          {payload && <DataStatus payload={payload} freshness={freshness} />}
         </header>
         {trustRequest?.error && <p role="alert">{trustRequest.error.message} Start the local API and reload.</p>}
         {!trustRequest && <p role="status">Loading trusts…</p>}
