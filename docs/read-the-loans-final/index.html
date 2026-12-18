@@ -302,18 +302,10 @@
     
       <google-codelab-step label="Evaluation" duration="0">
         <p>Owner: Shravya, Dhruvi</p>
-
-
-      </google-codelab-step>
-    
-      <google-codelab-step label="Claim set (Dhruvi)" duration="0">
-        <p>60 hand-labelled memo sentences about the evidence: 20 for development and 40 held out, never used while building. Both sets have the same label mix (dev 6/6/4/4, held-out 12/12/8/8 supported / contradicted / ambiguous / insufficient evidence), so always guessing one label cannot score well. The answer-key check passes 60 of 60. Rules only, the checker scores 14 of 20 on dev and 32 of 40 on held-out.</p>
-
-
-      </google-codelab-step>
-    
-      <google-codelab-step label="Agent and Ask the Data results (Shravya)" duration="0">
-        <p><strong>Method.</strong> Each claim-set sentence runs through the same checker as the app: rules first, then Claude Haiku 5.5 for sentences the rules can&#39;t read (<code>python -m agent.evaluate --live</code>). A model error, timeout or clarifying question is never counted as correct.</p>
+<h2 is-upgraded><strong>Claim set (Dhruvi)</strong></h2>
+<p>60 hand-labelled memo sentences about the evidence: 20 for development and 40 held out, never used while building. Both sets have the same label mix (dev 6/6/4/4, held-out 12/12/8/8 supported / contradicted / ambiguous / insufficient evidence), so always guessing one label cannot score well. The answer-key check passes 60 of 60. Rules only, the checker scores 14 of 20 on dev and 32 of 40 on held-out.</p>
+<h2 is-upgraded><strong>Agent and Ask the Data results (Shravya)</strong></h2>
+<p><strong>Method.</strong> Each claim-set sentence runs through the same checker as the app: rules first, then Claude Haiku 5.5 for sentences the rules can&#39;t read (<code>python -m agent.evaluate --live</code>). A model error, timeout or clarifying question is never counted as correct.</p>
 <table>
 <tr><td colspan="1" rowspan="1"><p>Mode</p>
 </td><td colspan="1" rowspan="1"><p>Dev</p>
@@ -340,12 +332,8 @@
 <li>Latency and per-question token figures come from the local call log, which isn&#39;t in the repository.</li>
 <li>Costs come from the price table in <code>agent/model_client.py</code>.</li>
 </ul>
-
-
-      </google-codelab-step>
-    
-      <google-codelab-step label="Reviewer test (Dhruvi)" duration="0">
-        <p>Two reviewers each checked one memo by hand and one with the app. Each memo (CarMax 2019-1, June–July 2022) had 8 sentences with 3 planted errors: a wrong month, a wrong direction and a typo. The order alternated so the app did not always get the second turn, and sessions were timed.</p>
+<h2 is-upgraded><strong>Reviewer test (Dhruvi)</strong></h2>
+<p>Two reviewers each checked one memo by hand and one with the app. Each memo (CarMax 2019-1, June–July 2022) had 8 sentences with 3 planted errors: a wrong month, a wrong direction and a typo. The order alternated so the app did not always get the second turn, and sessions were timed.</p>
 <table>
 <tr><td colspan="1" rowspan="1"><p>Check</p>
 </td><td colspan="1" rowspan="1"><p>By hand</p>
@@ -365,12 +353,8 @@
 </td></tr>
 </table>
 <p>The claim checker alone gave the correct verdict on all 16 reviewer-test sentences.</p>
-
-
-      </google-codelab-step>
-    
-      <google-codelab-step label="Caveats" duration="0">
-        <p>•       Two reviewers, both team members who know the data; one trust and two months. A first signal, not proof at scale.</p>
+<h2 is-upgraded><strong>Caveats</strong></h2>
+<p>•       Two reviewers, both team members who know the data; one trust and two months. A first signal, not proof at scale.</p>
 <p>•       The claim set was written by the team; the held-out part limits tuning but outside-written claims would be stronger.</p>
 <p>•       &#34;Late&#34; differs slightly between lenders (e.g. CarMax counts a payment as missed when it is more than $50 short, AmeriCredit when less than 90% is paid).</p>
 

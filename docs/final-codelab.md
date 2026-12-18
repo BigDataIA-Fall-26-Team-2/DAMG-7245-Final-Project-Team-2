@@ -245,11 +245,11 @@ Other tables, writes, window functions, and numbers not traced to evidence. Loke
 
 Owner: Shravya, Dhruvi
 
-## **Claim set (Dhruvi)**
+### **Claim set (Dhruvi)**
 
 60 hand-labelled memo sentences about the evidence: 20 for development and 40 held out, never used while building. Both sets have the same label mix (dev 6/6/4/4, held-out 12/12/8/8 supported / contradicted / ambiguous / insufficient evidence), so always guessing one label cannot score well. The answer-key check passes 60 of 60\. Rules only, the checker scores 14 of 20 on dev and 32 of 40 on held-out.
 
-## **Agent and Ask the Data results (Shravya)**
+### **Agent and Ask the Data results (Shravya)**
 
 **Method.** Each claim-set sentence runs through the same checker as the app: rules first, then Claude Haiku 5.5 for sentences the rules can't read (`python -m agent.evaluate --live`). A model error, timeout or clarifying question is never counted as correct.
 
@@ -269,7 +269,7 @@ Owner: Shravya, Dhruvi
 - Latency and per-question token figures come from the local call log, which isn't in the repository.  
 - Costs come from the price table in `agent/model_client.py`.
 
-## **Reviewer test (Dhruvi)**
+### **Reviewer test (Dhruvi)**
 
 Two reviewers each checked one memo by hand and one with the app. Each memo (CarMax 2019-1, June–July 2022\) had 8 sentences with 3 planted errors: a wrong month, a wrong direction and a typo. The order alternated so the app did not always get the second turn, and sessions were timed.
 
@@ -283,7 +283,7 @@ Two reviewers each checked one memo by hand and one with the app. Each memo (Car
 
 The claim checker alone gave the correct verdict on all 16 reviewer-test sentences.
 
-## **Caveats**
+### **Caveats**
 
 •       Two reviewers, both team members who know the data; one trust and two months. A first signal, not proof at scale.
 
