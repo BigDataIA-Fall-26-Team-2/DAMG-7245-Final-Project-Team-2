@@ -1,4 +1,5 @@
 """Authenticated HTTP adapter for the existing guarded Ask the Data workflow, with saved chats."""
+import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from threading import BoundedSemaphore
@@ -17,6 +18,7 @@ from agent.model_client import AnthropicModel, CallLog, LOG_PATH
 
 from . import ask_chats
 from .auth import require_session
+from .dashboard import snapshot_evidence
 from .claims import LABELS, NAMES, STATUS_WORDS, amount, month
 
 router = APIRouter(tags=["Ask the Data"])
@@ -135,6 +137,27 @@ def answer_line(result: AskResult, records) -> str | None:
             f"in {month(r.report_month)}. {status}.")
 
 
+def cited_evidence(snapshot, answer) -> list[tuple[str, str]]:
+    """The dashboard records a saved answer links to, and the inputs their drawer reads (a late share
+    reads its late balance), as (evidence id, record JSON). A saved chat keeps them, as memos do, so its
+    links still open the original numbers after the next publication replaces this snapshot."""
+    if answer.status != "answered":
+        return []
+    keys = [f"{snapshot.snapshot_id}:{re.sub(r':late_share$', ':late_share_report_basis_pct', key)}"
+            for key in answer.evidence_ids]
+    kept = {}
+    while keys:
+        key = keys.pop()
+        if key in kept:
+            continue
+        record = snapshot_evidence(snapshot, key)
+        if record is None:
+            continue
+        kept[key] = record.model_dump_json()
+        keys.extend(record.input_evidence_ids)
+    return list(kept.items())
+
+
 @router.post("/ask", response_model=ChatAnswer)
 def ask_data(question: Question, request: Request, session=Depends(signed_in)):
     owner = session.get("user_id")
@@ -144,7 +167,8 @@ def ask_data(question: Question, request: Request, session=Depends(signed_in)):
             raise HTTPException(404, "Chat not found")
         earlier = ask_chats.history(owner, question.chat_id)       # 404 if not theirs, 409 if full
     state = request.app.state
-    timing = dict(snapshot_id=state.snapshot.snapshot_id, checked_at=state.snapshot.checked_at,
+    snapshot = state.snapshot          # one publication for the whole answer, even if a refresh lands meanwhile
+    timing = dict(snapshot_id=snapshot.snapshot_id, checked_at=snapshot.checked_at,
                   latest_period=max(p for t in state.trusts.values() for p in t.periods))
     if state.ask_store is None:
         answer = DashboardAnswer(status="limitation", reason="no_model", message=MESSAGES["no_model"], **timing)
@@ -155,7 +179,7 @@ def ask_data(question: Question, request: Request, session=Depends(signed_in)):
         calls = CallLog(path=LOG_PATH)
         try:
             result = ask(question.question, state.ask_store, model=AnthropicModel, log=calls, history=earlier)
-            records = state.snapshot.records
+            records = snapshot.records
             fields = result.model_dump()
             if result.evidence_ids:
                 fields["definitions"] = trust_definitions(records, result.evidence_ids) or result.definitions
@@ -164,7 +188,8 @@ def ask_data(question: Question, request: Request, session=Depends(signed_in)):
             active_request.release()
     chat_id = None
     if owner is not None:
-        chat_id = ask_chats.save(owner, question.chat_id, question.question, answer.model_dump(mode="json"))
+        chat_id = ask_chats.save(owner, question.chat_id, question.question, answer.model_dump(mode="json"),
+                                 evidence=cited_evidence(snapshot, answer))
     return ChatAnswer(**answer.model_dump(), chat_id=chat_id)
 
 

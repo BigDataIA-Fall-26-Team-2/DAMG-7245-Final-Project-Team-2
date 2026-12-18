@@ -285,3 +285,68 @@ def test_a_session_without_a_user_id_saves_nothing(client, monkeypatch):
     assert client.post('/ask', json={'question': 'Show late loans'}).json()['chat_id'] is None
     assert client.get('/ask/chats').json() == []
     assert client.post('/ask', json={'question': 'And in July?', 'chat_id': 'abc'}).status_code == 404
+
+
+LATE_SHARE = ("SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' "
+              "AND measure = 'late_share' AND report_month = '2022-07'")
+
+
+def test_a_saved_answer_still_opens_its_evidence_after_the_next_publication(chats, monkeypatch):
+    from decimal import Decimal
+    from api.lantern import Snapshot
+    replies(monkeypatch, LATE_COUNT, LATE_SHARE)
+    first = chats.post('/ask', json={'question': 'Show late loans'}).json()
+    chat_id = first['chat_id']
+    chats.post('/ask', json={'question': 'And the late share for CarMax in July?', 'chat_id': chat_id})
+    old = chats.app.state.snapshot
+    count = '1762278:2022-07:late_count'
+    assert count in first['evidence_ids'] and first['snapshot_id'] == old.snapshot_id
+    saved_url = f'/dashboard/evidence/{old.snapshot_id}:{count}'
+    before = chats.get(saved_url)
+    assert before.status_code == 200 and Decimal(before.json()['calculated_value']) == Decimal('1335')
+
+    # The next publication revises the same trust, month and measure.
+    revised = old.records[count].model_copy(update={'computed_value': Decimal('1400'),
+                                                    'reported_value': Decimal('1400'), 'run_id': 'next-run'})
+    chats.app.state.snapshot = Snapshot('lantern-next-run', old.checked_at, {**old.records, count: revised})
+
+    turns = chats.get(f'/ask/chats/{chat_id}').json()['turns']
+    assert turns[0]['answer']['snapshot_id'] == old.snapshot_id and count in turns[0]['answer']['evidence_ids']
+    after = chats.get(saved_url)
+    assert after.status_code == 200 and after.json() == before.json()
+    assert after.json()['evidence_id'].startswith(old.snapshot_id + ':')
+    assert after.json()['sources'] and after.json()['sources'] == before.json()['sources']
+    fresh = chats.get(f'/dashboard/evidence/lantern-next-run:{count}')
+    assert fresh.status_code == 200 and Decimal(fresh.json()['calculated_value']) == Decimal('1400')
+    # The late share drawer also reads its late balance input; both still open from the old publication.
+    share = chats.get(f'/dashboard/evidence/{old.snapshot_id}:1762278:2022-07:late_share_report_basis_pct')
+    assert share.status_code == 200 and share.json()['input_evidence_ids']
+    for key in share.json()['input_evidence_ids']:
+        assert key.startswith(old.snapshot_id + ':') and chats.get(f'/dashboard/evidence/{key}').status_code == 200
+
+
+def test_a_chat_deleted_while_its_follow_up_runs_is_not_brought_back(chats, monkeypatch):
+    replies(monkeypatch, LATE_COUNT)
+    chat_id = chats.post('/ask', json={'question': 'Show late loans for CarMax 2019-1'}).json()['chat_id']
+    entered, release = Event(), Event()
+
+    def paused_ask(*args, **kwargs):                 # runs after the follow-up loaded its history
+        entered.set()
+        assert release.wait(5), 'test did not release the follow-up'
+        return AskResult(status='limitation', reason='unsupported', message='Unsupported question')
+
+    monkeypatch.setattr(ask_api, 'ask', paused_ask)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        follow = pool.submit(chats.post, '/ask', json={'question': 'And in August?', 'chat_id': chat_id})
+        try:
+            assert entered.wait(5)
+            assert chats.delete(f'/ask/chats/{chat_id}').status_code == 204
+        finally:
+            release.set()
+        response = follow.result(timeout=5)
+    assert response.status_code == 404 and response.json()['detail'] == 'Chat not found'
+    assert chats.get(f'/ask/chats/{chat_id}').status_code == 404
+    assert chats.get('/ask/chats').json() == []
+    # Control: a question without a chat id still starts a new chat.
+    fresh = chats.post('/ask', json={'question': 'Show late loans'})
+    assert fresh.status_code == 200 and [c['id'] for c in chats.get('/ask/chats').json()] == [fresh.json()['chat_id']]

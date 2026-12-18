@@ -64,13 +64,18 @@ def history(owner: str, chat_id: str) -> list[Turn]:
     return out
 
 
-def save(owner: str, chat_id: str | None, question: str, answer: dict) -> str:
-    """Add one question and its answer; start a new chat when there is none (or it was deleted meanwhile)."""
+def save(owner: str, chat_id: str | None, question: str, answer: dict, evidence=()) -> str:
+    """Add one question and its answer, and keep the evidence records it cites (memo_evidence, as memos
+    do) so its links still open after the next publication. No chat id starts a new chat. A follow-up
+    whose chat was deleted while the question ran is not saved: 404, checked in the same write
+    transaction as the insert, so a delete cannot slip in between."""
     now = _now()
     with closing(connect()) as db, db:
-        found = chat_id and db.execute("SELECT 1 FROM ask_chats WHERE id = ? AND owner = ?",
-                                       (chat_id, owner)).fetchone()
-        if not found:
+        db.execute("BEGIN IMMEDIATE")
+        if chat_id is not None and not db.execute("SELECT 1 FROM ask_chats WHERE id = ? AND owner = ?",
+                                                  (chat_id, owner)).fetchone():
+            raise HTTPException(404, "Chat not found")
+        if chat_id is None:
             chat_id = uuid4().hex
             title = " ".join(question.split())[:TITLE_CHARS] or "New chat"
             db.execute("INSERT INTO ask_chats VALUES (?, ?, ?, ?, ?)", (chat_id, owner, title, now, now))
@@ -79,6 +84,7 @@ def save(owner: str, chat_id: str | None, question: str, answer: dict) -> str:
         db.execute("INSERT INTO ask_turns VALUES (?, ?, ?, ?, ?)",
                    (chat_id, position, question, json.dumps(answer, default=str), now))
         db.execute("UPDATE ask_chats SET updated_at = ? WHERE id = ?", (now, chat_id))
+        db.executemany("INSERT OR IGNORE INTO memo_evidence VALUES (?, ?)", evidence)
         old = [r[0] for r in db.execute("SELECT id FROM ask_chats WHERE owner = ? ORDER BY updated_at DESC, rowid DESC "
                                         "LIMIT -1 OFFSET ?", (owner, MAX_CHATS))]
         for key in old:
