@@ -43,7 +43,9 @@ test('each verdict gets its label, reason, wording and evidence buttons', () => 
     ['Ambiguous', 'unverified_inputs'], ['Needs clarification', 'unverified_inputs']]) {
     assert.match(html, new RegExp(`class="badge ${tone}">${label}<`));
   }
-  assert.match(html, /class="badge ">Insufficient evidence</);
+  assert.match(html, /class="badge insufficient">Insufficient evidence</);
+  // The insufficient-evidence sentence gets a red "How to fix" line; the clarifying question does not.
+  assert.equal(html.match(/class="claim-fix"/g)?.length, 1);
   assert.match(html, /Suggested wording: The late balance fell from \$1 to \$0\. <button type="button" class="secondary">Copy<\/button>/);
   assert.equal((html.match(/>Copy</g) ?? []).length, 1, 'only suggested wording gets a Copy button');
   assert.match(html, /<strong>1 supported · 1 contradicted · 1 ambiguous · 1 needs review · 1 needs clarification<\/strong>/);

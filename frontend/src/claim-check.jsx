@@ -8,7 +8,7 @@ const verdicts = {
   supported: ['Supported', 'reconciled'],
   contradicted: ['Contradicted', 'not_reconciled'],
   ambiguous: ['Ambiguous', 'unverified_inputs'],
-  insufficient_evidence: ['Insufficient evidence', ''],
+  insufficient_evidence: ['Insufficient evidence', 'insufficient'],
 };
 
 export function verdictBadge(claim) {
@@ -121,6 +121,7 @@ export function ClaimResults({ report, stale, openEvidence }) {
         <p className="muted">{claim.reason}</p>
         {claim.clarifying_question && <p>Question: {claim.clarifying_question}</p>}
         {claim.suggested_wording && <p>Suggested wording: {claim.suggested_wording} <CopyButton text={claim.suggested_wording} /></p>}
+        {claim.verdict === 'insufficient_evidence' && claim.status !== 'clarify' && !claim.suggested_wording && <p className="claim-fix">How to fix: name a month and a figure that this trust has checked evidence for, or attach that figure and reword the sentence to match it.</p>}
         {claim.manual_review && <p className="muted">Needs manual review.</p>}
         {claim.evidence_ids.length > 0 && <ul className="citation-list">{claim.evidence_ids.map((id) => <li key={id}>
           <button className="figure" onClick={(event) => openEvidence(id, event.currentTarget)}>{evidenceLabel(id)}</button>

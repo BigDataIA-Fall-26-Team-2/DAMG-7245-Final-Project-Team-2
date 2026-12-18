@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { formatValue, monthLabel, names, readApi, saveDownload, statuses } from './evidence.js';
 import { emptyMemo, memoKey, moveMemo, saveDraft } from './memo-state.js';
 import { CheckClaimsButton, ClaimCheckCard, useClaimCheck } from './claim-check.jsx';
+import { citationCalculation, reviewerComments } from './memo-helpers.js';
+import { ReviewerPicker } from './reviewer-picker.jsx';
 
 const labels = { draft: 'Draft', submitted: 'Awaiting review', returned: 'Changes requested', approved: 'Approved', withdrawn: 'Withdrawn' };
 
@@ -31,6 +33,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
   const citations = analyst ? draft.citations : memo.citations;
   const checkText = analyst ? draft.text : memo.text;
   const checkButton = <CheckClaimsButton check={claimCheck} run={runClaimCheck} text={checkText} trust={trust} period={period} disabled={busy} />;
+  const comments = reviewerComments(memo.history);
   const available = (measures ?? []).filter((row) => !citations.some((item) => item.id === row.evidence_id));
 
   function persist(next) {
@@ -129,8 +132,9 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
       {historical.citations.map(item => <button className="figure" key={item.id}
         onClick={event => openEvidence(item.id, event.currentTarget)}>{names[item.measure]} · {formatValue(item.value, item.unit)}</button>)}
     </section>}
-    {memo.id && memo.reviewers?.length > 0 && <p className="muted">{memo.approval_rule === 'any' ? 'Any one' : 'All'} ·
-      {memo.reviewers.map(id => ` ${reviewerName(id)}${memo.approvals.includes(id) ? ' (approved)' : ''}`).join(',')}</p>}
+    {memo.id && memo.reviewers?.length > 0 && <p className="muted">Reviewers: {memo.reviewers.map(id =>
+      reviewerName(id) + (memo.approvals.includes(id) ? ' (approved)' : '')).join(', ')} · {memo.approval_rule === 'any'
+      ? 'any one approval needed' : 'all must approve'}</p>}
     <div className="memo-layout">
       <section className="card memo-editor" aria-labelledby="memo-title">
         <h2 id="memo-title">{analyst ? 'Write the memo' : 'Read the memo'}</h2>
@@ -138,11 +142,9 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
           <label>Memo title<input name="title" disabled={busy || (memo.id && submitted)} value={draft.title} onChange={updateField} /></label>
           <label>Memo text<textarea name="text" disabled={busy || (memo.id && submitted)} rows={9} value={draft.text} onChange={updateField} /></label>
           {memo.id && !submitted && <fieldset><legend>Reviewers</legend>
-            {!reviewers.length && <p>Reviewers appear after they sign in to the workspace.</p>}
-            {reviewers.filter(item => item.id !== account.userId).map(item => <label key={item.id}>
-              <input type="checkbox" checked={assigned.includes(item.id)} onChange={event =>
-                setAssigned(event.target.checked ? [...assigned, item.id] : assigned.filter(id => id !== item.id))} />
-              {item.name}</label>)}
+            {!reviewers.length && <p className="muted">No reviewers yet. A reviewer appears here after their first sign-in to the workspace.</p>}
+            {reviewers.length > 0 && <ReviewerPicker reviewers={reviewers} selected={assigned} excluded={[account.userId]}
+              onChange={setAssigned} disabled={busy} />}
             <label>Approvals required<select value={approvalRule} onChange={event => setApprovalRule(event.target.value)}>
               <option value="any">Any one reviewer</option><option value="all">All assigned reviewers</option>
             </select></label>
@@ -172,8 +174,9 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
               <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>}
           {memo.id && <button className="secondary" disabled={busy || !invite} onClick={() => runAction('invite')}>Send invite</button>}
-          <label>Reviewer note<textarea rows={3} disabled={busy} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+          <label>Reviewer comment<textarea rows={3} placeholder="Write a comment for the analyst" disabled={busy} value={note} onChange={(event) => setNote(event.target.value)} /></label>
           <div className="memo-actions">
+            {getToken && <button className="secondary" disabled={busy || !note.trim()} onClick={() => runAction('comment')}>Post comment</button>}
             <button className="secondary" disabled={busy || !note.trim()} onClick={() => runAction('return')}>Request changes</button>
             <button className="primary" disabled={busy || memo.approvals?.includes(account.userId)} onClick={() => runAction('approve')}>Approve revision</button>
           </div>
@@ -195,6 +198,8 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
           <div>
             <button className="figure" onClick={(event) => openEvidence(item.id, event.currentTarget)}>{item.label ?? names[item.measure]} · {item.amount ?? formatValue(item.value, item.unit)}</button>
             <small>{monthLabel(item.period)} · {statuses[item.status]}</small>
+            {citationCalculation((measures ?? []).find((row) => row.evidence_id === item.id)).map((line) =>
+              <small key={line} className="citation-calc">{line}</small>)}
           </div>
           {analyst && !(memo.id && submitted) && <button className="secondary" disabled={busy} aria-label={'Remove ' + (item.label ?? names[item.measure]) + ' for ' + monthLabel(item.period)}
             onClick={() => setDraft({ ...draft, citations: citations.filter((citation) => citation.id !== item.id) })}>Remove</button>}
@@ -202,11 +207,19 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
       </section>
     </div>
     <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} />
+    {comments.length > 0 && <section className="card reviewer-comments" aria-labelledby="comments-title">
+      <h2 id="comments-title">Reviewer comments</h2>
+      <ol className="comment-list">{comments.map((event, index) => <li key={index}>
+        <p className="comment-meta"><strong>{event.actor ? reviewerName(event.actor) : 'Reviewer'}</strong>
+          <span className="muted"> · Revision {event.revision} · {event.action === 'comment' ? 'Comment' : event.action === 'return' ? 'Changes requested' : 'Approved'}</span></p>
+        <p className="memo-text">{event.note}</p>
+      </li>)}</ol>
+    </section>}
     <section className="card" aria-labelledby="history-title">
       <h2 id="history-title">Review history</h2>
       {!memo.history.length && <p className="muted">Submissions and decisions appear here.</p>}
       <ol className="memo-history">{[...memo.history].reverse().map((event, index) => <li key={memo.history.length - index}>
-        <strong>Revision {event.revision} · {event.action === 'invite' ? 'Reviewer invited' : event.action === 'approve' && event.status === 'submitted' ? 'Partial approval' : labels[event.status]}</strong> <span className="muted">by {event.role === 'Reviewer' && event.actor ? reviewerName(event.actor) : event.role}</span>
+        <strong>Revision {event.revision} · {event.action === 'invite' ? 'Reviewer invited' : event.action === 'comment' ? 'Reviewer comment' : event.action === 'approve' && event.status === 'submitted' ? 'Partial approval' : labels[event.status]}</strong> <span className="muted">by {event.role === 'Reviewer' && event.actor ? reviewerName(event.actor) : event.role}</span>
         {event.note && <p>{event.note}</p>}
       </li>)}</ol>
     </section>
