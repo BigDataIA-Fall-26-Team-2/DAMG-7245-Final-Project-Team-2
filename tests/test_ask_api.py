@@ -184,3 +184,104 @@ def test_answer_checks_only_the_projected_value(evidence_records):
                        rows=[[str(record.reported_value), '0', key]],
                        sql='SELECT pool_row_count, value, evidence_id FROM verified_measures')
     assert ask_api.answer_line(result, {key: record}) is None
+
+
+# ---------- saved chats and follow-ups ----------
+
+from api import ask_chats  # noqa: E402
+
+LATE_COUNT = "SELECT value, evidence_id FROM verified_measures WHERE measure = 'late_count'"
+
+
+@pytest.fixture
+def chats(publication, monkeypatch, tmp_path):
+    """A signed-in user whose id the test can switch, with a scratch chat database."""
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-only')
+    monkeypatch.setenv('RTL_MEMO_DB', str(tmp_path / 'memo.sqlite3'))
+    monkeypatch.setattr(ask_api, 'LOG_PATH', tmp_path / 'usage.jsonl')
+    user = {'role': 'analyst', 'user_id': 'analyst-a'}
+    app = create_app()
+    app.dependency_overrides[require_session] = lambda: dict(user)
+    with TestClient(app) as client:
+        client.user = user
+        yield client
+
+
+def replies(monkeypatch, *sqls):
+    model = FakeModel([FakeModel.reply(SqlAnswer(kind='sql', sql=s, clarifying_question=None)) for s in sqls])
+    monkeypatch.setattr(ask_api, 'AnthropicModel', lambda: model)
+    return model
+
+
+def test_a_first_question_starts_a_saved_chat_and_a_follow_up_sends_it_back(chats, monkeypatch):
+    model = replies(monkeypatch, LATE_COUNT, LATE_COUNT)
+    first = chats.post('/ask', json={'question': 'How many late loans did CarMax 2019-1 have in June 2022?'}).json()
+    assert first['status'] == 'answered' and first['chat_id']
+    assert model.calls[0]['messages'][0]['content'].startswith('<question>')
+
+    follow = chats.post('/ask', json={'question': 'And in July?', 'chat_id': first['chat_id']}).json()
+    assert follow['chat_id'] == first['chat_id'] and follow['status'] == 'answered'
+    sent = model.calls[1]['messages'][0]['content']
+    assert sent.startswith('<earlier>') and 'How many late loans did CarMax 2019-1 have in June 2022?' in sent
+    assert f"<sql>{first['sql']}</sql>" in sent and sent.endswith('<question>And in July?</question>')
+
+    listed = chats.get('/ask/chats').json()
+    assert listed == [{'id': first['chat_id'], 'title': 'How many late loans did CarMax 2019-1 have in June 2022?',
+                       'updated_at': listed[0]['updated_at'], 'questions': 2}]
+    chat = chats.get(f"/ask/chats/{first['chat_id']}").json()
+    assert [t['question'] for t in chat['turns']] == ['How many late loans did CarMax 2019-1 have in June 2022?',
+                                                     'And in July?']
+    assert chat['turns'][1]['answer']['rows'] == follow['rows']
+    assert chat['turns'][1]['answer']['evidence_ids'] == follow['evidence_ids']
+
+
+def test_only_the_owner_can_see_continue_or_delete_a_chat(chats, monkeypatch):
+    model = replies(monkeypatch, LATE_COUNT)
+    chat_id = chats.post('/ask', json={'question': 'Show late loans for CarMax 2019-1'}).json()['chat_id']
+    chats.user['user_id'] = 'analyst-b'
+    assert chats.get('/ask/chats').json() == []
+    assert chats.get(f'/ask/chats/{chat_id}').status_code == 404
+    assert chats.post('/ask', json={'question': 'And in July?', 'chat_id': chat_id}).status_code == 404
+    assert chats.delete(f'/ask/chats/{chat_id}').status_code == 404
+    assert len(model.calls) == 1                     # the other user's follow-up never reached the model
+    chats.user['user_id'] = 'analyst-a'
+    assert chats.delete(f'/ask/chats/{chat_id}').status_code == 204
+    assert chats.get(f'/ask/chats/{chat_id}').status_code == 404 and chats.get('/ask/chats').json() == []
+
+
+def test_a_clarifying_question_and_a_limitation_are_saved_too(chats, monkeypatch):
+    model = FakeModel([FakeModel.reply(SqlAnswer(kind='clarify', sql=None,
+                                                 clarifying_question='Which measure do you mean?')),
+                       FakeModel.reply(SqlAnswer(kind='sql', sql=LATE_COUNT, clarifying_question=None))])
+    monkeypatch.setattr(ask_api, 'AnthropicModel', lambda: model)
+    chat_id = chats.post('/ask', json={'question': 'Show CarMax delinquency'}).json()['chat_id']
+    assert chats.post('/ask', json={'question': 'Should I buy it?', 'chat_id': chat_id}).json()['reason'] == 'out_of_scope'
+    assert chats.post('/ask', json={'question': 'late count', 'chat_id': chat_id}).json()['status'] == 'answered'
+    sent = model.calls[1]['messages'][0]['content']
+    assert '<clarify>Which measure do you mean?</clarify>' in sent and 'Should I buy it?' not in sent
+    statuses = [t['answer']['status'] for t in chats.get(f'/ask/chats/{chat_id}').json()['turns']]
+    assert statuses == ['clarify', 'limitation', 'answered']
+
+
+def test_a_full_chat_asks_for_a_new_one_before_any_model_call(chats, monkeypatch):
+    monkeypatch.setattr(ask_chats, 'MAX_TURNS', 2)
+    model = replies(monkeypatch, LATE_COUNT, LATE_COUNT, LATE_COUNT)
+    chat_id = chats.post('/ask', json={'question': 'Show late loans'}).json()['chat_id']
+    chats.post('/ask', json={'question': 'And in July?', 'chat_id': chat_id})
+    full = chats.post('/ask', json={'question': 'And in June?', 'chat_id': chat_id})
+    assert full.status_code == 409 and 'new chat' in full.json()['detail'] and len(model.calls) == 2
+
+
+def test_only_the_newest_chats_are_kept(chats, monkeypatch):
+    monkeypatch.setattr(ask_chats, 'MAX_CHATS', 2)
+    replies(monkeypatch, LATE_COUNT, LATE_COUNT, LATE_COUNT)
+    ids = [chats.post('/ask', json={'question': f'Show late loans {i}'}).json()['chat_id'] for i in range(3)]
+    assert [c['id'] for c in chats.get('/ask/chats').json()] == [ids[2], ids[1]]
+    assert chats.get(f'/ask/chats/{ids[0]}').status_code == 404
+
+
+def test_a_session_without_a_user_id_saves_nothing(client, monkeypatch):
+    replies(monkeypatch, LATE_COUNT)
+    assert client.post('/ask', json={'question': 'Show late loans'}).json()['chat_id'] is None
+    assert client.get('/ask/chats').json() == []
+    assert client.post('/ask', json={'question': 'And in July?', 'chat_id': 'abc'}).status_code == 404

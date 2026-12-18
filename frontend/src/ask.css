@@ -1,6 +1,6 @@
 /* Ask the Data page. Every rule is scoped to .ask. Base styles are the finished state, and the animations
    only describe where things start, so reduced motion shows everything at once. */
-.ask{max-width:920px;margin-inline:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;--ask-line:#d6dfeb;--ask-soft:#edf2f8;--ask-ink:#182333;--ask-muted:#526b85;--ask-blue:#204e77;--ask-amber:#d78e2d;--ask-green:#38846a}
+.ask{max-width:1180px;margin-inline:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;--ask-line:#d6dfeb;--ask-soft:#edf2f8;--ask-ink:#182333;--ask-muted:#526b85;--ask-blue:#204e77;--ask-amber:#d78e2d;--ask-green:#38846a}
 .ask .card{margin-bottom:0}
 .ask .secondary{border-radius:999px}
 
@@ -58,8 +58,6 @@
 .ask .ask-suggestion:not(:disabled):hover .ask-suggestion-arrow{transform:translate(2px,-2px)}
 
 /* Waiting card */
-.ask .ask-result{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;scroll-margin-top:24px}
-.ask .ask-result:empty{display:none}
 .ask .ask-progress{position:relative;overflow:hidden;animation:ask-rise .35s ease both}
 .ask .ask-progress::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,transparent,var(--ask-blue),var(--ask-amber),transparent) no-repeat;background-size:50% 100%;animation:ask-sweep 1.5s linear infinite}
 .ask .ask-progress-head{display:flex;align-items:center;gap:12px}
@@ -105,26 +103,56 @@
 .ask .ask-error{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-color:#f0c2b5;background:#fdf1ed;color:#7a2e1d;animation:ask-rise .3s ease both}
 .ask .ask-error p{margin:0}
 
-/* Earlier questions */
-.ask .ask-history-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.ask .ask-history-head h2{font-size:1rem}
-.ask .ask-history ul{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
-.ask .ask-history li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--ask-line);border-radius:10px;animation:ask-rise .35s ease both}
-.ask .ask-history-text p{margin:0;font-size:.88rem;font-weight:650;overflow-wrap:anywhere}
-.ask .ask-history-text .muted{font-weight:400;font-size:.8rem;margin-top:2px}
-.ask .ask-history-dot{width:9px;height:9px;border-radius:50%;background:var(--ask-green)}
-.ask .ask-history-dot.clarify{background:var(--ask-amber)}
-.ask .ask-history-dot.limitation{background:#8a9bb0}
-.ask .ask-history-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.ask .ask-history-actions .secondary{font-size:.78rem;padding:6px 12px}
-.ask .ask-text-button{border:0;background:none;padding:4px 6px;color:var(--ask-muted);font:inherit;font-size:.8rem;text-decoration:underline;text-underline-offset:3px}
-.ask .ask-text-button:disabled{opacity:.5;cursor:default}
+/* Chat layout: saved chats on the left, the conversation on the right */
+.ask .ask-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
+.ask .ask-sidebar{position:sticky;top:16px;display:grid;gap:10px;padding:14px;max-height:calc(100vh - 32px);overflow:auto;animation:ask-rise .4s ease both}
+.ask .ask-new-chat{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:10px 14px;border-radius:999px;font-weight:750;transition:transform .15s,box-shadow .2s}
+.ask .ask-new-chat:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 6px 16px #204e7740}
+.ask .ask-new-chat span{font-size:1.1rem;line-height:1}
+.ask .ask-sidebar h2{margin:6px 2px 0;font-size:.7rem;font-weight:750;letter-spacing:.09em;text-transform:uppercase;color:var(--ask-muted)}
+.ask .ask-chats-note{margin:0 2px;font-size:.8rem;line-height:1.45}
+.ask .ask-chat-list{list-style:none;margin:0;padding:0;display:grid;gap:3px}
+.ask .ask-chat-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-radius:10px;transition:background .15s,box-shadow .15s;animation:ask-fade .3s ease both}
+.ask .ask-chat-list li:hover{background:var(--ask-soft)}
+.ask .ask-chat-list li.current{background:#e3ecf7;box-shadow:inset 3px 0 0 var(--ask-blue)}
+.ask .ask-chat-open{display:grid;gap:2px;min-width:0;padding:9px 6px 9px 12px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ask .ask-chat-open:disabled{cursor:default;opacity:.6}
+.ask .ask-chat-title{overflow:hidden;font-size:.85rem;font-weight:650;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}
+.ask .ask-chat-meta{font-size:.72rem;color:var(--ask-muted)}
+.ask .ask-chat-delete{width:28px;height:28px;margin-right:4px;border:0;border-radius:50%;background:none;color:var(--ask-muted);font-size:1.15rem;line-height:1;opacity:0;transition:opacity .15s,background .15s,color .15s}
+.ask .ask-chat-list li:hover .ask-chat-delete,.ask .ask-chat-list li:focus-within .ask-chat-delete,.ask .ask-chat-list li.current .ask-chat-delete{opacity:1}
+.ask .ask-chat-delete:not(:disabled):hover{background:#fbe3dc;color:#963b27}
+.ask .ask-main{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.ask .ask-thread{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.ask .ask-thread:empty{display:none}
+.ask .ask-turn{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;scroll-margin-top:20px}
+.ask .ask-bubble{justify-self:end;max-width:min(80%,640px);margin:0;padding:10px 16px;border-radius:18px 18px 4px 18px;background:var(--ask-blue);color:#fff;font-size:.95rem;line-height:1.45;overflow-wrap:anywhere;box-shadow:0 6px 14px #204e7726;animation:ask-rise .3s ease both}
+.ask .ask-loading{margin:0;color:var(--ask-muted)}
+.ask .ask-composer.docked{position:sticky;bottom:12px;z-index:2;box-shadow:0 12px 32px #1824332b}
+.ask .ask-composer.docked{padding:12px 16px 12px}
+.ask .ask-composer.docked form{gap:7px}
+.ask .ask-composer.docked textarea{min-height:54px;padding:10px 14px}
+.ask .ask-composer.docked .ask-send{padding:7px 18px}
+.ask .ask-composer.docked .ask-actions .secondary{padding:6px 14px}
+.ask .ask-follow-note{margin:8px 0 0;font-size:.76rem;line-height:1.45;color:var(--ask-muted)}
+.ask .ask-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(hover:none){
+ .ask .ask-chat-delete{opacity:1}
+}
+@media(max-width:900px){
+ .ask .ask-layout{grid-template-columns:minmax(0,1fr)}
+ .ask .ask-sidebar{position:static;max-height:none}
+ .ask .ask-chat-list{max-height:220px;overflow:auto}
+}
 @media(max-width:640px){
- .ask .ask-history li{grid-template-columns:auto minmax(0,1fr)}
- .ask .ask-history-actions{grid-column:1/-1;justify-content:flex-start}
  .ask .ask-hint{display:none}
  .ask .ask-actions{width:100%}
  .ask .ask-actions button{flex:1 1 auto}
+ .ask .ask-bubble{max-width:92%}
+ .ask .ask-composer.docked{position:static;box-shadow:none}
+}
+@media(max-height:640px){
+ .ask .ask-composer.docked{position:static}
 }
 
 /* Dark theme */
@@ -149,6 +177,10 @@
 [data-theme="dark"] .ask .ask-error{background:#3a1f1c;border-color:#7a3b30;color:#ffc9bd}
 [data-theme="dark"] .ask .ask-signin{background:#3d2f14;color:#f5d49a}
 [data-theme="dark"] .ask .ask-count.near{color:#ffb4a3}
+[data-theme="dark"] .ask .ask-chat-list li.current{background:#26394f;box-shadow:inset 3px 0 0 #8fbff0}
+[data-theme="dark"] .ask .ask-chat-delete:not(:disabled):hover{background:#3a1f1c;color:#ffc9bd}
+[data-theme="dark"] .ask .ask-bubble{background:#2a5f8f;box-shadow:none}
+[data-theme="dark"] .ask .ask-composer.docked{box-shadow:0 12px 32px #0008}
 
 @keyframes ask-rise{from{opacity:0;transform:translateY(10px)}}
 @keyframes ask-in{from{opacity:0;transform:translateY(16px) scale(.985)}}

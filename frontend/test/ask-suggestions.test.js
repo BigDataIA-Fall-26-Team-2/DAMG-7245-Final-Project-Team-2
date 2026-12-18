@@ -91,9 +91,13 @@ test('the Ask page shows the suggestions after the form and fills the box from A
   assert.match(html, /Dashboard selection:<strong> Ally 2019-1<\/strong> · October 2022/);
   assert.match(html, /<kbd>Enter<\/kbd> to ask · <kbd>Shift<\/kbd> \+ <kbd>Enter<\/kbd> for a new line/);
   assert.match(html, /<span class="ask-count">55\/500<\/span>/);
-  assert.match(html, /<div class="ask-result" aria-live="polite"><\/div>/, 'the live region is in the page before any answer');
+  assert.match(html, /<div class="ask-thread" aria-live="polite"><\/div>/, 'the live region is in the page before any answer');
   assert.match(html, /Sign in with Clerk to ask a question\./);
-  assert.doesNotMatch(html, /Working on your question|Earlier in this visit/);
+  assert.match(html, /<aside class="card ask-sidebar"[^>]*>.*New chat<\/button><h2 id="ask-chats-title">Your chats<\/h2>/);
+  assert.match(html, /Sign in to see your saved chats\./);
+  assert.match(html, /<label for="[^"]+">Your question<\/label>/, 'a new chat asks for a question, not a follow-up');
+  assert.match(html, /Follow-ups such as “And in November\?” keep\s+the same trust and measure\./);
+  assert.doesNotMatch(html, /Working on your question|Earlier in this visit|class="ask-bubble"|ask-follow-note|docked/);
 });
 
 test('the stored claim report keeps verdicts and evidence but not the memo sentences', async () => {
@@ -127,39 +131,38 @@ test('the Ask page styles live in ask.css, scoped to .ask, with a reduced-motion
   assert.doesNotMatch(styles, /\.ask-(card|form|answer|suggestions)/, 'no leftover Ask rules in styles.css');
 });
 
-test('earlier questions: newest first, one entry per question, at most eight, never in browser storage', async () => {
-  const { addAskHistory, askHistoryLimit } = ask;
-  const entry = (id, question) => ({ id, question, answer: { status: 'answered' } });
-  let history = [];
-  for (let n = 1; n <= 10; n += 1) history = addAskHistory(history, entry(String(n), `Question ${n}`));
-  assert.equal(history.length, askHistoryLimit);
-  assert.deepEqual(history.slice(0, 2).map((item) => item.id), ['10', '9']);
-  history = addAskHistory(history, entry('11', 'Question 5'));
-  assert.deepEqual(history.map((item) => item.question).filter((q) => q === 'Question 5'), ['Question 5']);
-  assert.equal(history[0].id, '11');
+test('saved chats come from the server, never from browser storage', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../src/ask.jsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /sessionStorage|localStorage/, 'a question may quote a memo: keep it in memory only');
+  assert.doesNotMatch(source, /sessionStorage|localStorage|indexedDB/, 'a question may quote a memo: keep it on the server only');
+  assert.match(source, /chatRequest\('\/ask\/chats'/);
+  assert.match(source, /chat \? \{ question: asked, chat_id: chat \}/, 'a follow-up names its chat so the server sends the earlier turns');
+  assert.doesNotMatch(source, /addAskHistory|AskHistory/);
 });
 
 test('an answer reopened from the list says it is from earlier', () => {
   const html = renderToStaticMarkup(React.createElement(ask.AskAnswer, { answer: { status: 'clarify',
     clarifying_question: 'Which trust?' }, question: 'Late share?', earlier: true, openEvidence() {} }));
-  assert.match(html, /Asked earlier in this visit\. Ask it again for the latest data\./);
+  assert.match(html, /Saved answer from when it was asked\. Ask it again for the latest data\./);
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(ask.AskAnswer, { answer: { status: 'clarify',
-    clarifying_question: 'Which trust?' }, openEvidence() {} })), /Asked earlier/);
+    clarifying_question: 'Which trust?' }, openEvidence() {} })), /Saved answer/);
 });
 
-test('earlier questions render with buttons that reopen or refill, never run', () => {
-  const items = [{ id: '1', question: 'What was the late share for CarMax 2019-1 in July 2022?',
-    answer: { status: 'answered', answer_line: 'CarMax 2019-1: late share was 5.9794% in July 2022. Reconciled.' } },
-  { id: '2', question: 'What about Mars?', answer: { status: 'limitation', message: 'Not supported.' } }];
-  const html = renderToStaticMarkup(React.createElement(ask.AskHistory, { items, onShow() {}, onEdit() {}, onClear() {} }));
-  assert.match(html, /<h2 id="ask-history-title">Earlier in this visit<\/h2>/);
-  assert.equal((html.match(/<button type="button" class="secondary">Show answer<\/button>/g) ?? []).length, 2);
-  assert.equal((html.match(/<button type="button" class="secondary">Edit and ask again<\/button>/g) ?? []).length, 2);
-  assert.match(html, /<span class="ask-history-dot limitation" aria-hidden="true">/);
-  assert.match(html, /<p class="muted">CarMax 2019-1: late share was 5\.9794% in July 2022\. Reconciled\.<\/p>/);
+test('the chat list shows each saved chat with its size and day, marks the open one, and offers delete', () => {
+  const chats = [{ id: 'a1', title: 'How many loans were over 30 days late for Ally 2019-1 in October 2022?',
+    updated_at: '2026-12-18T15:40:00+00:00', questions: 2 },
+  { id: 'b2', title: 'Late share for CarMax 2019-1 in July 2022', updated_at: '2026-12-17T10:00:00+00:00', questions: 1 }];
+  const render = (props) => renderToStaticMarkup(React.createElement(ask.ChatList, { chats, current: 'a1',
+    onNew() {}, onOpen() {}, onDelete() {}, ...props }));
+  const html = render();
+  assert.match(html, /<li class="current"><button type="button" class="ask-chat-open" aria-current="true">/);
+  assert.match(html, /<span class="ask-chat-meta">2 questions · Dec 18<\/span>/);
+  assert.match(html, /<span class="ask-chat-meta">1 question · Dec 17<\/span>/);
+  assert.match(html, /aria-label="Delete chat: Late share for CarMax 2019-1 in July 2022"/);
+  assert.equal((html.match(/class="ask-chat-delete"/g) ?? []).length, 2);
   assert.doesNotMatch(html, /<form|type="submit"/);
-  assert.equal(renderToStaticMarkup(React.createElement(ask.AskHistory, { items: [], onShow() {}, onEdit() {}, onClear() {} })), '');
+  assert.match(render({ chats: [] }), /No saved chats yet\. Your questions are kept here, visible only to you\./);
+  assert.match(render({ chats: null }), /Loading…/);
+  assert.match(render({ error: 'API returned HTTP 500.' }), /Saved chats could not load\. API returned HTTP 500\./);
+  assert.match(render({ disabled: true }), /<button type="button" class="primary ask-new-chat" disabled="">/);
 });
