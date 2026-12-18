@@ -55,9 +55,12 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
 
     for role in ("analyst", "reviewer", "viewer"):
         assert client.get("/session", headers=session(rtl_role=role)).json() == {"role": role}
-    assert client.get("/session", headers=session()).status_code == 403
+    assert client.get("/session", headers=session()).json() == {"role": "viewer"}
+    for unassigned in (None, ""):
+        assert client.get("/session", headers=session(rtl_role=unassigned)).json() == {"role": "viewer"}
     assert client.get("/session", headers=session(rtl_role="admin")).status_code == 403
-    assert client.get("/trusts", headers=session()).status_code == 403
+    assert client.get("/trusts", headers=session()).status_code == 200
+    assert client.post("/filings/check", headers=session()).status_code == 403
     assert client.get("/trusts", headers=session(azp="https://another.example")).status_code == 401
     assert client.get("/trusts", headers=session(exp=now - 60)).status_code == 401
     assert client.get("/trusts", headers=session(iss="https://another.example")).status_code == 401
@@ -75,9 +78,9 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
         return client.post(memo_path, headers=headers, json={"action": action, "version": version, **fields})
 
     for endpoint in ("/memo", "/memo/export?version=0"):
-        assert client.get(endpoint, headers=session()).status_code == 403
+        assert client.get(endpoint, headers=session()).status_code == client.get(endpoint, headers=viewer).status_code
     assert client.post("/ask", json={"question": "Late balances?"}).status_code == 401
-    assert client.post("/ask", headers=session(), json={"question": "Late balances?"}).status_code == 403
+    assert client.post("/ask", headers=session(), json={"question": "Late balances?"}).json()["reason"] == "no_model"
     assert client.post("/ask", headers=viewer, json={"question": "Late balances?"}).json()["reason"] == "no_model"
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-only")
     query = "SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' AND measure = 'late_balance'"
@@ -113,11 +116,12 @@ def exercise_session(client, monkeypatch, tmp_path, publication, issuer, origin)
     memo_id = client.post("/memo/items", headers=analyst).json()["id"]
     memo_path = f"/memo/items/{memo_id}"
     export = f"/memo/export?memo_id={memo_id}&version="
-    for identity in (viewer, reviewer, other_reviewer, other_analyst):
+    for identity in (session(), viewer, reviewer, other_reviewer, other_analyst):
         assert client.get(memo_path, headers=identity).status_code == 404
     assert change(other_analyst, "save", 0).status_code == 404
     for action in ("save", "submit", "return", "approve"):
         assert change(viewer, action, 0).status_code == 403
+        assert change(session(), action, 0).status_code == 403
     assert change(reviewer, "submit", 0).status_code == 403
     assert change(analyst, "approve", 0).status_code == 403
     assert change(analyst, "submit", 0, title="CarMax", text="Insurance", citation_ids=["fake"]).status_code == 422

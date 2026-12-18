@@ -39,6 +39,8 @@ def require_session(credentials: HTTPAuthorizationCredentials | None = Depends(b
     if claims["azp"] not in origins or claims.get("sts") not in (None, "active"):
         raise HTTPException(401, "Invalid Clerk session", headers={"WWW-Authenticate": "Bearer"})
     role = claims.get("rtl_role")
+    if role is None or role == "":
+        role = "viewer"
     if role not in ("analyst", "reviewer", "viewer"):
         raise HTTPException(403, "This account has not been granted workspace access")
     return {"role": role, "user_id": claims["sub"]}
