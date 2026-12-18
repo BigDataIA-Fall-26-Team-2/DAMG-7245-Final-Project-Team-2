@@ -8,8 +8,10 @@
    <earlier> tags, each with the SQL that answered it or the clarifying question it got, so a
    follow-up such as "And in November?" keeps the earlier trust and measure.
 3. The SQL goes through the guard (agent/sql_guard.py) and runs on the read-only store. If the guard
-   blocks it, it fails to run, or it reads a different measure than the question names ("how many
-   loans" must read late_count), the model gets one repair attempt with the reason; then a limitation.
+   blocks it, it fails to run, it reads a different measure than the question names ("how many
+   loans" must read late_count, also when the measure is only in an evidence ID), or it answers a
+   "how many loans" question by counting summary rows with COUNT, the model gets one repair attempt
+   with the reason; then a limitation.
 4. The result is the rows themselves, the SQL that ran, the definitions of the measures involved and
    the evidence IDs behind the rows (from the guard: evidence_id columns, or the records an aggregate
    read). Every number shown comes from DuckDB, not from the model.
@@ -31,7 +33,7 @@ from .model_client import (DEFAULT_CLOCK, MIN_MAX_TOKENS, Budget, CallLog, CallR
 from .sql_guard import MAX_EVIDENCE_IDS, TOO_BROAD, run_guarded_sql
 from .sql_store import MAX_ROWS, VIEWS, SqlStore
 
-PROMPT_VERSION = "ask-sql-v5"
+PROMPT_VERSION = "ask-sql-v6"
 ASK_BUDGET = Budget(max_calls=3, max_input_tokens=10_000, max_output_tokens=1_000, seconds=30.0)
 MAX_QUESTION_CHARS = 500
 MEASURES = ("late_count", "late_balance", "late_share")
@@ -48,14 +50,21 @@ GREETING = re.compile(r"^(?:hi+|hello+|hey+|hiya|howdy|yo|greetings|good\s+(?:mo
                       r"(?:\s+(?:there|all|team|agent))?[\s!.?,:)]*$", re.I)
 THANKS = re.compile(r"^(?:thanks?|thank\s+you|thx|ty|cheers|great|cool|ok(?:ay)?|got\s+it)"
                     r"(?:\s+(?:so\s+much|a\s+lot|you))?[\s!.?,:)]*$", re.I)
+# A question about how many loans (or borrowers, accounts...) were late. Its answer is the value of
+# late_count; COUNT(...) over the views counts monthly summary rows, not loans. "Loan files" and the
+# like are records, so counting them stays allowed.
+LOAN_COUNT = re.compile(r"\bhow\s+many\s+(?:\w+\s+){0,2}(?:loans?|accounts?|contracts?|borrowers?|receivables?)\b"
+                        r"(?!\s+(?:files?|tapes?|records?|months?|reports?))|"
+                        r"\bnumber\s+of\s+(?:\w+\s+){0,2}(?:loans?|accounts?|contracts?|borrowers?)\b"
+                        r"(?!\s+(?:files?|tapes?|records?|months?|reports?))", re.I)
+COUNT_ROWS = re.compile(r"\bcount\s*\(", re.I)
 # Words that name exactly one measure. When a question names one (and only one), the SQL must read
 # that measure; otherwise the model gets one repair attempt. "How many loans were late" is late_count,
-# never late_share. "How much of the pool" asks for a share, so it does not count as late_balance.
+# never late_share. "How much" alone names no measure: "How much did that change?" in a follow-up
+# keeps the earlier measure, and "how much of the pool" is a share.
 MEASURE_WORDS = {
-    "late_count": re.compile(r"\bhow\s+many\s+(?:\w+\s+){0,2}(?:loans?|accounts?|contracts?|borrowers?|receivables?)\b|"
-                             r"\bnumber\s+of\s+(?:\w+\s+){0,2}(?:loans?|accounts?|contracts?|borrowers?)\b|"
-                             r"\b(?:loan|late|delinquen\w*)\s+count\b", re.I),
-    "late_balance": re.compile(r"\bhow\s+much\b(?!\s+of\b)|\bdollars?\b|\$|\bamount\s+owed\b|"
+    "late_count": re.compile(LOAN_COUNT.pattern + r"|\b(?:loan|late|delinquen\w*)\s+count\b", re.I),
+    "late_balance": re.compile(r"\bdollars?\b|\$|\bowe[ds]?\b|\bowing\b|\bamount\s+owed\b|"
                                r"\b(?:late|delinquent|past[\s-]due|their)\s+(?:loan\s+)?(?:balance|amount)s?\b", re.I),
     "late_share": re.compile(r"\bshare\b|\bpercent(?:age)?\b|%|\brate\b|\bratio\b", re.I),
 }
@@ -143,8 +152,10 @@ HAVING, LIMIT or OFFSET.
 measure, trust or month it means and the answer would differ (e.g. "delinquency" can mean \
 late_count, late_balance or late_share).
 - Pick the measure from the question's words: "how many loans" or "number of loans" is \
-late_count; "how much", "dollars" or "late balance" is late_balance; "share", "percent" or "rate" \
-is late_share. Never answer a "how many loans" question with late_share.
+late_count, read from its value (never COUNT rows: each row is a trust-month summary, not a loan); \
+"dollars", "owe" or "late balance" is late_balance; "share", "percent" or "rate" is late_share. \
+"How much" alone names no measure: in a follow-up it keeps the earlier question's measure. Never \
+answer a "how many loans" question with late_share.
 - Return kind "unsupported" for anything these views cannot answer: other data, advice, prices, \
 predictions.
 - Earlier questions of the same chat may come first in <earlier> tags, each with the SQL that \
@@ -201,9 +212,11 @@ def _limitation(reason: str, key: str | None = None) -> AskResult:
     return AskResult(status="limitation", message=MESSAGES[key or reason], reason=reason)
 
 
-def _measures_read(sql: str, cols: list[str], rows: list[list]) -> set[str]:
-    """The measures a query reads: named in its SQL, or in a measure column of its rows."""
-    used = {m for m in MEASURES if f"'{m}'" in (sql or "")}
+def _measures_read(sql: str, cols: list[str], rows: list[list], evidence_ids=()) -> set[str]:
+    """The measures a query reads: named in its SQL (also inside an evidence ID such as
+    '1762278:2022-07:late_share'), in the evidence IDs behind its rows, or in a measure column."""
+    used = {m for m in MEASURES if f"'{m}'" in (sql or "") or f":{m}'" in (sql or "")}
+    used |= {key.rsplit(":", 1)[-1] for key in evidence_ids if key.rsplit(":", 1)[-1] in MEASURES}
     if "measure" in cols:
         used |= {r[cols.index("measure")] for r in rows if r[cols.index("measure")] in MEASURES}
     return used
@@ -302,7 +315,7 @@ def ask(question: str, store: SqlStore, model: ModelClient | Callable[[], ModelC
         used_in += reply.input_tokens if reply.input_tokens is not None else needed
         used_out += reply.output_tokens if reply.output_tokens is not None else max_tokens
 
-        result, outcome, problem = _handle(reply, store, asked_measure(q))
+        result, outcome, problem = _handle(reply, store, asked_measure(q), bool(LOAN_COUNT.search(q)))
         cost = cost_usd(model.model, reply.input_tokens, reply.output_tokens)
         record(event="call", attempt=calls, input_tokens=reply.input_tokens, output_tokens=reply.output_tokens,
                cost_usd=None if cost is None else str(cost), latency_ms=latency, outcome=outcome,
@@ -322,7 +335,8 @@ def asked_measure(question: str) -> str | None:
     return named[0] if len(named) == 1 else None
 
 
-def _handle(reply, store: SqlStore, asked: str | None = None) -> tuple[AskResult | None, str, str | None]:
+def _handle(reply, store: SqlStore, asked: str | None = None,
+            loan_count: bool = False) -> tuple[AskResult | None, str, str | None]:
     """(result or None, log outcome, problem to send back for repair)."""
     if reply.stop_reason == "refusal":
         return None, "refusal", None
@@ -349,8 +363,11 @@ def _handle(reply, store: SqlStore, asked: str | None = None) -> tuple[AskResult
     if not out.ok:
         return None, "query_error", f"the query failed to run: {out.error}"
     result = _answered(out, store)
-    used = _measures_read(result.sql, result.columns, result.rows)
+    used = _measures_read(result.sql, result.columns, result.rows, result.evidence_ids)
     if asked and used and asked not in used:
         return None, "wrong_measure", (f"the question asks for {asked}, but the query reads "
                                        f"{', '.join(sorted(used))}")
+    if loan_count and COUNT_ROWS.search(result.sql or ""):
+        return None, "counted_rows", ("the question asks how many loans: read the value of late_count. "
+                                      "COUNT counts the views' monthly summary rows, not loans")
     return result, "ok", None

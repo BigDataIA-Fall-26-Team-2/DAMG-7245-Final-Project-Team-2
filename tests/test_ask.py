@@ -466,6 +466,8 @@ def test_a_greeting_inside_a_real_question_is_not_cut_short(sql_store):
     ("What was the late share in July?", "late_share"),
     ("What percent of the pool was late?", "late_share"),
     ("How much of the pool was late?", None),                    # a share, not dollars: no check
+    ("How much did that change from June?", None),               # "how much" alone: keep the earlier measure
+    ("What was the change in late balance in dollars?", "late_balance"),
     ("How did delinquency change?", None),                       # no measure named: the model may clarify
     ("How many loans were late and what was their balance?", None),   # two named: no check
     ("What was the late share of the pool balance?", "late_share"),   # "pool balance" is not the late balance
@@ -489,3 +491,56 @@ def test_the_wrong_measure_twice_is_a_limitation_not_a_wrong_answer(sql_store):
     share = "SELECT value, evidence_id FROM verified_measures WHERE measure = 'late_share'"
     r = ask("How many loans were late?", sql_store, FakeModel([sql(share), sql(share)]))
     assert r.status == "limitation" and r.reason == "no_safe_query" and r.rows == []
+
+
+# PR #94 review: "how much" alone keeps the earlier measure; a loan count is read from late_count's value.
+CHANGE_COUNT = ("SELECT j.value - i.value AS change, i.evidence_id AS june_id, j.evidence_id AS july_id "
+                "FROM verified_measures i JOIN verified_measures j ON i.cik = j.cik AND i.measure = j.measure "
+                "WHERE i.cik = '1762278' AND i.measure = 'late_count' AND i.report_month = '2022-06' "
+                "AND j.report_month = '2022-07'")
+CHANGE_BALANCE = CHANGE_COUNT.replace("late_count", "late_balance")
+HOW_MANY = "How many loans were late for CarMax 2019-1 in July 2022?"
+JULY_COUNT = ("SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' "
+              "AND report_month = '2022-07' AND measure = 'late_count'")
+SHARE_BY_ID = "SELECT value, evidence_id FROM verified_measures WHERE evidence_id = '1762278:2022-07:late_share'"
+COUNTED_ROWS = ("SELECT COUNT(*) AS late_loans FROM verified_measures WHERE cik = '1762278' "
+                "AND report_month = '2022-07' AND measure = 'late_count'")
+
+
+@pytest.mark.parametrize("follow_up", ["How did that change from June?", "How much did that change from June?"])
+def test_a_change_follow_up_keeps_the_loan_count(sql_store, follow_up):
+    earlier = [Turn(question=HOW_MANY, sql=JULY_COUNT)]
+    fake, log = FakeModel([sql(CHANGE_COUNT), sql(CHANGE_BALANCE)]), CallLog()
+    r = ask(follow_up, sql_store, fake, log=log, history=earlier)
+    assert r.status == "answered" and r.rows[0][0] == Decimal("4") and len(fake.calls) == 1
+    assert [x.outcome for x in log.records if x.event == "call"] == ["ok"]
+
+
+def test_an_explicit_dollar_follow_up_switches_to_the_late_balance(sql_store):
+    earlier = [Turn(question=HOW_MANY, sql=JULY_COUNT)]
+    fake = FakeModel([sql(CHANGE_BALANCE)])
+    r = ask("What was the change in late balance in dollars?", sql_store, fake, history=earlier)
+    assert r.status == "answered" and r.rows[0][0] == Decimal("-415179.38") and len(fake.calls) == 1
+
+
+@pytest.mark.parametrize("wrong, reason", [
+    (SHARE_BY_ID, "asks for late_count, but the query reads late_share"),   # measure only in the evidence ID
+    (COUNTED_ROWS, "COUNT counts the views' monthly summary rows, not loans"),  # 1 summary row, not 1,335 loans
+])
+def test_a_how_many_loans_answer_reads_the_late_count_value(sql_store, wrong, reason):
+    fake = FakeModel([sql(wrong), sql(JULY_COUNT)])
+    r = ask(HOW_MANY, sql_store, fake)
+    assert r.status == "answered" and r.rows == [[Decimal("1335"), "1762278:2022-07:late_count"]]
+    assert len(fake.calls) == 2 and reason in fake.calls[1]["messages"][0]["content"]
+    again = ask(HOW_MANY, sql_store, FakeModel([sql(wrong), sql(wrong)]))
+    assert again.status == "limitation" and again.reason == "no_safe_query" and again.rows == []
+
+
+def test_the_right_late_count_query_and_a_count_of_records_need_no_repair(sql_store):
+    fake = FakeModel([sql(JULY_COUNT)])
+    r = ask(HOW_MANY, sql_store, fake)
+    assert r.status == "answered" and r.rows[0][0] == Decimal("1335") and len(fake.calls) == 1
+    records = FakeModel([sql("SELECT COUNT(*) AS trusts FROM verified_measures "
+                             "WHERE measure = 'late_count' AND report_month = '2022-07'")])
+    r = ask("How many trusts have a verified late count for July 2022?", sql_store, records)
+    assert r.status == "answered" and r.rows[0][0] == 2 and len(records.calls) == 1

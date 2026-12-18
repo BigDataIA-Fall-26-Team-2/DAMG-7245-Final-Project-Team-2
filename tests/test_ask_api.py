@@ -350,3 +350,26 @@ def test_a_chat_deleted_while_its_follow_up_runs_is_not_brought_back(chats, monk
     # Control: a question without a chat id still starts a new chat.
     fresh = chats.post('/ask', json={'question': 'Show late loans'})
     assert fresh.status_code == 200 and [c['id'] for c in chats.get('/ask/chats').json()] == [fresh.json()['chat_id']]
+
+
+HOW_MANY = "How many loans were late for CarMax 2019-1 in July 2022?"
+JULY_COUNT = ("SELECT value, evidence_id FROM verified_measures WHERE cik = '1762278' "
+              "AND report_month = '2022-07' AND measure = 'late_count'")
+
+
+@pytest.mark.parametrize('wrong', [
+    "SELECT value, evidence_id FROM verified_measures WHERE evidence_id = '1762278:2022-07:late_share'",
+    "SELECT COUNT(*) AS late_loans FROM verified_measures WHERE cik = '1762278' AND report_month = '2022-07' "
+    "AND measure = 'late_count'",
+])
+def test_how_many_loans_over_http_is_repaired_to_the_reported_count(client, monkeypatch, wrong):
+    from decimal import Decimal
+    model = replies(monkeypatch, wrong, JULY_COUNT)
+    body = client.post('/ask', json={'question': HOW_MANY}).json()
+    assert body['status'] == 'answered' and len(model.calls) == 2
+    assert [Decimal(str(row[0])) for row in body['rows']] == [Decimal('1335')]
+    assert body['evidence_ids'] == ['1762278:2022-07:late_count'] and '1,335' in body['answer_line']
+    model = replies(monkeypatch, wrong, wrong)
+    body = client.post('/ask', json={'question': HOW_MANY}).json()
+    assert body['status'] == 'limitation' and body['reason'] == 'no_safe_query'
+    assert body['rows'] == [] and body['answer_line'] is None and len(model.calls) == 2
