@@ -7,7 +7,7 @@ import { ReviewerPicker } from './reviewer-picker.jsx';
 
 const labels = { draft: 'Draft', submitted: 'Awaiting review', returned: 'Changes requested', approved: 'Approved', withdrawn: 'Withdrawn' };
 
-export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision, trust, period }) {
+export function MemoWorkspace({ account, measures, openEvidence, initialMemo, getToken, reviewers = [], onUpdate, requestedRevision, trust, period, onClaimReport, onAsk }) {
   const [memo, setMemo] = useState(() => {
     if (initialMemo) return initialMemo;
     try { return JSON.parse(localStorage.getItem(memoKey)) ?? emptyMemo; }
@@ -24,7 +24,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [claimCheck, runClaimCheck] = useClaimCheck(getToken);
+  const [claimCheck, runClaimCheck] = useClaimCheck(getToken, onClaimReport);
   const analyst = (account.roleId ?? account.name.toLowerCase()) === 'analyst';
   const reviewer = (account.roleId ?? account.name.toLowerCase()) === 'reviewer';
   const dirty = saveDraft(memo, draft) !== memo;
@@ -227,7 +227,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
         </li>)}</ul>
       </section>
     </div>
-    <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} citations={citations} />
+    <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} onAsk={onAsk} citations={citations} />
     {comments.length > 0 && <section className="card reviewer-comments" aria-labelledby="comments-title">
       <h2 id="comments-title">Reviewer comments</h2>
       <ol className="comment-list">{comments.map((event, index) => <li key={index}>

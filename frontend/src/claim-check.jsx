@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { monthLabel, names, readApi } from './evidence.js';
+import { questionForClaim } from './ask-suggestions.js';
 import { correctionsFor } from './memo-helpers.js';
 
 // Advisory claim check for the Credit memo page (#73). It only shows verdicts: it never saves,
@@ -56,7 +57,7 @@ export function evidenceLabel(id) {
   return (names[measure] ?? measure) + ' · ' + monthLabel(period);
 }
 
-export function useClaimCheck(getToken) {
+export function useClaimCheck(getToken, onReport) {
   const [state, setState] = useState({ busy: false, error: '', report: null, text: null });
   const active = useRef(null);
   useEffect(() => () => active.current?.abort(), []);
@@ -68,7 +69,10 @@ export function useClaimCheck(getToken) {
     setState((current) => ({ ...current, busy: true, error: '' }));
     try {
       const report = await readApi('/memo/check', controller.signal, getToken, { text, cik: trust.trust_id, period });
-      if (!controller.signal.aborted) setState({ busy: false, error: '', report, text });
+      if (!controller.signal.aborted) {
+        setState({ busy: false, error: '', report, text });
+        onReport?.(report);
+      }
     } catch (failure) {
       if (!controller.signal.aborted) setState((current) => ({ ...current, busy: false, error: failure.message }));
     } finally {
@@ -94,7 +98,7 @@ export function CheckClaimsButton({ check, run, text, trust, period, disabled })
   </>;
 }
 
-export function ClaimCheckCard({ check, currentText, openEvidence, citations = [] }) {
+export function ClaimCheckCard({ check, currentText, openEvidence, onAsk, citations = [] }) {
   if (!check.busy && !check.error && !check.report) return null;
   const { report } = check;
   return <section className="card claim-check" aria-labelledby="claim-check-title">
@@ -102,11 +106,11 @@ export function ClaimCheckCard({ check, currentText, openEvidence, citations = [
     <p className="muted">Advice only. The checker never changes or approves the memo. A reviewer approves memo claims.</p>
     {check.busy && <p role="status">Checking the memo’s claims against the filing evidence…</p>}
     {check.error && <p role="alert">{check.error}</p>}
-    {report && <ClaimResults report={report} stale={currentText !== check.text} openEvidence={openEvidence} citations={citations} />}
+    {report && <ClaimResults report={report} stale={currentText !== check.text} openEvidence={openEvidence} onAsk={onAsk} citations={citations} />}
   </section>;
 }
 
-export function ClaimResults({ report, stale, openEvidence, citations = [] }) {
+export function ClaimResults({ report, stale, openEvidence, onAsk, citations = [] }) {
   return <div aria-live="polite">
     {report.claims.length > 0 && <p><strong>{claimSummary(report.claims)}</strong></p>}
     <p>Trust: {report.context.trust} (selected on the Trust dashboard)<br />
@@ -117,6 +121,7 @@ export function ClaimResults({ report, stale, openEvidence, citations = [] }) {
     {!report.claims.length && <p>No sentences to check.</p>}
     <ol className="memo-history">{report.claims.map((claim, index) => {
       const [label, tone] = verdictBadge(claim);
+      const question = onAsk && questionForClaim(claim, report.context.trust);
       const wordings = correctionsFor(claim, citations);
       return <li key={index}>
         <p><q>{claim.sentence}</q> <span className={'badge ' + tone}>{label}</span></p>
@@ -132,6 +137,8 @@ export function ClaimResults({ report, stale, openEvidence, citations = [] }) {
         {claim.evidence_ids.length > 0 && <ul className="citation-list">{claim.evidence_ids.map((id) => <li key={id}>
           <button className="figure" onClick={(event) => openEvidence(id, event.currentTarget)}>{evidenceLabel(id)}</button>
         </li>)}</ul>}
+        {question && <p><button type="button" className="secondary" title={question}
+          onClick={() => onAsk(question)}>Ask about this</button></p>}
       </li>;
     })}</ol>
   </div>;
