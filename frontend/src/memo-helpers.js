@@ -30,9 +30,9 @@ export function citationCalculation(row) {
   return lines;
 }
 
-// Notes reviewers left on the memo, newest first: comments, requested changes and approvals with a note.
+// Notes reviewers left on the memo, oldest first: comments, requested changes and approvals with a note.
 export function reviewerComments(history) {
-  return history.filter((event) => event.role === 'Reviewer' && event.note).reverse();
+  return history.filter((event) => event.role === 'Reviewer' && event.note);
 }
 
 // A ready-to-copy sentence for an attached figure, stated exactly as the evidence shows it.
