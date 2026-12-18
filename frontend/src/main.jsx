@@ -140,7 +140,8 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         <header className="page-header">
           <div><p className="eyebrow">Portfolio surveillance</p><h1>Trust dashboard</h1>
             <p>Review monthly performance and trace each figure back to its filing.</p></div>
-          {payload && <DataStatus payload={payload} freshness={freshness} />}
+          {payload && <DataStatus payload={payload} freshness={freshness} getToken={getToken}
+            isAnalyst={Boolean(getToken && account.roleId === 'analyst')} checkAvailable={filings?.enabled === true} />}
         </header>
         {trustRequest?.error && <p role="alert">{trustRequest.error.message} Start the local API and reload.</p>}
         {!trustRequest && <p role="status">Loading trusts…</p>}
@@ -162,7 +163,7 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         {trust && !measuresRequest && <p role="status">Loading measures…</p>}
         {measuresRequest?.error && <p role="alert">{measuresRequest.error.message}</p>}
         {payload && <>
-          {selectedPeriod && <MonthReview period={selectedPeriod} rows={payload.measures} openEvidence={openEvidence} />}
+          {selectedPeriod && <MonthReview key={trust.trust_id + ':' + selectedPeriod} period={selectedPeriod} periods={trust.periods} rows={payload.measures} openEvidence={openEvidence} />}
           <Trend key={trust.trust_id} periods={trust.periods} rows={payload.measures} selected={selectedPeriod} openEvidence={openEvidence} />
           <Measures rows={monthlyRows} openEvidence={openEvidence} />
           {selectedPeriod && trust.name.startsWith("AmeriCredit") && <AmeriCreditShare

@@ -2,6 +2,8 @@ import { verifiedFilingBreakdown, verifiedFilingCells } from './filing-cells.js'
 import React, { useEffect, useRef, useState } from 'react';
 import { evidenceAmount, loanFileBreakdown, evidenceStatus, formatValue, lateShareTrendValue, measureLabel, monthLabel, readApi, reportBasisTrend } from './evidence.js';
 
+import { delinquencyTotal } from './month-review.js';
+
 function Badge({ row }) {
   return <span className={'badge ' + row.status}>{evidenceStatus(row)}</span>;
 }
@@ -51,23 +53,44 @@ export function Trend({ periods, rows, selected, openEvidence }) {
 }
 
 export function Measures({ rows, openEvidence }) {
+  const [threshold, setThreshold] = useState(30);
+  const bucketRows = rows.filter((row) => ['late_count', 'late_balance'].includes(row.measure));
   return (
     <section className="card" aria-labelledby="measures-title">
-      <h2 id="measures-title">Monthly figures</h2>
-      <p className="muted">Select a reported or calculated figure to see how it was checked.</p>
-      {rows.length ? <div className="table-scroll"><table>
-        <thead><tr><th scope="col">Measure</th><th scope="col">Reported</th><th scope="col">Calculated</th><th scope="col">Status</th></tr></thead>
-        <tbody>{rows.map((row) => (
-          <tr key={row.evidence_id}>
-            <th scope="row">{measureLabel(row)}</th>
-            {['reported', 'calculated'].map((kind) => {
-              const value = formatValue(row[kind + '_value'], row.unit);
-              return <td key={kind}><button className="figure" aria-label={kind + ' ' + measureLabel(row) + ' ' + value} onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{value}</button></td>;
-            })}
-            <td><Badge row={row} />{row.reason && row.status !== 'reconciled' && <p className="muted measure-reason">{row.reason}</p>}</td>
-          </tr>
-        ))}</tbody>
-      </table></div> : <p>No figures are available for this month.</p>}
+      <div className="monthly-figures-heading">
+        <h2 id="measures-title">Monthly figures</h2>
+        <label>Days past due <select value={threshold} onChange={(event) => setThreshold(Number(event.target.value))}>
+          {[30, 60, 90].map((days) => <option key={days} value={days}>Over {days} days</option>)}
+        </select></label>
+      </div>
+      {threshold > 30 ? <>
+        <p className="muted">Calculated from the selected month’s loan-file delinquency groups.</p>
+        {bucketRows.length ? <div className="table-scroll"><table>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Calculated</th></tr></thead>
+          <tbody>{bucketRows.map((row) => {
+            const total = delinquencyTotal(row, threshold);
+            const value = formatValue(total, row.unit);
+            return <tr key={row.evidence_id}><th scope="row">{row.measure === 'late_count' ? 'Late loan count' : 'Late loan balance'}</th>
+              <td>{total === null ? value : <button className="figure"
+                onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{value}</button>}</td></tr>;
+          })}</tbody>
+        </table></div> : <p>No delinquency groups are available for this month.</p>}
+      </> : <>
+        <p className="muted">Select a reported or calculated figure to see how it was checked.</p>
+        {rows.length ? <div className="table-scroll"><table>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Reported</th><th scope="col">Calculated</th><th scope="col">Status</th></tr></thead>
+          <tbody>{rows.map((row) => (
+            <tr key={row.evidence_id}>
+              <th scope="row">{measureLabel(row)}</th>
+              {['reported', 'calculated'].map((kind) => {
+                const value = formatValue(row[kind + '_value'], row.unit);
+                return <td key={kind}><button className="figure" aria-label={kind + ' ' + measureLabel(row) + ' ' + value} onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{value}</button></td>;
+              })}
+              <td><Badge row={row} />{row.reason && row.status !== 'reconciled' && <p className="muted measure-reason">{row.reason}</p>}</td>
+            </tr>
+          ))}</tbody>
+        </table></div> : <p>No figures are available for this month.</p>}
+      </>}
     </section>
   );
 }
