@@ -94,3 +94,11 @@ test('below an answer the suggestions get a "Related questions" heading; under t
   assert.match(render(true), /^<div class="ask-suggestions"><h2 class="ask-suggestions-title">Related questions<\/h2>/);
   assert.doesNotMatch(render(false), /Related questions/);
 });
+
+test('suggestion buttons keep the secondary style with smaller, normal-weight text', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ask-suggestions \.secondary\{font-size:\.82rem;font-weight:400;padding:6px 10px;text-align:left\}/);
+  const html = renderToStaticMarkup(React.createElement(ask.SuggestedQuestions, { suggestions: suggestQuestions({ report: REPORT }), onPick() {} }));
+  assert.doesNotMatch(html, /class="primary"/, 'never styled like Run question');
+});
