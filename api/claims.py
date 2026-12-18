@@ -8,7 +8,9 @@ Local demo mode (no Clerk configured, so require_session returns None) and a mis
 ANTHROPIC_API_KEY both give a rules-only check that never calls the model.
 """
 import os
+import re
 from datetime import datetime
+from decimal import Decimal
 from threading import BoundedSemaphore
 from typing import Literal
 
@@ -80,6 +82,92 @@ def _dashboard_ids(snapshot, ids: list[str]) -> list[str]:
             for r in records]
 
 
+# ---------- readable reasons: the checker's reason text, reworded for an analyst ----------
+# Only the wording changes; agent/verdict.py decides the verdict and its evidence as before.
+
+LABELS = {"late_count": "Loans over 30 days late", "late_balance": "Balance over 30 days late",
+          "late_share": "Late share · report basis"}                      # the dashboard's labels (evidence.js)
+NAMES = {"late_count": "number of late loans", "late_balance": "late balance", "late_share": "late share"}
+UNIT_WORDS = {"percent": "percent", "points": "percentage points", "USD": "dollars", "loans": "loans"}
+STATUS_WORDS = {"not_reconciled": "does not reconcile", "held": "is held", "unverified_inputs": "has unverified inputs",
+                "no_comparable_evidence": "has no comparable evidence", "reported": "is reported only"}
+DIRECTIONS = {"up": "went up", "down": "went down", "flat": "stayed the same"}
+STOPS = {"model_error": "the model could not be reached", "refusal": "the model declined to answer",
+         "invalid_answer": "the model gave no valid answer", "input_too_long": "the sentence is too long for the model",
+         "input_rejected": "the model rejected the input"}
+CHECKABLE = "It can check: {}, {} and {}.".format(*LABELS.values())
+_M = r"(late_count|late_balance|late_share)"
+_EVIDENCE_LINES = re.compile(_M + r" \d{4}-\d{2}: ")
+_REPORTED = re.compile(_M + r" (\d{4}-\d{2}): (\S+) (\w+) is the filing's own number \(line (.*?)\), "
+                       r"not verified against the loan file; not used for a verdict\.")
+_UNVERIFIED = re.compile(_M + r" for (\d{4}-\d{2}) is (\w+) \(\w+\): (.*?)\.? Not used for a verdict\.")
+_NO_EVIDENCE = re.compile(r"No " + _M + r" evidence for (.+) in (\d{4}-\d{2})\.")
+_UNIT_RULE = re.compile(r"A (level|change) of (\w+) is in ([\w/]+), not (\w+)\.")
+_WENT = re.compile(r"The " + _M + r" went (up|down|flat)")
+_STOPPED = re.compile(r"the claim agent stopped: (\w+)\.")
+
+
+def month(period: str) -> str:
+    return datetime.strptime(period, "%Y-%m").strftime("%B %Y")
+
+
+def amount(value, unit: str) -> str:
+    value = Decimal(value)
+    return f"${value:,.2f}" if unit == "USD" else f"{value:.4f}%" if unit == "percent" else f"{value:,.0f}"
+
+
+def filing_line(lines: list[str]) -> str:
+    if all(re.fullmatch(r"[0-9]+[a-z]?", line) for line in lines):
+        return "filing line" + ("s " if len(lines) > 1 else " ") + " and ".join(lines)
+    return "filing: " + "; ".join(lines)
+
+
+def evidence_text(ids: list[str], records) -> str:
+    """One sentence per measure: "Balance over 30 days late: $1 in June 2022 → $2 in July 2022. Both
+    reconciled (filing line 74e)." Values are the filing's own numbers, as the verdict used them."""
+    groups = {}
+    for key in ids:
+        if key in records:
+            groups.setdefault(records[key].measure, []).append(records[key])
+    out = []
+    for measure, rows in groups.items():
+        values = " → ".join(f"{amount(r.reported_value, r.unit)} in {month(r.report_month)}" for r in rows)
+        lines = list(dict.fromkeys(r.report_line for r in rows if r.report_line))
+        word = " ".join(STATUS_WORDS.get(s, s.replace("_", " ")) if s != "reconciled" else s
+                        for s in dict.fromkeys(r.status for r in rows))
+        status = ({1: "", 2: "Both "}.get(len(rows), "All ") + word).strip()
+        status = status[0].upper() + status[1:]
+        out.append(f"{LABELS.get(measure, measure)}: {values}. {status}" + (f" ({filing_line(lines)})." if lines else "."))
+    return " ".join(out)
+
+
+def _reword(text: str) -> str:
+    text = _REPORTED.sub(lambda m: f"{LABELS[m[1]]}: {amount(m[3], m[4])} in {month(m[2])} is the filing's own number "
+                                   f"({filing_line([m[5]])}), not yet verified against the loan file, so it is not "
+                                   "used for a verdict.", text)
+    text = _UNVERIFIED.sub(lambda m: f"{LABELS[m[1]]} for {month(m[2])} {STATUS_WORDS.get(m[3], m[3])} ({m[4]}), "
+                                     "so it is not used for a verdict.", text)
+    text = _NO_EVIDENCE.sub(lambda m: f"No {LABELS[m[1]]} evidence for {m[2]} in {month(m[3])}.", text)
+    text = _UNIT_RULE.sub(lambda m: f"A {m[1]} of the {NAMES.get(m[2], m[2])} is measured in "
+                                    f"{' or '.join(UNIT_WORDS.get(u, u) for u in m[3].split('/'))}, "
+                                    f"not {UNIT_WORDS.get(m[4], m[4])}.", text)
+    text = _WENT.sub(lambda m: f"The {NAMES[m[1]]} {DIRECTIONS[m[2]]}", text)
+    text = _STOPPED.sub(lambda m: f"the claim agent stopped ({STOPS.get(m[1], 'it reached its cost or time limit')}).", text)
+    text = text.replace("The sentence does not use an approved measure.",
+                        "The sentence does not use a measure the checker can verify. " + CHECKABLE)
+    return re.sub(_M, lambda m: NAMES[m[1]], text).strip()
+
+
+def readable_reason(reason: str, evidence_ids: list[str], records) -> str:
+    """The verdict's reason with plain measure names, months, dollars and percents. When the verdict
+    lists its verified evidence (cik:month:measure lines), that part is rebuilt from the records."""
+    lines = _EVIDENCE_LINES.search(reason)
+    if lines and not _REPORTED.match(reason, lines.start()):
+        note = _reword(reason[:lines.start()])
+        return (note + " " + evidence_text(evidence_ids, records)).strip()
+    return _reword(reason)
+
+
 @router.post("/check", response_model=ClaimReport)
 def check_memo(body: MemoText, request: Request, session=Depends(require_session)):
     if session is not None and session["role"] not in ("analyst", "reviewer"):
@@ -112,7 +200,8 @@ def check_memo(body: MemoText, request: Request, session=Depends(require_session
         for sentence in sentences:
             r = check_claim(sentence, ctx, store, model=model if live else None, log=log)
             claims.append(CheckedClaim(
-                sentence=sentence, status=r.status, verdict=r.verdict.verdict, reason=r.verdict.reason,
+                sentence=sentence, status=r.status, verdict=r.verdict.verdict,
+                reason=readable_reason(r.verdict.reason, r.verdict.evidence_ids, state.snapshot.records),
                 source=r.source, suggested_wording=r.suggested_wording, clarifying_question=r.clarifying_question,
                 manual_review=r.manual_review, evidence_ids=_dashboard_ids(state.snapshot, r.verdict.evidence_ids)))
     finally:

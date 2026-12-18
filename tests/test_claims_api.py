@@ -2,6 +2,7 @@
 FakeModel only; no paid model call. Run: pytest -q tests/test_claims_api.py
 """
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
@@ -72,6 +73,9 @@ def test_local_demo_mode_checks_with_rules_only_and_never_builds_the_model(app, 
         assert got == [(SUPPORTED, "supported", "rules", False), (CONTRADICTED, "contradicted", "rules", False),
                        (UNREADABLE, "insufficient_evidence", "none", True)]
         assert "no model is configured" in report["claims"][2]["reason"]
+        assert report["claims"][0]["reason"] == ("Balance over 30 days late: $14,433,950.26 in June 2022 → "
+                                                 "$14,018,770.88 in July 2022. Both reconciled (filing line 74).")
+        assert report["claims"][1]["reason"].startswith("The late balance went down, not up. Balance over 30 days late:")
         assert report["claims"][1]["suggested_wording"] == \
             "The late balance fell from $14,433,950.26 in June 2022 to $14,018,770.88 in July 2022."
         # Evidence IDs are dashboard IDs that the existing evidence panel can open.
@@ -205,3 +209,60 @@ def test_an_error_does_not_leave_the_check_slot_locked(app, monkeypatch):
     with TestClient(app, raise_server_exceptions=False) as client:
         assert client.post("/memo/check", json=body(SUPPORTED)).status_code == 500
         assert client.post("/memo/check", json=body(SUPPORTED)).status_code == 200
+
+
+# ---------- readable reasons (wording only; agent/verdict.py decides as before) ----------
+
+CODE_NAMES = re.compile(r"late_(count|balance|share)|\b\d{4}-\d{2}\b|\b(USD|reconciled \(|not_reconciled|budget_\w+)\b")
+
+
+def reasons(client, text, cik=CARMAX, period="2022-07"):
+    return [(c["verdict"], c["reason"]) for c in client.post("/memo/check", json=body(text, cik, period)).json()["claims"]]
+
+
+def test_reasons_use_plain_labels_months_and_amounts(app):
+    with TestClient(app) as client:
+        got = reasons(client, "The late share was 5.9794% in July 2022. The ending pool balance fell in July 2022. "
+                              "Late loans rose in July 2022. The late share rose by 3% in July 2022.")
+    assert got == [
+        ("supported", "Late share · report basis: 5.9794% in July 2022. Reconciled (filing line 74)."),
+        ("insufficient_evidence", "The sentence does not use a measure the checker can verify. It can check: "
+                                  "Loans over 30 days late, Balance over 30 days late and Late share · report basis."),
+        ("insufficient_evidence", "Loans over 30 days late: 1,331 in June 2022 is the filing's own number (filing line 74), "
+                                  "not yet verified against the loan file, so it is not used for a verdict."),
+        ("ambiguous", "A % change in a share may be relative or in percentage points. Late share · report basis: "
+                      "5.7598% in June 2022 → 5.9794% in July 2022. Both reconciled (filing line 74)."),
+    ]
+
+
+def test_unverified_and_missing_evidence_read_plainly(app):
+    with TestClient(app) as client:
+        got = reasons(client, "The late balance was $2,000,000.00 in July 2022. The late share was 3.1% in July 2022. "
+                              "Late loans totalled 500 in July 2022. The late balance fell in July 2022.",
+                      cik="9999999")
+    assert got == [
+        ("insufficient_evidence", "Balance over 30 days late for July 2022 does not reconcile (differs by $100.00), "
+                                  "so it is not used for a verdict."),
+        ("insufficient_evidence", "Late share · report basis for July 2022 is held (pool balance basis not settled), "
+                                  "so it is not used for a verdict."),
+        ("insufficient_evidence", "Loans over 30 days late for July 2022 has no comparable evidence (matches the report), "
+                                  "so it is not used for a verdict."),
+        ("insufficient_evidence", "No Balance over 30 days late evidence for Example Auto Trust 2020-1 in June 2022."),
+    ]
+    assert not any(CODE_NAMES.search(reason) for _, reason in got)
+
+
+@pytest.mark.parametrize("raw, readable", [
+    ("The rules could not read the sentence; the claim agent stopped: budget_calls.",
+     "The rules could not read the sentence; the claim agent stopped (it reached its cost or time limit)."),
+    ("The rules could not read the sentence; the claim agent stopped: invalid_answer.",
+     "The rules could not read the sentence; the claim agent stopped (the model gave no valid answer)."),
+    ("A level of late_share is in percent, not USD. ", "A level of the late share is measured in percent, not dollars."),
+    ("A change of late_count is in loans/percent, not points. ",
+     "A change of the number of late loans is measured in loans or percent, not percentage points."),
+    ("All three late-loan measures went up. ", "All three late-loan measures went up."),
+    ("Waiting for the analyst to answer a clarifying question.", "Waiting for the analyst to answer a clarifying question."),
+])
+def test_other_reasons_are_reworded_without_code_names(raw, readable):
+    assert claims_api.readable_reason(raw, [], {}) == readable
+    assert not CODE_NAMES.search(readable)
