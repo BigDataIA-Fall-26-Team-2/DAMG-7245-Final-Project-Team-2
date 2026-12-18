@@ -161,6 +161,8 @@ def dashboard_router():
         return {
             "snapshot_id": state.snapshot.snapshot_id,
             "freshness": freshness(state.snapshot, trust.periods[-1]),
+            "published_at": state.snapshot.published_at,
+            "loaded_at": state.snapshot_loaded_at,
             "measures": [project(state.snapshot, r) for r in state.snapshot.records.values() if r.cik == cik],
         }
 

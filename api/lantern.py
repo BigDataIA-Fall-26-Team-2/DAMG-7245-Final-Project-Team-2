@@ -21,6 +21,7 @@ class Snapshot:
     snapshot_id: str
     checked_at: datetime
     records: dict[str, EvidenceRecord]
+    published_at: datetime | None = None
 
 
 def read_snapshot(directory: Path) -> Snapshot:
@@ -46,12 +47,18 @@ def read_s3_snapshot(uri: str) -> Snapshot:
     def read(name):
         key = f"{prefix}/{folder}{name}"
         try:
-            with closing(client.get_object(Bucket=location.netloc, Key=key)["Body"]) as body:
-                return BytesIO(body.read())
+            obj = client.get_object(Bucket=location.netloc, Key=key)
+            with closing(obj["Body"]) as body:
+                return BytesIO(body.read()), obj.get("LastModified")
         except (BotoCoreError, ClientError) as exc:
             raise RuntimeError(f"Unable to load Lantern snapshot object s3://{location.netloc}/{key}") from exc
 
-    return _read_artifacts(read("evidence.parquet"), read("evidence_months.parquet"))
+    evidence, evidence_uploaded = read("evidence.parquet")
+    months, months_uploaded = read("evidence_months.parquet")
+    snapshot = _read_artifacts(evidence, months)
+    if evidence_uploaded is not None and months_uploaded is not None:
+        snapshot.published_at = max(evidence_uploaded, months_uploaded)
+    return snapshot
 
 
 def _read_artifacts(evidence_file, months_file) -> Snapshot:

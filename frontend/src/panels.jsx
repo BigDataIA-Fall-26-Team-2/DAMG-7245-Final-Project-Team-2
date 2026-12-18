@@ -7,30 +7,45 @@ function Badge({ row }) {
 }
 
 export function Trend({ periods, rows, selected, openEvidence }) {
+  const [expanded, setExpanded] = useState(false);
   const differentBasis = rows.some((row) => row.report_share_basis === 'beginning of period');
   const trend = reportBasisTrend(periods, rows).map((entry) => ({
     ...entry, value: lateShareTrendValue(entry.row, differentBasis),
   }));
+  const selectedIndex = trend.findIndex(({ period }) => period === selected);
+  const windowStart = Math.max(0, Math.min((selectedIndex < 0 ? trend.length - 1 : selectedIndex) - 5, trend.length - 6));
+  const visible = expanded ? trend : trend.slice(windowStart, windowStart + 6);
   const max = Math.max(1, ...trend.map(({ value }) => Number(value)));
+  const gapReasons = visible.flatMap(({ row, value }) => value == null && row?.reason ? [row.reason] : []);
+  const sharedReason = gapReasons.length > 1 && gapReasons.every((reason) => reason === gapReasons[0]) ? gapReasons[0] : null;
+  const displayedCount = trend.filter(({ value }) => value != null).length;
   return (
     <section className={differentBasis ? "card trend-calculated" : "card"} aria-labelledby="trend-title">
       <h2 id="trend-title">{differentBasis ? 'Ending-balance share over time' : 'Late balance share over time'}</h2>
       {differentBasis ? <p className="trend-basis-note"><strong>Calculated ending-balance share</strong> · AmeriCredit’s filing uses the beginning balance and adds rounded bucket rates.</p>
         : <p className="muted">Reconciled share using the servicer’s reported ending pool balance.</p>}
-      <div className="trend">
-        {trend.map(({ period, row, value }) => (
+      <p className="trend-coverage">{displayedCount} of {trend.length} reporting months {differentBasis ? 'calculated' : 'reconciled'}</p>
+      {sharedReason && <p className="muted">{sharedReason}</p>}
+      <div id="late-share-periods" className={'trend' + (expanded ? ' trend-expanded' : '')}
+        tabIndex={expanded ? 0 : undefined} aria-label="Reporting months">
+        {visible.map(({ period, row, value }) => (
           <div key={period} className={period === selected ? 'trend-row selected' : 'trend-row'}>
             <span>{monthLabel(period)}</span>
             {value != null ? <>
               <span className="bar-track" aria-hidden="true"><span className="bar" style={{ width: (Number(value) / max * 100) + '%' }} /></span>
               <button className="figure" aria-label={monthLabel(period) + ' late share ' + formatValue(value, row.unit)} onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{formatValue(value, row.unit)}</button>
-            </> : <span className="gap">{row
-              ? <button className="figure" onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{evidenceStatus(row)}</button>
-              : 'No filing data'}</span>}
+            </> : <div className="gap">{row
+              ? <><button className="figure" aria-label={monthLabel(period) + ' ' + evidenceStatus(row)} onClick={(event) => openEvidence(row.evidence_id, event.currentTarget)}>{evidenceStatus(row)}</button>
+                {row.reason !== sharedReason && <p className="muted">{row.reason || 'This period has no reconciled percentage.'}</p>}</>
+              : 'No filing data'}</div>}
           </div>
         ))}
         {!trend.length && <p>No reporting periods are available.</p>}
       </div>
+      {trend.length > 6 && <button className="secondary trend-toggle" type="button" aria-expanded={expanded}
+        aria-controls="late-share-periods" onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Show fewer months' : 'Show all ' + trend.length + ' months'}
+      </button>}
     </section>
   );
 }

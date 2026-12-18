@@ -9,6 +9,7 @@ import { MemoWorkspace } from './memo.jsx';
 import { AmeriCreditShare } from './americredit-share.jsx';
 import { LoanTape } from './loan-tape.jsx';
 import { AskData } from './ask.jsx';
+import { MonthReview, SnapshotDetails } from './month-review.jsx';
 import './styles.css';
 
 function useApi(path, getToken) {
@@ -107,9 +108,12 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         <header className="page-header">
           <div><p className="eyebrow">Portfolio surveillance</p><h1>Trust dashboard</h1>
             <p>Review monthly performance and trace each figure back to its filing.</p></div>
-          {payload && <span className={'freshness ' + payload.freshness.status}>
-            {{ snapshot: 'Saved notebook snapshot', stale: 'Stale data', fresh: 'Current data' }[payload.freshness.status]}
-          </span>}
+          {payload && <div className="dashboard-data-status">
+            <span className={'freshness ' + payload.freshness.status}>
+              {{ snapshot: 'Saved notebook snapshot', stale: 'Stale data', fresh: 'Current data' }[payload.freshness.status]}
+            </span>
+            <SnapshotDetails payload={payload} />
+          </div>}
         </header>
         {trustRequest?.error && <p role="alert">{trustRequest.error.message} Start the local API and reload.</p>}
         {!trustRequest && <p role="status">Loading trusts…</p>}
@@ -131,7 +135,8 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         {trust && !measuresRequest && <p role="status">Loading measures…</p>}
         {measuresRequest?.error && <p role="alert">{measuresRequest.error.message}</p>}
         {payload && <>
-          <Trend periods={trust.periods} rows={payload.measures} selected={selectedPeriod} openEvidence={openEvidence} />
+          {selectedPeriod && <MonthReview period={selectedPeriod} rows={payload.measures} openEvidence={openEvidence} />}
+          <Trend key={trust.trust_id} periods={trust.periods} rows={payload.measures} selected={selectedPeriod} openEvidence={openEvidence} />
           <Measures rows={monthlyRows} openEvidence={openEvidence} />
           {selectedPeriod && trust.name.startsWith("AmeriCredit") && <AmeriCreditShare
             key={trust.trust_id + ":" + selectedPeriod} cik={trust.trust_id} period={selectedPeriod} getToken={getToken} />}
