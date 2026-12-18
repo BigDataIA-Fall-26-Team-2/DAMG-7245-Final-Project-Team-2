@@ -15,6 +15,41 @@ export function verdictBadge(claim) {
   return claim.status === 'clarify' ? ['Needs clarification', 'unverified_inputs'] : verdicts[claim.verdict] ?? [claim.verdict, ''];
 }
 
+// "1 supported · 1 contradicted · 1 needs review": insufficient evidence and manual review count as
+// needs review; a clarifying question is counted on its own.
+export function claimSummary(claims) {
+  const counts = new Map();
+  for (const claim of claims) {
+    const key = claim.status === 'clarify' ? 'needs clarification'
+      : claim.verdict === 'insufficient_evidence' || claim.manual_review ? 'needs review' : claim.verdict;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return ['supported', 'contradicted', 'ambiguous', 'needs review', 'needs clarification']
+    .filter((key) => counts.has(key)).map((key) => counts.get(key) + ' ' + key).join(' · ');
+}
+
+// Copies text to the clipboard and nothing else: the memo is never edited.
+export async function copyText(text, clipboard = globalThis.navigator?.clipboard) {
+  try {
+    await clipboard.writeText(text);
+    return 'Copied';
+  } catch {
+    return 'Copy failed';
+  }
+}
+
+export function CopyButton({ text }) {
+  const [state, setState] = useState('');
+  async function copy() {
+    setState(await copyText(text));
+    setTimeout(() => setState(''), 2000);
+  }
+  return <>
+    <button type="button" className="secondary" onClick={copy}>Copy</button>
+    {state && <span role="status" className="muted"> {state}</span>}
+  </>;
+}
+
 export function evidenceLabel(id) {
   const [period, measure] = id.split(':').slice(-2);
   return (names[measure] ?? measure) + ' · ' + monthLabel(period);
@@ -64,6 +99,7 @@ export function ClaimCheckCard({ check, currentText, openEvidence }) {
 
 export function ClaimResults({ report, stale, openEvidence }) {
   return <div aria-live="polite">
+    {report.claims.length > 0 && <p><strong>{claimSummary(report.claims)}</strong></p>}
     <p>Checked against {report.context.trust} · {monthLabel(report.context.period)}.</p>
     {stale && <p className="muted">The memo changed since this check. Check again to update the verdicts.</p>}
     {report.mode === 'rules_only' && <p className="muted">Rules only: sentences the rules cannot read need manual review.</p>}
@@ -75,7 +111,7 @@ export function ClaimResults({ report, stale, openEvidence }) {
         <p><q>{claim.sentence}</q> <span className={'badge ' + tone}>{label}</span></p>
         <p className="muted">{claim.reason}</p>
         {claim.clarifying_question && <p>Question: {claim.clarifying_question}</p>}
-        {claim.suggested_wording && <p>Suggested wording: {claim.suggested_wording}</p>}
+        {claim.suggested_wording && <p>Suggested wording: {claim.suggested_wording} <CopyButton text={claim.suggested_wording} /></p>}
         {claim.manual_review && <p className="muted">Needs manual review.</p>}
         {claim.evidence_ids.length > 0 && <ul className="citation-list">{claim.evidence_ids.map((id) => <li key={id}>
           <button className="figure" onClick={(event) => openEvidence(id, event.currentTarget)}>{evidenceLabel(id)}</button>

@@ -42,7 +42,9 @@ test('each verdict gets its label, reason, wording and evidence buttons', () => 
     assert.match(html, new RegExp(`class="badge ${tone}">${label}<`));
   }
   assert.match(html, /class="badge ">Insufficient evidence</);
-  assert.match(html, /Suggested wording: The late balance fell from \$1 to \$0\./);
+  assert.match(html, /Suggested wording: The late balance fell from \$1 to \$0\. <button type="button" class="secondary">Copy<\/button>/);
+  assert.equal((html.match(/>Copy</g) ?? []).length, 1, 'only suggested wording gets a Copy button');
+  assert.match(html, /<strong>1 supported · 1 contradicted · 1 ambiguous · 1 needs review · 1 needs clarification<\/strong>/);
   assert.match(html, /Question: Which measure do you mean\?/);
   assert.match(html, /Needs manual review\./);
   assert.match(html, /<button class="figure">Balance over 30 days late · June 2022<\/button>/);
@@ -80,4 +82,19 @@ test('the button needs memo text and a selected trust and month', () => {
 test('evidence labels read the month and measure from the end of the ID', () => {
   assert.equal(mod.evidenceLabel('run:with:colons:1762278:2022-07:late_share_report_basis_pct'),
     'Late share · report basis · July 2022');
+});
+
+test('the summary counts verdicts and leaves out empty groups', () => {
+  assert.equal(mod.claimSummary([claim({ verdict: 'supported' }), claim({ verdict: 'contradicted' }),
+    claim({ verdict: 'insufficient_evidence', manual_review: true })]), '1 supported · 1 contradicted · 1 needs review');
+  assert.equal(mod.claimSummary([claim({ verdict: 'supported' }), claim({ verdict: 'supported' })]), '2 supported');
+  assert.equal(mod.claimSummary([]), '');
+});
+
+test('Copy writes exactly the suggested wording to the clipboard and reports failures', async () => {
+  const written = [];
+  assert.equal(await mod.copyText('The late share rose.', { writeText: async (text) => { written.push(text); } }), 'Copied');
+  assert.deepEqual(written, ['The late share rose.']);
+  assert.equal(await mod.copyText('x', { writeText: async () => { throw new Error('denied'); } }), 'Copy failed');
+  assert.equal(await mod.copyText('x', undefined), 'Copy failed');
 });
