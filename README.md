@@ -31,7 +31,7 @@ For example, CarMax Auto Owner Trust 2019-1 had four more loans over 30 days lat
 
 Our goal is to help credit analysts investigate changes across auto-loan trusts and help reviewers verify the resulting memo claims without retracing every loan-performance number (such as a late-loan count, late balance or late share) by hand.
 
-- **Data engineering.** Deliver a batch pipeline that checks SEC EDGAR every day for new filings and downloads loan records and servicer reports for the supported trusts. It checks reporting periods, missing fields and duplicate loan IDs, then saves the cleaned data as Parquet in S3. The pipeline calculates late-loan counts, balances and rates, compares them with the servicer’s reported numbers where comparable, and publishes a shared dataset with each measure’s definition, calculation, filing reference and verification status.
+- **Data engineering.** Deliver a batch pipeline that checks SEC EDGAR for new filings and downloads loan records and servicer reports for the supported trusts. It checks reporting periods, missing fields and duplicate loan IDs, then saves the cleaned data as Parquet in S3. The pipeline calculates late-loan counts, balances and rates, compares them with the servicer’s reported numbers where comparable, and publishes a shared dataset with each measure’s definition, calculation, filing reference and verification status.
 - **Agentic analysis.** The agent uses guarded, read-only SQL to answer plain-English questions and checks memo wording against the same measures. It retrieves the lender’s filing definition when wording matters and flags claims that are unclear or compare measures with different definitions.
 - **Cloud deployment.** Run the web app and Python pipeline with Docker Compose on one AWS EC2 instance. A systemd timer starts the daily check for new filings. Amazon S3 stores original filings, Parquet datasets and evidence. Glue Data Catalog defines the tables, and Athena queries the data in S3. GitHub Actions tests the code, publishes versioned images to Docker Hub and deploys them to EC2 using an AWS IAM role. CloudWatch collects app and pipeline logs and raises alarms for failures, with notifications through SNS.
 - **User-facing application.** Deliver a React web app backed by a FastAPI API. The Dashboard lets analysts compare monthly trends across supported trusts and open the calculation and filing behind each loan-performance number. Ask the Data answers plain-English questions using guarded SQL over the same measures. Memo Review lets analysts write or draft a memo from selected loan-performance numbers, and reviewers can click claims to inspect their evidence, request edits, or approve the memo. Analysts can export the approved version to Word with filing references.
@@ -123,9 +123,9 @@ Converting the XML to columnar Parquet makes the data about 44 times smaller (97
 | --- | --- | --- |
 | Cloud | AWS | One account covers storage, SQL, compute, access control and logs |
 | Storage | Amazon S3, Parquet | Durable, low-cost storage for the original filings, manifests and processed data. Parquet is columnar and about 44 times smaller than the XML (97.2 GB to 2.19 GB) |
-| Ingestion and parsing | Python with a streaming XML parser and PyArrow | Reads 160 MB loan files without loading them whole into memory and writes typed Parquet partitioned by trust and period |
+| Ingestion and parsing | Python with a streaming XML parser and PyArrow | Reads 160 MB loan files without loading them whole into memory and writes typed Parquet partitioned by trust |
 | Compute | Python batch job in Docker on one EC2 host, with a process pool | Each trust-month is independent, so it is processed in parallel across cores. After conversion the data is a few GB, so Spark or EMR would add cost and operations without benefit |
-| Orchestration | systemd timer that checks EDGAR for new filings every day, plus a manual command for backfills and reruns | Lenders file on different days of the month (CarMax and Santander around the 15th, Ally and AmeriCredit around the 26th), and corrected filings can arrive at any time. Each run downloads only new filings, so most daily runs finish quickly. Analysts do not start pipeline runs; the application shows the date the data was last updated |
+| Orchestration | 15-minute EDGAR watcher on EC2, plus a manual command for backfills and reruns | Clean polls with no filing changes skip the download and rebuild. The separate daily timer is off. Analyst Refresh is merged and requires a production rollout and EC2 path trigger. |
 | Analytics and SQL | Amazon Athena with the AWS Glue Data Catalog; DuckDB locally | Athena runs SQL directly on Parquet in S3 and is paid per query. Glue holds the table definitions. DuckDB runs the same SQL on a laptop and in tests |
 | LLM provider | One model, chosen by evaluation and called through its provider’s official Python SDK; Claude Haiku 5.5 as the budgeting reference | One fixed model is simpler to secure, budget and log. The model is chosen on evaluation results, not price alone |
 | Model evaluation | LiteLLM, for testing only | Runs the same test set against several candidate models through one interface, so we can compare accuracy, latency and cost before choosing. The deployed application does not use LiteLLM |
@@ -191,7 +191,7 @@ flowchart TD
     PAIR --> PAR["Parse in parallel, one trust-month per worker<br/>Python process pool, ElementTree iterparse"]
     PAR --> AUD{"Audit<br/>month matches, no duplicate loan IDs, required fields present"}
     AUD -->|fail| HOLD["Hold the trust-month with a reason<br/>retry individually"]
-    AUD -->|pass| PQ[("Amazon S3 Parquet, written with PyArrow<br/>partitioned by trust and period")]
+    AUD -->|pass| PQ[("Amazon S3 Parquet, written with PyArrow<br/>partitioned by trust")]
     PQ --> FID["Conversion check against source XML<br/>record counts, sample loan IDs, dates, balances"]
     FID --> MEAS["Measures: late count, late balance, pool share<br/>Amazon Athena SQL, DuckDB locally and in tests"]
     MEAS --> CMP{"Compare with the matching report line<br/>exact to the cent, or within $2 for<br/>whole-dollar lines of at least $1,000"}
@@ -355,16 +355,16 @@ stateDiagram-v2
 
 We process the data in batches. The unit of work is a **trust-month**: one trust's servicer report and loan file for one collection period. Each trust-month is downloaded, converted, checked and published on its own, so one bad month never blocks the others.
 
-**Batch processing, not streaming.** Each trust files one servicer report and one loan file a month, and corrections arrive later as separate filings. The data never arrives as a continuous stream, so streaming tools such as Kafka or Spark Streaming would add cost without making any number more current. A systemd timer starts the batch every day, because lenders file on different days and corrections can arrive on any day. Across our 599 months, reports were filed 12 to 31 days after their collection period ended, and a daily run picks up each new filing within one day. The same code runs from a manual command for backfills and reruns.
+**Batch processing, not streaming.** Each trust files one servicer report and one loan file a month, and corrections arrive later as separate filings. The data never arrives as a continuous stream, so streaming tools such as Kafka or Spark Streaming would add cost without making any number more current. In production, a timer polls EDGAR filing metadata every 15 minutes. New or corrected filings trigger download, validation and publication. A clean poll with no changes skips those steps. The same pipeline supports manual backfills and reruns. The feasibility run covered 599 monthly loan files. The December 14 evidence audit covered 604 trust-months across 12 trusts, with 504 passed, 73 failed, 24 held and 3 not comparable.
 
 **Processing strategy**
 
 1. **Find new work.** The batch lists each trust's filings through the EDGAR submissions API and compares them with the manifest of files already downloaded. Only new or corrected filings are downloaded, at no more than 8 requests per second.
 2. **Pair by collection period.** Each servicer report is paired with the loan file for the same collection period, not with the file filed on the same day. Our prototype paired by filing date, and when a lender filed two loan files on one day it picked the wrong month. Our month check caught and held those 5 months. Pairing by collection period fixes this.
-3. **Use corrections and keep history.** When a corrected report (10-D/A) or corrected loan file (ABS-EE/A) arrives, the month is processed again from the corrected filing. The earlier version and its measures are kept with their accession numbers. Our 12 trusts have 6 corrected reports and 1 corrected loan file.
+3. **Use corrected filings.** When an amendment changes the selected filing, the pipeline reprocesses the month. The manifest retains earlier filing accessions. A queryable history of the earlier month’s measures by accession is pending (#58).
 4. **Convert in parallel.** Trust-months are independent, so several worker processes convert loan files at the same time. Each worker streams the XML with ElementTree iterparse instead of loading the whole document. The prototype used three threads. We will use processes, because XML parsing is limited by the processor, not the network.
 5. **Audit before publishing.** A month is held, with its reason, if the loan file does not cover the report's month, loan IDs repeat or required fields are missing. A held month can be retried on its own. A difference from the servicer report does not hold a month. It becomes a status on that measure (Diagram 2). In the prototype, 97 of our 102 held months were held only because a balance differed from the report, so this change keeps those months visible with both values shown.
-6. **Flag late filings.** Each month records its filing lag, the days from the end of the collection period to the filing date. A report filed later than any earlier report of the same trust is flagged for the reviewer. It is not held, because a late report is not wrong data.
+6. **Coverage gaps and filing delays.** The filing plan tracks gaps between known months. A daily report listing every expected missing month and a per-trust late-filing flag are pending (#58).
 7. **Rerun safely.** Running the batch twice gives the same tables. Each month records the rules version, a fingerprint of the code and the run ID. When a rule changes, the affected months are recomputed from the stored files without downloading them again.
 
 **Data formats**
@@ -381,14 +381,14 @@ The prototype deleted each XML file after converting it, to save disk space. On 
 
 **Storage schemas**
 
-The Parquet tables live in S3, are registered in the Glue Data Catalog and are partitioned by trust and collection period, so a query for one trust or month reads only its files. Memo versions and review decisions are not stored here. They are kept in the memo store described in 5.3.
+The Parquet tables live in S3, are registered in the Glue Data Catalog and are partitioned by trust. Queries filter by collection period within the selected trust partition. Memo versions and review decisions are not stored here. They are kept in the memo store described in 5.3.
 
 | Table | One row per | Main columns | In the prototype |
 | --- | --- | --- | --- |
 | `filings` | Downloaded file | Trust, accession number, form type (10-D, 10-D/A, ABS-EE, ABS-EE/A), collection period, URL, size, SHA-256 fingerprint, download time | `manifest.jsonl`, 2,174 rows |
-| `loan_month` | Loan in one trust-month | Loan ID and the typed fields of Schedule AL, the SEC's standard list of auto-loan fields (balances, days late, interest rate, term, credit score, vehicle, payments), plus trust, period and accession number | 599 files, 69 columns, 29,658,785 rows |
+| `loan_month` | Loan in one trust-month | Loan ID and the typed fields of Schedule AL, the SEC's standard list of auto-loan fields (balances, days late, interest rate, term, credit score, vehicle, payments), plus trust, period and accession number | Feasibility run: 599 files, 69 columns, 29,658,785 rows |
 | `report_lines` | Printed line in one servicer report | Line ID (for example 74e), label as printed, value, unit, accession number, version | Read by the 24 rules in `labels.py` (6 items for each of 4 lenders) |
-| `trust_month` | Trust-month | Report and loan file used, corrected or not, filing lag, late flag, held or published, reason, rules version, code fingerprint, run ID | `months.parquet` |
+| `trust_month` | Trust-month | Report and loan file used, corrected or not, held or published, reason, rules version, code fingerprint, run ID | `evidence_months.parquet` |
 | `definitions` | Measure for one lender | Unit, days-late threshold, numerator, denominator, period basis, source line, approved by, version | Notes in `labels.py`. The reviewed table is new |
 | `measures` | Measure in one trust-month | Measure, value, definition version, status | Partly in `reconciliation_items.parquet`, 5,990 rows |
 | `evidence` | Measure value | Formula, input values, report line, filing link, status (reconciled, not reconciled, no comparable evidence) | Partly in `reconciliation_items.parquet` |
@@ -407,7 +407,7 @@ Our features are the measures that the screens show and the claim checker tests.
 
 - **Late-loan count and late balance** in each bucket: 31 to 60, 61 to 90, 91 to 120 and more than 120 days late, plus their total.
 - **Late share:** late balance divided by pool balance, the way the servicer report calculates it. A share of loan *accounts* would be a different measure with its own definition.
-- **Pool balance and the number of loans with a balance,** which we compare with the report.
+- **Pool balance**, which we compare with the report. Reconciling the number of loans with a balance against the report is pending (#58).
 - **Month-to-month movement,** found by matching loan IDs across two months. For CarMax 2019-1, from June to July 2022, 376 loans became late and 372 stopped being late: 290 caught up on payments and 82 left the pool. That is why the late count rose by only 4, from 1,331 to 1,335.
 
 The final delivery commits to three measures: the late-loan count, the late balance and the late share. The other measures are computed in the same run and used as evidence for claims, for example "most late loans this month were newly late".
@@ -512,7 +512,7 @@ Code decides; the model only reads language. Every number, verdict and approval 
 | A new release breaks the app | The previous working version, after rollback | Every image is versioned on Docker Hub, so the previous version can be redeployed in one step; tests in §5.7 must pass before any deploy |
 | Amazon S3 is unavailable | Saved loan-performance numbers and evidence cannot load; a clear error instead of empty or zero values | Nothing is published from incomplete data; the pipeline stops and retries the affected trust-months later |
 | The memo store fails | Memos cannot be saved or approved until it is restored; no approval is shown that was not saved | The store is backed up daily to S3, and an approval is confirmed to the reviewer only after it is written |
-| A corrected filing changes a loan-performance number after a memo was approved | The affected claims are flagged and the memo returns to review | Measures are republished from the corrected version; the earlier version and its accession ID stay on record |
+| A corrected filing changes a loan-performance number after a memo was approved | Recheck the affected claims against the new evidence | Measures are republished from the corrected filing. The manifest retains earlier accessions. Automatic reopening of an approved memo after a correction is unverified. |
 
 Each guardrail and fallback is tested in §5.7 (stages 3, 6, 7, 8 and 9), including a slow model, a failing model, an invalid answer, an unsafe query and a correct number from the wrong month.
 
@@ -593,6 +593,8 @@ Every stage is tested against answers we worked out **before** running the code,
 - **Reconciliation and claim review.** Loan-level late counts and balances match the servicer certificates for both months. Ending pool balances differ in both months, and July's recalculated share is 5.9790% versus 5.9794% reported. The demo uses the published shares when it evaluates a claim about the filings. Under the planned validation rule, the loan-derived rate cannot be marked verified while its denominator is unreconciled. The notebook flags the broad July claim as ambiguous and traces the late-balance decrease of $415,179.38 to both reports.
 - **Small AI and SQL demonstration.** Saved results show 8 of 9 claims classified correctly by rules and 9 of 9 with one model fallback. One generated query in local DuckDB reproduced the hand-written result for the late-balance change. These are saved prototype results. The held-out evaluation and AWS tests are planned in §5.7.
 
+The December 14 audit follow-ups remain tracked in #46. The coverage and partition descriptions above reflect the audited dataset. The Santander 2020-4 July 2024 hold and the detailed breakdown of audit exceptions remain open. The four deferred data features are tracked in #58.
+
 ## 6. Project plan and timeline
 
 ### 6.1 Milestones
@@ -659,7 +661,7 @@ The main risks are incorrect or stale filing data, unsupported answers, unsafe o
 | Two trusts compared under different definitions | Definition check before any comparison | Block the comparison and explain why | Dhruvi, Sai Lokesh |
 | Model error, timeout or cost overrun | Per-call log of tokens, cost and latency; caps per claim and per question | Stop model calls and return a limitation; evidence and rules-based checks still work | Shravya |
 | An edited claim keeps an old approval | Approval stored with the memo version | Any edit to a material claim cancels approval | Sai Lokesh |
-| Daily pipeline fails or misses a new filing | Daily run report shows failed jobs and separately identifies expected reporting periods with no matching filing. CloudWatch and SNS alert on failures | Retry the failed trust-month; the app shows when data was last updated | Guna, Sai Lokesh |
+| Daily pipeline fails or misses a new filing | Pipeline logs record failures. The daily report of expected missing periods is pending (#58). CloudWatch and SNS monitoring is tracked in #25. | Retry the failed trust-month; the app shows when data was last updated | Guna, Sai Lokesh |
 | Too much scope for the time left | Progress checked at M1 and M6 | Cut optional additional trusts, months and semantic search first | All |
 | Reviewer test lacks outside participants | Track sign-ups by M6 | Run with teammates as a feasibility test and say so | Dhruvi |
 
