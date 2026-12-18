@@ -319,3 +319,12 @@ select,.filters,.card,.close{border-color:#d6dfeb}
 .memo-actions .badge{white-space:nowrap}
 .memo-inbox section p{font-size:.86rem}
 [data-theme="dark"] .memo-review textarea{background:#1a2839;border-color:#3b4e66;color:#e5edf7}
+
+.claim-wordings{margin:4px 0 0;padding:10px 12px;border-radius:8px;background:#f2f6fb}
+.claim-wordings p{margin:0 0 6px;font-weight:600;font-size:.86rem}
+.claim-wordings ul{margin:0;padding-left:18px;display:grid;gap:6px;font-size:.9rem}
+[data-theme="dark"] .claim-wordings{background:#22344a}
+/* The memo status badge ("Draft · New memo") stays one line and keeps its pill shape */
+.badge{white-space:nowrap;line-height:1.3}
+.memo-header-tools{display:grid;justify-items:end;gap:6px}
+.memo-header-tools .muted{text-align:right}

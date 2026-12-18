@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { monthLabel, names, readApi } from './evidence.js';
+import { citationSentence } from './memo-helpers.js';
 
 // Advisory claim check for the Credit memo page (#73). It only shows verdicts: it never saves,
 // submits, approves or rejects the memo, and its results are not stored.
@@ -93,7 +94,7 @@ export function CheckClaimsButton({ check, run, text, trust, period, disabled })
   </>;
 }
 
-export function ClaimCheckCard({ check, currentText, openEvidence }) {
+export function ClaimCheckCard({ check, currentText, openEvidence, citations = [] }) {
   if (!check.busy && !check.error && !check.report) return null;
   const { report } = check;
   return <section className="card claim-check" aria-labelledby="claim-check-title">
@@ -101,11 +102,12 @@ export function ClaimCheckCard({ check, currentText, openEvidence }) {
     <p className="muted">Advice only. The checker never changes or approves the memo. A reviewer approves memo claims.</p>
     {check.busy && <p role="status">Checking the memo’s claims against the filing evidence…</p>}
     {check.error && <p role="alert">{check.error}</p>}
-    {report && <ClaimResults report={report} stale={currentText !== check.text} openEvidence={openEvidence} />}
+    {report && <ClaimResults report={report} stale={currentText !== check.text} openEvidence={openEvidence} citations={citations} />}
   </section>;
 }
 
-export function ClaimResults({ report, stale, openEvidence }) {
+export function ClaimResults({ report, stale, openEvidence, citations = [] }) {
+  const wordings = citations.map(citationSentence).filter(Boolean).slice(0, 3);
   return <div aria-live="polite">
     {report.claims.length > 0 && <p><strong>{claimSummary(report.claims)}</strong></p>}
     <p>Trust: {report.context.trust} (selected on the Trust dashboard)<br />
@@ -121,7 +123,11 @@ export function ClaimResults({ report, stale, openEvidence }) {
         <p className="muted">{claim.reason}</p>
         {claim.clarifying_question && <p>Question: {claim.clarifying_question}</p>}
         {claim.suggested_wording && <p>Suggested wording: {claim.suggested_wording} <CopyButton text={claim.suggested_wording} /></p>}
-        {claim.verdict === 'insufficient_evidence' && claim.status !== 'clarify' && !claim.suggested_wording && <p className="claim-fix">How to fix: name a month and a figure that this trust has checked evidence for, or attach that figure and reword the sentence to match it.</p>}
+        {claim.verdict === 'insufficient_evidence' && claim.status !== 'clarify' && !claim.suggested_wording && <>
+          <p className="claim-fix">How to fix: name a month and a figure that this trust has checked evidence for, or attach that figure and reword the sentence to match it.</p>
+          {wordings.length > 0 && <div className="claim-wordings"><p>Correct wording from your attached evidence:</p>
+            <ul>{wordings.map((text) => <li key={text}>{text} <CopyButton text={text} /></li>)}</ul></div>}
+        </>}
         {claim.manual_review && <p className="muted">Needs manual review.</p>}
         {claim.evidence_ids.length > 0 && <ul className="citation-list">{claim.evidence_ids.map((id) => <li key={id}>
           <button className="figure" onClick={(event) => openEvidence(id, event.currentTarget)}>{evidenceLabel(id)}</button>

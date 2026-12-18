@@ -1,4 +1,4 @@
-import { formatValue } from './evidence.js';
+import { formatValue, monthLabel } from './evidence.js';
 
 // Reviewers an analyst can still add: matching the search, not the analyst, not already chosen.
 export function matchReviewers(reviewers, query, excluded = []) {
@@ -33,4 +33,19 @@ export function citationCalculation(row) {
 // Notes reviewers left on the memo, newest first: comments, requested changes and approvals with a note.
 export function reviewerComments(history) {
   return history.filter((event) => event.role === 'Reviewer' && event.note).reverse();
+}
+
+// A ready-to-copy sentence for an attached figure, stated exactly as the evidence shows it.
+// Used as the correct wording when a memo sentence has insufficient evidence.
+const sentences = {
+  late_count: (v) => v + ' loans were more than 30 days late.',
+  late_balance: (v) => 'loans more than 30 days late owed ' + v + '.',
+  late_share_report_basis_pct: (v) => 'loans more than 30 days late were ' + v + ' of the ending pool balance.',
+  late_share_pct: (v) => 'loans more than 30 days late were ' + v + ' of the loan-file pool balance.',
+  pool_balance: (v) => 'the ending pool balance was ' + v + '.',
+};
+export function citationSentence(citation) {
+  const sentence = sentences[citation.measure];
+  if (!sentence || citation.value == null || !citation.period) return null;
+  return 'In ' + monthLabel(citation.period) + ', ' + sentence(formatValue(citation.value, citation.unit));
 }

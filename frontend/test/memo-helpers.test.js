@@ -36,3 +36,13 @@ test('a notification splits into the memo title and what happened', () => {
   assert.deepEqual(splitNotification(' · Approved'), { title: 'Untitled memo', event: 'Approved' });
   assert.deepEqual(splitNotification('Approved'), { title: 'Credit memo', event: 'Approved' });
 });
+
+import { citationSentence } from '../src/memo-helpers.js';
+
+test('an attached figure becomes a sentence with its month and exact value', () => {
+  assert.equal(citationSentence({ measure: 'late_balance', period: '2022-07', value: '14018770.88', unit: 'USD' }),
+    'In July 2022, loans more than 30 days late owed $14,018,770.88.');
+  assert.equal(citationSentence({ measure: 'late_count', period: '2022-06', value: '1331', unit: 'loans' }),
+    'In June 2022, 1,331 loans were more than 30 days late.');
+  assert.equal(citationSentence({ measure: 'late_count', period: '2022-06', value: null, unit: 'loans' }), null);
+});

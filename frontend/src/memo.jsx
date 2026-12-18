@@ -206,7 +206,7 @@ export function MemoWorkspace({ account, measures, openEvidence, initialMemo, ge
         </li>)}</ul>
       </section>
     </div>
-    <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} />
+    <ClaimCheckCard check={claimCheck} currentText={checkText} openEvidence={openEvidence} citations={citations} />
     {comments.length > 0 && <section className="card reviewer-comments" aria-labelledby="comments-title">
       <h2 id="comments-title">Reviewer comments</h2>
       <ol className="comment-list">{comments.map((event, index) => <li key={index}>
