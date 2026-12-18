@@ -151,3 +151,45 @@ After migration the flat files stay at their old version. External readers
 must follow current.txt too. Retain active and recently referenced generations
 for in-flight readers. Failed uploads may leave unreferenced objects.
 The pointer covers only the evidence pair, not the rest of the pipeline.
+
+### Intraday EDGAR updates
+
+The intraday service checks recent filing metadata for the configured trust cohort
+every 15 minutes. It uses the SEC's
+[EDGAR Submissions API](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
+and the pipeline's existing SEC user agent and request pacing. A new report, loan
+filing, or amendment queues the existing validation and S3 publication path. An
+unchanged check after initial reconciliation leaves the pipeline and API alone.
+The first check records a baseline without notifying on historical filings. The
+dashboard inbox displays detected filings and identifies evidence ready only when
+the loaded API snapshot contains the corresponding filing accession. Check the
+pipeline disk-space prerequisites above before the first run. The production
+16 GiB root device may need more working space or a dedicated data volume.
+
+Prepare the pipeline image, environment, and S3 access described above. Deploy
+the updated Compose and application before enabling the watcher. On EC2, install
+the units and create a directory writable by the application containers:
+
+```sh
+sudo install -d -o 10001 -g 10001 -m 0750 /opt/read-the-loans/edgar-watch
+sudo install -m 0644 deploy/systemd/read-the-loans-edgar.service deploy/systemd/read-the-loans-edgar.timer deploy/systemd/read-the-loans-edgar.path /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start read-the-loans-edgar.service
+sudo journalctl -u read-the-loans-edgar.service -n 100 --no-pager
+```
+
+After verifying the first check and publication, enable intraday checks and the
+Analyst fallback. Leave the daily timer off during intraday validation. To run both
+schedules later, install the updated daily unit first so both services use the
+same host lock for publication.
+
+```sh
+sudo systemctl enable --now read-the-loans-edgar.timer read-the-loans-edgar.path
+sudo touch /opt/read-the-loans/edgar-watch/enabled
+```
+
+To disable the inbox action and automatic checks, remove the `enabled` marker
+and disable both the EDGAR path and timer. The rolling filing history is separate
+from the S3 evidence publication and remains in `edgar-watch/watch.json`. The
+watcher logs failures immediately and triggers its CloudWatch failure hook on
+the third consecutive failed check. A successful cycle resets the count.

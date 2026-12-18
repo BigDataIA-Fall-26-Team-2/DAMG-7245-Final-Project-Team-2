@@ -2,32 +2,33 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ClerkProvider, SignIn as ClerkSignIn, SignUp as ClerkSignUp, UserProfile, useAuth, useClerk, useUser } from '@clerk/react';
 import { createRoot } from 'react-dom/client';
 import { EvidencePanel, Measures, Trend } from './panels.jsx';
-import { downloadMeasures, monthLabel, readApi } from './evidence.js';
+import { downloadMeasures, monthLabel, readApi, currentResponse } from './evidence.js';
 import { AccountMenu, AccountPage, readAccount, SignIn, TrustPicker } from './workspace.jsx';
 import { Brand, Landing } from './landing.jsx';
 import { MemoWorkspace } from './memo.jsx';
 import { AmeriCreditShare } from './americredit-share.jsx';
 import { LoanTape } from './loan-tape.jsx';
 import { AskData } from './ask.jsx';
+import { FilingUpdates, useFilingUpdates } from './filing-updates.jsx';
 import { MonthReview, SnapshotDetails } from './month-review.jsx';
 import './styles.css';
 
-function useApi(path, getToken) {
+function useApi(path, getToken, revision) {
   const [request, setRequest] = useState(null);
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     readApi(path, controller.signal, getToken).then(
       (data) => {
-        if (!controller.signal.aborted) setRequest({ path, data });
+        if (!controller.signal.aborted) setRequest({ path, revision, data });
       },
       (error) => {
-        if (!controller.signal.aborted) setRequest({ path, error });
+        if (!controller.signal.aborted) setRequest({ path, revision, error });
       },
     );
     return () => controller.abort();
-  }, [path, getToken]);
-  return request?.path === path ? request : null;
+  }, [path, getToken, revision]);
+  return currentResponse(request, path, revision);
 }
 
 function DemoApp() {
@@ -65,14 +66,15 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
   const [trustId, setTrustId] = useState('');
   const [period, setPeriod] = useState('');
   const [selection, setSelection] = useState(null);
-  const trustRequest = useApi('/trusts', getToken);
+  const { data: filings, revision: filingRevision } = useFilingUpdates(getToken);
+  const trustRequest = useApi('/trusts', getToken, filingRevision);
   const trusts = trustRequest?.data ?? [];
   const trust = trusts.find((item) => item.trust_id === trustId) ?? trusts[0];
   const selectedPeriod = trust?.periods.includes(period) ? period : trust?.periods.at(-1);
-  const measuresRequest = useApi(trust && '/trusts/' + encodeURIComponent(trust.trust_id) + '/measures', getToken);
+  const measuresRequest = useApi(trust && '/trusts/' + encodeURIComponent(trust.trust_id) + '/measures', getToken, filingRevision);
   const payload = measuresRequest?.data;
   const monthlyRows = payload?.measures.filter((row) => row.period === selectedPeriod) ?? [];
-  const evidenceRequest = useApi(selection && '/evidence/' + encodeURIComponent(selection.id), getToken);
+  const evidenceRequest = useApi(selection && '/evidence/' + encodeURIComponent(selection.id), getToken, filingRevision);
   const closeEvidence = useCallback(() => {
     selection?.trigger?.focus();
     setSelection(null);
@@ -93,6 +95,12 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         </nav>
         <div className="workspace-account-tools">
           {getToken && <MemoNotifications account={account} getToken={getToken}
+            filings={filings} onOpenFiling={(item) => {
+              setTrustId(item.trust_id);
+              setPeriod(item.period ?? '');
+              setSelection(null);
+              setPage('dashboard');
+            }}
             onOpen={(item) => { setMemoTarget(item); setPage('memo'); }} />}
           <AccountMenu account={account} onNavigate={setPage} signOut={signOut} />
         </div>
@@ -145,12 +153,12 @@ function Workspace({ account, theme, setTheme, signOut, getToken }) {
         </>}
         </>}
       </main>
-      {selection && <EvidencePanel request={evidenceRequest} close={closeEvidence} getToken={getToken} />}
+      {selection && <EvidencePanel key={filingRevision} request={evidenceRequest} close={closeEvidence} getToken={getToken} />}
     </div>
   );
 }
 
-function MemoNotifications({ account, getToken, onOpen }) {
+function MemoNotifications({ account, getToken, onOpen, filings, onOpenFiling }) {
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -170,12 +178,14 @@ function MemoNotifications({ account, getToken, onOpen }) {
   }, [account.roleId, account.name, getToken]);
   const unread = items.filter(item => !item.seen).length;
   return <details className="memo-notifications">
-    <summary aria-label={`Inbox, ${unread} unread`}>
-      Inbox {unread > 0 && <span className="memo-unread" aria-hidden="true">{unread}</span>}
+    <summary aria-label={`Inbox, ${unread} unread memos${filings?.events.length ? ", EDGAR updates available" : ""}`}>
+      {filings?.events.length ? "Inbox · EDGAR" : "Inbox"} {unread > 0 && <span className="memo-unread" aria-hidden="true">{unread}</span>}
     </summary>
     <div className="card memo-inbox"><strong>Notifications</strong>
       {error && <p role="alert">{error}</p>}
-      {!items.length && !error && <p>No notifications yet.</p>}
+      {!items.length && !filings?.enabled && !error && <p>No notifications yet.</p>}
+      {filings?.enabled && <FilingUpdates data={filings} getToken={getToken}
+        canCheck={account.roleId === 'analyst'} onOpen={onOpenFiling} />}
       {items.map(item => <button key={item.id} type="button" className="secondary" onClick={async (event) => {
         try {
           await readApi(`/memo/notifications/${item.id}/read`, undefined, getToken, {});

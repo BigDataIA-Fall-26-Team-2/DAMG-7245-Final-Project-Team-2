@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for an Analyst request to check SEC EDGAR
+
+[Path]
+PathExists=/opt/read-the-loans/edgar-watch/check-requested
+Unit=read-the-loans-edgar.service
+
+[Install]
+WantedBy=multi-user.target

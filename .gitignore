@@ -239,3 +239,5 @@ athena/results/
 
 /deploy/api.env
 /deploy/pipeline.env
+
+/edgar-watch/
